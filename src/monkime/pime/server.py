@@ -31,7 +31,8 @@ from ..lm import BigramLM
 from ..session import Session
 from . import winctx
 from .althook import VK_F24, AltHook
-from .service import MonkimeService, Settings
+from .service import MonkimeService
+from .settings import Settings, SettingsFile
 
 log = logging.getLogger("monkime.pime")
 SAVE_INTERVAL = 10.0
@@ -122,6 +123,7 @@ class Server:
         self.clients: dict[str, MonkimeService | None] = {}
         self.focus: MonkimeService | None = None  # 最後處理按鍵的 client
         self.hook: AltHook | None = None
+        self.settings_file: SettingsFile | None = None
         self.focus_hwnd = 0  # 當時的前景視窗
 
     def _new_service(self) -> MonkimeService:
@@ -181,6 +183,8 @@ class Server:
                     self.focus_hwnd = winctx.foreground_window()
                 if method == "filterKeyDown" and self.hook is not None:
                     self.hook.check_alive()
+                if method in ("filterKeyDown", "onActivate") and self.settings_file is not None:
+                    self.settings_file.refresh()  # 最多每 2 秒看一次檔案有沒有變
         except Exception:
             log.error("處理請求失敗：%s\n%s", line[:500], traceback.format_exc())
             # 出錯時清掉這個 client 的組字狀態，並讓按鍵交還給程式，避免卡住
@@ -220,6 +224,8 @@ def main() -> None:
         shared = Shared.load(data_dir() / "user_model.json")
         settings = Settings()
         server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
+        server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
+        server.settings_file.refresh(force=True)
         if sys.platform == "win32":
             # TSF 不送 Alt：組字中把 Alt 換成 F24 送給輸入法（見 althook.py）
             settings.pick_key = VK_F24

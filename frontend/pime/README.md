@@ -10,6 +10,27 @@
 4. Win+空白 切換到「有限猴子輸入法」；清單裡沒有的話，到「設定 > 時間與語言 > 語言與地區 > 中文（台灣）>
    語言選項 > 鍵盤」加入
 
+### 外觀（finite-monkime 版 PIME DLL）
+PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-beta6 的修改（Windows 11 風格、主題色、選字範圍標示）：
+
+    uv run python scripts/build_pime_dll.py            # 需要 Visual Studio 2022（C++ 桌面開發）
+    uv run python scripts/install_pime.py --dll build/pime-dll
+
+已經開著的程式要重開才會載入新 DLL。換回官方版：`--restore-dll`（移除時也會換回）。PIME 是 LGPL-2.1，修改公開在 `patches/`。
+
+### 設定
+`%APPDATA%\finite-monkime\settings.json`，存檔後自動套用：
+
+| 鍵 | 預設 | 說明 |
+|---|---|---|
+| font | "Microsoft JhengHei UI" | 字型 |
+| font_size | 12 | 字級（點） |
+| accent_color | "#279165" | 主題色（需要 finite-monkime 版 DLL） |
+| theme | "system" | system / light / dark（需要 finite-monkime 版 DLL） |
+| show_reading | true | 顯示實際打的注音／英文 |
+| ctrl_punct | true | Ctrl+按鍵輸入標點 |
+| sel_keys | "123456789" | 選字鍵 |
+
 移除：`uv run python scripts/install_pime.py --uninstall`（使用者資料保留在 `%APPDATA%\finite-monkime`）。
 更新 PIME 後要重跑安裝腳本（PIME 安裝程式會覆蓋 `backends.json`）。
 

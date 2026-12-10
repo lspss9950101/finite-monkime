@@ -223,7 +223,18 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
   - 攔截回呼逾時會被 Windows 靜默移除：輸入法收到按鍵、攔截卻 2 秒沒事件就重裝（最多每 30 秒一次）
 - **原始輸入**（像 ASUS 輸入法）：候選沒開時，候選視窗顯示實際打的注音與英文（被校正的段顯示原本打的鍵）。
   不用 PIME 的訊息視窗：它每次都重建視窗，打字時會閃；候選視窗是同一個視窗只換內容
-- 候選字型：Microsoft JhengHei UI（PIME 預設是新細明體）
+- 候選字型：Microsoft JhengHei UI 12 點（PIME 預設是新細明體）
+- **使用者設定**：`%APPDATA%\finite-monkime\settings.json`（字型、字級、主題色、深淺色、原始輸入、Ctrl 標點、選字鍵），
+  第一次執行寫入預設值，存檔後最多 2 秒自動套用；格式錯的值略過並寫進記錄（見 `src/monkime/pime/settings.py`）
+- **finite-monkime 版 PIME DLL**（`frontend/pime/patches/`，`scripts/build_pime_dll.py` 編譯）：PIME 的候選視窗外觀
+  全寫死在 C++，後端只能設字型、字級。改了 libIME2 與 PIMETextService：
+  - Windows 11 風格：DWM 圓角、扁平邊框、跟系統（或設定）的深淺色、雙緩衝繪製
+  - 主題色預設 #279165：反白是淡主題色圓角底加左側主題色細條；選字鍵只畫灰色數字（不畫「1.」）；
+    選字鍵全是空白（原始輸入）時不留選字鍵欄
+  - `compositionHighlight: [起, 迄]`：組字的一段套上「選字中」顯示屬性（主題色底、白字），標出正在選字的範圍
+  - `customizeUI` 多認 `candAccentColor`（"#rrggbb"）、`candTheme`（system/light/dark）
+  - CMake 加 `/utf-8`（中文註解；MSVC 預設照系統字碼頁讀，Big5 會把註解後一行吃掉）與 `PIME_DLL_ONLY`（不編 Rust 啟動器）
+  - 官方 DLL 也能用：多的欄位會被忽略，只是外觀維持原樣
 - 待實測：放開 Alt 會不會叫出選單列；各程式（Chrome、Office、VS Code、UWP）的組字與候選視窗位置
-- 還沒做：設定介面、標示被校正的分段（PIME 沒有逐段的顯示屬性）、原始輸入前面的「.」（PIME 畫選字鍵的格式）、
+- 還沒做：設定介面（目前直接改 settings.json）、標示被校正的分段（可以沿用 compositionHighlight 的做法加第三種顯示屬性）、
   下一詞預測的顯示、數字鍵盤在組字中的輸入
