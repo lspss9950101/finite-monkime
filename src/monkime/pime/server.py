@@ -1,0 +1,199 @@
+"""PIME 後端主程式：python -m monkime.pime.server
+
+協定（PIMELauncher）：
+- 請求：一行一個 "<client_id>|<JSON>"
+- 回覆：一行一個 "PIME_MSG|<client_id>|<JSON>"
+- 第一個請求是 {"method": "init", "id": <輸入法 GUID>, ...}；{"method": "close"} 表示 client 離開
+
+每個 client（每個載入輸入法的程式）一個 Session；引擎與使用者模型共用。
+使用者模型存在 %APPDATA%\\finite-monkime\\user_model.json（送出後最多 10 秒內存檔；先寫暫存檔再取代，每天留一份備份）。
+記錄檔在 %LOCALAPPDATA%\\finite-monkime\\pime.log。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import logging.handlers
+import os
+import shutil
+import sys
+import time
+import traceback
+from datetime import date
+from pathlib import Path
+
+from ..dictionary import Dictionary
+from ..engine import Engine
+from ..english import EnglishLexicon
+from ..learning import UserModel
+from ..lm import BigramLM
+from ..session import Session
+from . import winctx
+from .service import MonkimeService
+
+log = logging.getLogger("monkime.pime")
+SAVE_INTERVAL = 10.0
+
+
+def data_dir() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home())
+    return Path(base) / "finite-monkime"
+
+
+def log_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+    return Path(base) / "finite-monkime"
+
+
+class Shared:
+    """所有 client 共用：引擎、使用者模型、存檔。"""
+
+    def __init__(self, engine: Engine, user: UserModel, user_path: Path | None):
+        self.engine = engine
+        self.user = user
+        self.user_path = user_path
+        self.dirty = False
+        self.last_save = time.monotonic()
+
+    @classmethod
+    def load(cls, user_path: Path | None = None) -> Shared:
+        t = time.perf_counter()
+        d = Dictionary.load()
+        lm = BigramLM.load()
+        reranker = None
+        try:
+            from ..rerank import Reranker
+
+            reranker = Reranker.load()
+        except Exception:
+            log.exception("載入重排模型失敗，不用重排")
+        engine = Engine(d, EnglishLexicon.load(), lm=lm, reranker=reranker)
+        user = UserModel()
+        if user_path is not None and user_path.exists():
+            try:
+                user = UserModel.load(user_path)
+            except Exception:
+                # 壞檔：留下來給使用者檢查，從備份或空白開始
+                bad = user_path.with_suffix(f".broken-{int(time.time())}.json")
+                shutil.copy2(user_path, bad)
+                log.exception("使用者模型讀取失敗，已備份到 %s", bad)
+                backup = user_path.with_suffix(".bak.json")
+                if backup.exists():
+                    try:
+                        user = UserModel.load(backup)
+                    except Exception:
+                        log.exception("備份也讀不了")
+        log.info(
+            "引擎載入 %.1f 秒（通用語言模型：%s，重排：%s）",
+            time.perf_counter() - t, lm is not None, reranker is not None,
+        )
+        return cls(engine, user, user_path)
+
+    def mark_dirty(self) -> None:
+        self.dirty = True
+        self.maybe_save()
+
+    def maybe_save(self, force: bool = False) -> None:
+        if not self.dirty or self.user_path is None:
+            return
+        if not force and time.monotonic() - self.last_save < SAVE_INTERVAL:
+            return
+        path = self.user_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        backup = path.with_suffix(".bak.json")
+        if path.exists() and (
+            not backup.exists() or date.fromtimestamp(backup.stat().st_mtime) != date.today()
+        ):
+            shutil.copy2(path, backup)  # 每天第一次存檔前留一份
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.user.to_json(), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+        self.dirty = False
+        self.last_save = time.monotonic()
+
+
+class Server:
+    def __init__(self, shared: Shared, icon_dir: str = ""):
+        self.shared = shared
+        self.icon_dir = icon_dir
+        self.clients: dict[str, MonkimeService | None] = {}
+
+    def _new_service(self) -> MonkimeService:
+        sh = self.shared
+        return MonkimeService(
+            Session(sh.engine, sh.user),
+            icon_dir=self.icon_dir,
+            app_lookup=winctx.foreground_app,
+            on_commit=sh.mark_dirty,
+        )
+
+    def handle_line(self, line: str) -> str | None:
+        line = line.strip()
+        if not line:
+            return None
+        client_id, sep, text = line.partition("|")
+        if not sep:
+            log.error("格式錯誤的請求：%r", line[:200])
+            return None
+        msg: dict = {}
+        try:
+            msg = json.loads(text)
+            method = msg.get("method")
+            if method == "close":
+                self.clients.pop(client_id, None)
+                self.shared.maybe_save(force=True)
+                reply = {"success": True}
+            elif client_id not in self.clients or self.clients[client_id] is None:
+                if method == "init":
+                    self.clients[client_id] = self._new_service()
+                    reply = {"success": True}
+                else:
+                    reply = {"success": False}
+            else:
+                reply = self.clients[client_id].handle(msg)  # type: ignore[union-attr]
+        except Exception:
+            log.error("處理請求失敗：%s\n%s", line[:500], traceback.format_exc())
+            # 出錯時清掉這個 client 的組字狀態，並讓按鍵交還給程式，避免卡住
+            svc = self.clients.get(client_id)
+            if svc is not None:
+                try:
+                    svc.s.reset()
+                except Exception:
+                    pass
+            reply = {"success": False, "return": False, "compositionString": "", "showCandidates": False}
+        if "seqNum" in msg:
+            reply["seqNum"] = msg["seqNum"]
+        return "PIME_MSG|" + client_id + "|" + json.dumps(reply, ensure_ascii=False)
+
+    def run(self, stdin, stdout) -> None:
+        for line in stdin:
+            out = self.handle_line(line)
+            if out is not None:
+                stdout.write(out + "\n")
+                stdout.flush()
+        self.shared.maybe_save(force=True)
+
+
+def main() -> None:
+    ldir = log_dir()
+    ldir.mkdir(parents=True, exist_ok=True)
+    handler = logging.handlers.RotatingFileHandler(
+        ldir / "pime.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"
+    )
+    logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
+    # 協定只用原本的 stdout；其他輸出（程式庫的 print）導到 stderr，不能混進協定
+    stdin = open(sys.stdin.fileno(), encoding="utf-8", errors="replace", closefd=False)
+    stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)
+    sys.stdout = sys.stderr
+    icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # 工作目錄是 PIME\monkime
+    try:
+        shared = Shared.load(data_dir() / "user_model.json")
+        Server(shared, icon_dir if os.path.isdir(icon_dir) else "").run(stdin, stdout)
+    except Exception:
+        log.critical("後端結束：\n%s", traceback.format_exc())
+        raise
+
+
+if __name__ == "__main__":
+    main()

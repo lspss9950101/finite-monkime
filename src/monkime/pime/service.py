@@ -1,0 +1,362 @@
+"""按鍵 -> Session 動作，產生 PIME 回覆。
+
+每個 PIME client（每個載入輸入法的程式）一個 MonkimeService、一個 Session；引擎與使用者模型由 server 共用。
+這裡不做任何 I/O，可以直接用假的按鍵事件測試（tests/test_pime.py）。
+
+按鍵對應（DESIGN.md「快捷鍵」）：
+- 組字中：Enter 送出、Ctrl+Enter 送出並存成使用者詞、Esc 關閉候選／清空、Backspace、
+  ←/→ 在分段間移動、Shift+←/→ 縮短／延長分段、↓ 開啟候選、Tab 中文 <-> 原始英文
+- 候選中：1–9 選字、↑/↓ 移動反白、←/→ 或 PageUp/PageDown 換頁、Enter／空白 選反白的、
+  Ctrl+Delete 忘記這個學到的詞、其他字元：關閉候選後照常輸入
+- 按住 Alt（組字中）：跳出目前分段的候選；按住時 1–9／方向鍵移動反白，放開即確定（沒移動過 = 取消）
+- 剛送出後 Ctrl+Backspace：撤銷這次的學習（文字由使用者自己刪）
+- 單按 Shift：中文 <-> 英數（組字中會先送出）；Caps Lock 開著時新輸入直接當英數
+- Shift+標點：全形標點（，。？：；！（）『』～），[ ] ' 是「」、；標點也進組字區，跟著整句一起轉換
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
+from ..session import PAGE_SIZE, Session
+from ..spacing import SpacingPolicy, render
+from .keys import (
+    VK_BACK,
+    VK_CAPITAL,
+    VK_DELETE,
+    VK_DOWN,
+    VK_END,
+    VK_ESCAPE,
+    VK_HOME,
+    VK_LEFT,
+    VK_MENU,
+    VK_NEXT,
+    VK_PRIOR,
+    VK_RETURN,
+    VK_RIGHT,
+    VK_SHIFT,
+    VK_SPACE,
+    VK_TAB,
+    VK_UP,
+    KeyEvent,
+)
+
+# 注音鍵（大千）：符號鍵、聲調鍵（空白只在組字中才算）
+ZH_KEYS = frozenset(KEY_TO_SYMBOL) | (frozenset(KEY_TO_TONE) - {" "})
+# 標點：直接放進組字區（非 ASCII 字元在引擎裡是原樣輸出的邊）
+PUNCT = {
+    "<": "，", ">": "。", "?": "？", ":": "：", '"': "；", "!": "！",
+    "(": "（", ")": "）", "{": "『", "}": "』", "~": "～",
+    "[": "「", "]": "」", "'": "、",
+}
+
+
+@dataclass
+class Settings:
+    sel_keys: str = "123456789"
+    cand_font_size: int = 16
+    pick_key: int = VK_MENU  # 按住選字的鍵（Alt 在某些程式有問題時可改）
+
+
+@dataclass
+class _Reply:
+    data: dict = field(default_factory=dict)
+
+
+class MonkimeService:
+    def __init__(
+        self,
+        session: Session,
+        settings: Settings | None = None,
+        icon_dir: str = "",
+        app_lookup: Callable[[], str] | None = None,
+        on_commit: Callable[[], None] | None = None,
+    ):
+        self.s = session
+        self.cfg = settings or Settings()
+        self.icon_dir = icon_dir
+        self.app_lookup = app_lookup
+        self.on_commit = on_commit
+        self.english = False
+        self.page = 0
+        self._shift_tap = False
+        self._just_committed = False
+        self._reply: dict = {}
+
+    # ---- PIME 協定 ----
+
+    def handle(self, msg: dict) -> dict:
+        method = msg.get("method")
+        self._reply = {}
+        ret = None
+        success = True
+        if method == "filterKeyDown":
+            ret = self.filter_key_down(KeyEvent.from_msg(msg))
+        elif method == "onKeyDown":
+            ret = self.on_key_down(KeyEvent.from_msg(msg))
+        elif method == "filterKeyUp":
+            ret = self.filter_key_up(KeyEvent.from_msg(msg))
+        elif method == "onKeyUp":
+            ret = self.on_key_up(KeyEvent.from_msg(msg))
+        elif method == "onActivate":
+            self.on_activate()
+        elif method == "onDeactivate":
+            self._abandon()
+        elif method == "onKeyboardStatusChanged":
+            if not msg.get("opened", True):
+                self._abandon()
+        elif method == "onCompositionTerminated":
+            # 程式自己結束組字（例如點了別的地方）：文字已留在文件裡，不學習
+            self.s.reset()
+            self.page = 0
+        elif method == "onCommand":
+            if msg.get("id") == 1:
+                self._toggle_english()
+        elif method in ("onPreservedKey", "onMenu", "onCompartmentChanged"):
+            ret = False if method == "onPreservedKey" else None
+        else:
+            success = False
+        reply = self._reply
+        self._reply = {}
+        if ret is not None:
+            reply["return"] = ret
+        reply["success"] = success
+        reply["seqNum"] = msg.get("seqNum", 0)
+        return reply
+
+    def on_activate(self) -> None:
+        self._reply["setSelKeys"] = self.cfg.sel_keys
+        self._reply["customizeUI"] = {"candFontSize": self.cfg.cand_font_size, "candPerRow": 1, "candUseCursor": True}
+        if self.icon_dir:
+            self._reply["addButton"] = [{
+                "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,
+            }]
+
+    # ---- 按鍵：filter 決定要不要吃，on 真的處理 ----
+
+    @property
+    def composing(self) -> bool:
+        return bool(self.s.keys)
+
+    def _input_char(self, ev: KeyEvent) -> str:
+        """這個按鍵要放進組字區的字元；不是輸入就回傳空字串。"""
+        ch = ev.char
+        if not ch or ev.ctrl or ev.alt or ev.is_numpad:
+            return ""
+        if ch in PUNCT:
+            return PUNCT[ch]
+        if ch == " ":
+            return " " if self.composing else ""
+        if ch.isascii() and (ch.isalpha() or ch in ZH_KEYS):
+            return ch
+        return ch if self.composing else ""  # 其他符號：組字中照放（原樣輸出），否則交給程式
+
+    def filter_key_down(self, ev: KeyEvent) -> bool:
+        if ev.key_code == VK_SHIFT:
+            self._shift_tap = True
+            return False
+        self._shift_tap = False
+        if ev.key_code == self.cfg.pick_key:
+            return self.composing or self.s.picking
+        if self.s.picking and not ev.down(self.cfg.pick_key):
+            self.s.pick_cancel()  # 沒收到放開（例如 Alt+Tab 切走了）：當作取消
+        if self.s.picking:
+            return True
+        if not self.composing:
+            if ev.ctrl and ev.key_code == VK_BACK and self._just_committed:
+                return True
+            if self.english or ev.toggled(VK_CAPITAL):
+                return False
+            return bool(self._input_char(ev))
+        # 組字中：除了 Ctrl 組合（Ctrl+Enter、Ctrl+Delete 例外），其他都由輸入法處理
+        if ev.ctrl and ev.key_code not in (VK_RETURN, VK_DELETE):
+            return False
+        return True
+
+    def on_key_down(self, ev: KeyEvent) -> bool:
+        s = self.s
+        k = ev.key_code
+        if k == self.cfg.pick_key:
+            if not s.picking and self.composing:
+                s.pick_begin()
+                self._set_page_for(s.highlight)
+            return self._update(True)
+        if s.picking:
+            return self._on_pick_key(ev)
+        if not self.composing and ev.ctrl and k == VK_BACK:
+            text = s.undo_commit()
+            self._just_committed = False
+            if text:
+                self._message(f"已撤銷「{text}」的學習")
+            return True
+        self._just_committed = False
+        if s.candidates is not None and self._on_candidate_key(ev):
+            return self._update(True)
+
+        if k == VK_RETURN:
+            self._commit(learn_phrase=ev.ctrl)
+        elif k == VK_ESCAPE:
+            s.cancel()
+        elif k == VK_BACK:
+            s.backspace()
+        elif k == VK_LEFT:
+            s.shrink() if ev.shift else s.cursor_left()
+        elif k == VK_RIGHT:
+            s.extend() if ev.shift else s.cursor_right()
+        elif k == VK_DOWN:
+            s.open_candidates()
+            self.page = 0
+        elif k == VK_TAB:
+            s.toggle_raw()
+        elif k in (VK_UP, VK_HOME, VK_END, VK_DELETE, VK_PRIOR, VK_NEXT):
+            pass  # 組字中吃掉，避免游標跑到組字區外
+        else:
+            ch = self._input_char(ev)
+            if ch:
+                if not s.keys and self.app_lookup is not None and s.user is not None:
+                    s.user.set_scope(self.app_lookup())
+                s.type(ch)
+        return self._update(True)
+
+    def _on_candidate_key(self, ev: KeyEvent) -> bool:
+        """候選開著時的按鍵；回傳 False 表示關閉候選後照一般按鍵處理。"""
+        s = self.s
+        cands = s.candidates or []
+        k = ev.key_code
+        sel = self.cfg.sel_keys
+        ch = ev.char
+        if ch and ch in sel and not ev.ctrl:
+            i = self.page * PAGE_SIZE + sel.index(ch)
+            if i < len(cands):
+                s.select(i)
+                self.page = 0
+            return True
+        if k == VK_DOWN:
+            s.highlight = min(s.highlight + 1, len(cands) - 1)
+        elif k == VK_UP:
+            s.highlight = max(s.highlight - 1, 0)
+        elif k in (VK_RIGHT, VK_NEXT):
+            if (self.page + 1) * PAGE_SIZE < len(cands):
+                self.page += 1
+                s.highlight = self.page * PAGE_SIZE
+            return True
+        elif k in (VK_LEFT, VK_PRIOR):
+            if self.page > 0:
+                self.page -= 1
+                s.highlight = self.page * PAGE_SIZE
+            return True
+        elif k in (VK_RETURN, VK_SPACE):
+            s.select(s.highlight)
+            self.page = 0
+            return True
+        elif k == VK_DELETE and ev.ctrl:
+            if 0 <= s.highlight < len(cands):
+                word = cands[s.highlight].text
+                s.forget_candidate(s.highlight)
+                self._message(f"已忘記「{word}」")
+            return True
+        elif k in (VK_ESCAPE, VK_BACK):
+            s.close_candidates()
+            return True
+        else:
+            s.close_candidates()
+            return False
+        self._set_page_for(s.highlight)
+        return True
+
+    def _on_pick_key(self, ev: KeyEvent) -> bool:
+        s = self.s
+        k = ev.key_code
+        sel = self.cfg.sel_keys
+        ch = chr(k) if 0x30 <= k <= 0x39 else ""  # Alt 按著時 charCode 常是 0，用鍵碼
+        if ch and ch in sel:
+            s.pick_to(self.page * PAGE_SIZE + sel.index(ch))
+        elif k in (VK_DOWN, VK_RIGHT):
+            s.pick_move(1)
+        elif k in (VK_UP, VK_LEFT):
+            s.pick_move(-1)
+        elif k == VK_ESCAPE:
+            s.pick_cancel()
+        self._set_page_for(s.highlight)
+        return self._update(True)
+
+    def filter_key_up(self, ev: KeyEvent) -> bool:
+        if ev.key_code == VK_SHIFT and self._shift_tap:
+            return True
+        if ev.key_code == self.cfg.pick_key and self.s.picking:
+            return True  # 吃掉 Alt 放開，避免啟動程式的選單列
+        return False
+
+    def on_key_up(self, ev: KeyEvent) -> bool:
+        if ev.key_code == VK_SHIFT and self._shift_tap:
+            self._shift_tap = False
+            self._toggle_english()
+            return self._update(True)
+        if ev.key_code == self.cfg.pick_key and self.s.picking:
+            self.s.pick_commit()
+            self.page = 0
+            return self._update(True)
+        return False
+
+    # ---- 動作 ----
+
+    def _commit(self, learn_phrase: bool = False) -> None:
+        if not self.s.keys:
+            return
+        text = self.s.commit(learn_phrase=learn_phrase)
+        self._reply["commitString"] = text
+        self._just_committed = True
+        self.page = 0
+        if learn_phrase:
+            self._message(f"已加入「{text}」")
+        if self.on_commit is not None:
+            self.on_commit()
+
+    def _abandon(self) -> None:
+        """離開輸入法、關閉鍵盤：組字結束後文字會留在文件裡；不學習（使用者沒有確認過）。"""
+        self.s.reset()
+        self.page = 0
+
+    def _toggle_english(self) -> None:
+        if self.composing:
+            self._commit()
+        self.english = not self.english
+        self._message("英數" if self.english else "中文", 1)
+        if self.icon_dir:
+            self._reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
+
+    def _mode_icon(self) -> str:
+        return os.path.join(self.icon_dir, "eng.ico" if self.english else "chi.ico")
+
+    def _message(self, text: str, duration: int = 2) -> None:
+        self._reply["showMessage"] = {"message": text, "duration": duration}
+
+    def _set_page_for(self, index: int) -> None:
+        self.page = max(index, 0) // PAGE_SIZE
+
+    # ---- 回覆：每次都送完整的組字狀態 ----
+
+    def _update(self, ret: bool) -> bool:
+        s = self.s
+        if not s.keys:
+            self._reply["compositionString"] = ""
+            self._reply["compositionCursor"] = 0
+            self._reply["showCandidates"] = False
+            return ret
+        text = s.text
+        segs = s.segments()
+        policy = s.user.spacing_policy() if s.user is not None else SpacingPolicy()
+        cursor = len(render(segs[: s.cursor_index() + 1], s.keys, policy)) if segs else len(text)
+        self._reply["compositionString"] = text
+        self._reply["compositionCursor"] = min(cursor, len(text))
+        if s.candidates:
+            page = s.candidates[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
+            self._reply["candidateList"] = [c.text for c in page]
+            self._reply["candidateCursor"] = max(0, s.highlight - self.page * PAGE_SIZE)
+            self._reply["showCandidates"] = True
+        else:
+            self._reply["showCandidates"] = False
+        return ret

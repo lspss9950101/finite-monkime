@@ -1,0 +1,11 @@
+{
+    "name": "有限猴子輸入法",
+    "version": "0.1",
+    "guid": "{C5BF4842-1E3A-4C84-8C91-B020147AF18F}",
+    "locale": "zh-Hant-TW",
+    "fallbackLocale": "zh-TW",
+    "icon": "icon.ico",
+    "win8_icon": "",
+    "moduleName": "monkime",
+    "serviceName": "MonkimeTextService"
+}
