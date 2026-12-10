@@ -231,7 +231,8 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
   - Windows 11 風格：DWM 圓角、扁平邊框、跟系統（或設定）的深淺色、雙緩衝繪製
   - 主題色預設 #279165：反白是淡主題色圓角底加左側主題色細條；選字鍵只畫灰色數字（不畫「1.」）；
     選字鍵全是空白（原始輸入）時不留選字鍵欄
-  - `compositionHighlight: [起, 迄]`：組字的一段套上「選字中」顯示屬性（主題色底、白字），標出正在選字的範圍
+  - 組字區：還沒確認的字用主題色細底線；`compositionHighlight: [起, 迄]` 把目前分段標成主題色粗底線。
+    不用背景色：Windows Terminal 等程式會把整個行高塗滿
   - `customizeUI` 多認 `candAccentColor`（"#rrggbb"）、`candTheme`（system/light/dark）
   - CMake 加 `/utf-8`（中文註解；MSVC 預設照系統字碼頁讀，Big5 會把註解後一行吃掉）與 `PIME_DLL_ONLY`（不編 Rust 啟動器）
   - 官方 DLL 也能用：多的欄位會被忽略，只是外觀維持原樣
