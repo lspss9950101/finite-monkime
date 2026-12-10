@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
@@ -283,6 +284,24 @@ class Session:
         self.reset()
         self.prev_context = last_word
         return record.text
+
+    def predict_next(self, n: int = 5) -> list[str]:
+        """下一詞預測（送出後、還沒打字時顯示）：使用者自己的搭配優先，再補通用語言模型。"""
+        prev = self.prev_context
+        if prev is None:
+            return []
+        scores: dict[str, float] = {}
+        lm = self.engine.lm
+        if lm is not None and hasattr(lm, "predict"):
+            ctx = lm.context(prev)
+            total = max(lm.uni.get(ctx, 0), 1)
+            for w, c in lm.predict(prev, 30):
+                scores[w] = math.log(c / total)  # <= 0
+        if self.user is not None:
+            for w, c in self.user.next_words(prev, 30):
+                # 使用者打過一次就排到通用搭配前面；越常打越前面
+                scores[w] = scores.get(w, -20.0) + 20.0 + 2.0 * math.log1p(c)
+        return [w for w, _ in sorted(scores.items(), key=lambda x: -x[1])[:n]]
 
     def _retyped_typos(self, segs: list[Segment]) -> list[Segment]:
         """打錯 -> 退格 -> 打對：找出退格前打錯的是哪個詞、哪種錯。

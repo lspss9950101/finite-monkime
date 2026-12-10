@@ -184,6 +184,17 @@ class UserModel:
             bonus -= cfg.typo_neg_scale * math.log1p(self._effective(self.neg_typo_word, key))
         return bonus
 
+    def next_words(self, prev: str, n: int = 10) -> list[tuple[str, float]]:
+        """使用者自己在 prev 之後打過的詞，依（分層、衰減後的）有效計數排序。"""
+        out = []
+        for key in self.bi.data:
+            if key[0] == prev:  # type: ignore[index]
+                c = self._effective(self.bi, key)
+                if c > 0:
+                    out.append((key[1], c))  # type: ignore[index]
+        out.sort(key=lambda x: -x[1])
+        return out[:n]
+
     def spacing_policy(self) -> SpacingPolicy:
         """依目前範圍的空白習慣決定輸出方式。沒有資料時：必要分隔照打的輸出、不自動補。"""
         spaced = self._effective(self.spacing, "spaced")
