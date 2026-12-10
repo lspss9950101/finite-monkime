@@ -10,6 +10,7 @@ from monkime.pime.keys import (
     VK_BACK,
     VK_CONTROL,
     VK_DOWN,
+    VK_END,
     VK_ESCAPE,
     VK_LEFT,
     VK_MENU,
@@ -272,7 +273,7 @@ def test_ctrl_punctuation_off_in_english_and_setting(svc):
 
 def test_composition_highlight_marks_selecting_segment(svc):
     r = type_keys(svc, "ji3ap")
-    assert "compositionHighlight" not in r  # 一般打字不標
+    assert r["compositionHighlight"] == [0, 2]  # 一般打字也標目前分段
     _, r = press(svc, ev(VK_DOWN))
     assert r["compositionHighlight"] == [0, 2]  # 「我們」整段在選字
     press(svc, ev(VK_ESCAPE))
@@ -325,3 +326,13 @@ def test_mode_button_sends_no_session_dependent_reply(svc):
     type_keys(svc, "ji3")
     r = svc.handle({"method": "onCommand", "id": 1, "type": 0})
     assert "commitString" not in r and not svc.english and svc.composing  # 組字中不切換
+
+
+def test_highlight_always_marks_current_segment_and_caret_follows(svc):
+    r = type_keys(svc, "ji3")
+    assert r["compositionHighlight"] == [0, 1]  # 剛打的字也標
+    r = type_keys(svc, "ru0 ")
+    _, r = press(svc, ev(VK_LEFT))
+    assert r["compositionCursor"] < len(r["compositionString"])
+    _, r = press(svc, ev(VK_END))
+    assert r["compositionCursor"] == len(r["compositionString"])

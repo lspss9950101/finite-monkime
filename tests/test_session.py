@@ -353,3 +353,63 @@ def test_prune_unused_auto_words(engine):
     user.clock += user.config.half_life * 12  # 很久沒用
     user.prune()
     assert "金天" not in user.auto_words
+
+
+def _typed(engine, keys):
+    s = Session(engine, UserModel())
+    for k in keys:
+        s.type(k)
+    return s
+
+
+def test_caret_moves_by_syllable_and_replaces_wrong_syllable(engine):
+    s = _typed(engine, "ji3ru0 ")  # 我間：第二個字打錯了，想打「我們」
+    assert s.units() == [0, 3, 7]
+    s.caret_left()
+    assert s.caret_pos() == 3
+    s.caret_right()
+    s.backspace()  # 在最後面：一次刪一個鍵
+    assert s.keys == "ji3ru0"
+    s.caret_left()  # 回到「我」後面
+    assert s.caret_pos() == 3
+    for k in "a":
+        s.type(k)  # 插入
+    assert s.keys == "ji3aru0" and s.caret_pos() == 4
+
+
+def test_backspace_in_middle_deletes_whole_syllable(engine):
+    s = _typed(engine, "su3cl3ji3")  # 你好我
+    assert s.units() == [0, 3, 6, 9] or len(s.units()) >= 3
+    s.caret_home()
+    s.caret_right()
+    s.caret_right()
+    at = s.caret_pos()
+    s.backspace()  # 刪掉插入點前面的音節「好」
+    assert s.keys == "su3ji3" and s.caret_pos() == at - 3
+    s.delete_forward()  # 刪掉後面的「我」
+    assert s.keys == "su3"
+    s.caret_end()
+    assert s.caret is None
+
+
+def test_editing_keeps_constraints_outside(engine):
+    s = _typed(engine, "su3cl3ji3")
+    s.cursor = 0
+    s.open_candidates()
+    s.select(0)
+    fixed = [(c.start, c.end) for c in s.constraints]
+    s.caret_end()
+    s.type("a")  # 在後面打字：前面選過的字不動
+    assert [(c.start, c.end) for c in s.constraints] == fixed
+    s.caret_home()
+    s.type("j")  # 在最前面插入：約束跟著往後移
+    assert [(c.start + 0, c.end) for c in s.constraints] == [(a + 1, b + 1) for a, b in fixed]
+
+
+def test_typing_after_selected_last_segment_does_not_extend_it(engine):
+    s = _typed(engine, "su3")
+    s.open_candidates()
+    s.select(1)
+    before = [(c.start, c.end, c.text) for c in s.constraints]
+    s.type("c")
+    assert [(c.start, c.end, c.text) for c in s.constraints] == before

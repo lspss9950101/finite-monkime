@@ -219,16 +219,22 @@ class MonkimeService:
             s.cancel()
         elif k == VK_BACK:
             s.backspace()
-        elif k == VK_LEFT:
-            s.shrink() if ev.shift else s.cursor_left()
+        elif k == VK_LEFT:  # 插入點一次移一個音節（英文一個詞）；Shift 調整分段
+            s.shrink() if ev.shift else s.caret_left()
         elif k == VK_RIGHT:
-            s.extend() if ev.shift else s.cursor_right()
+            s.extend() if ev.shift else s.caret_right()
+        elif k == VK_HOME:
+            s.caret_home()
+        elif k == VK_END:
+            s.caret_end()
+        elif k == VK_DELETE and not ev.ctrl:
+            s.delete_forward()
         elif k == VK_DOWN:
             s.open_candidates()
             self.page = 0
         elif k == VK_TAB:
             s.toggle_raw()
-        elif k in (VK_UP, VK_HOME, VK_END, VK_DELETE, VK_PRIOR, VK_NEXT):
+        elif k in (VK_UP, VK_DELETE, VK_PRIOR, VK_NEXT):
             pass  # 組字中吃掉，避免游標跑到組字區外
         else:
             ch = self._input_char(ev)
@@ -388,13 +394,13 @@ class MonkimeService:
         segs = s.segments()
         policy = s.user.spacing_policy() if s.user is not None else SpacingPolicy()
         idx = s.cursor_index()
-        cursor = len(render(segs[: idx + 1], s.keys, policy)) if segs else len(text)
         self._reply["compositionString"] = text
-        self._reply["compositionCursor"] = min(cursor, len(text))
-        # 選字中的範圍（主題色底，需要 finite-monkime 版的 PIME DLL）：候選開著、或游標移到前面的分段時
-        if segs and (s.candidates or idx < len(segs) - 1):
+        self._reply["compositionCursor"] = s.caret_text_pos()
+        # 目前分段（主題色底，需要 finite-monkime 版的 PIME DLL）：剛打的字也是被選著的那段
+        if segs:
             start = len(render(segs[:idx], s.keys, policy))
-            self._reply["compositionHighlight"] = [min(start, len(text)), min(cursor, len(text))]
+            end = len(render(segs[: idx + 1], s.keys, policy))
+            self._reply["compositionHighlight"] = [min(start, len(text)), min(end, len(text))]
         if s.candidates:
             if self._window != "cands":
                 self._window_mode(self.cfg.sel_keys, cursor=True)
