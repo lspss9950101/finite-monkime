@@ -359,10 +359,14 @@ class MonkimeService:
         self._reply["showMessage"] = {"message": text, "duration": duration}
 
     def reading(self) -> str:
-        """原始輸入：中文段顯示實際打的注音（含被校正的段），英文與其他照打的顯示。"""
+        """原始輸入：只顯示目前分段（剛打的或游標所在的那段），整句都顯示的話越打越長。
+
+        中文段顯示實際打的注音（含被校正的段），英文與其他照打的顯示。
+        """
         keys = self.s.keys
         parts = []
-        for seg in self.s.segments():
+        seg = self.s.current_segment()
+        for seg in [seg] if seg is not None else []:
             raw = keys[seg.start : seg.end]
             if seg.kind == "space":
                 continue

@@ -209,7 +209,9 @@ def test_reading_shows_typed_bopomofo_and_english(svc):
     assert r["candidateList"] == ["ㄨㄛˇ ㄇㄣ"] and "setSelKeys" not in r
     press(svc, ev(VK_ESCAPE))
     r = type_keys(svc, "2k7meeting")
-    assert r["candidateList"] == ["ㄉㄜ˙ meeting"]
+    assert r["candidateList"] == ["meeting"]  # 只顯示目前分段，不會越打越長
+    _, r = press(svc, ev(VK_LEFT))
+    assert r["candidateList"] == ["ㄉㄜ˙"]
 
 
 def test_reading_and_candidates_share_window(svc):
