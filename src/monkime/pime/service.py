@@ -20,7 +20,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
+from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render
 from .keys import (
@@ -46,6 +46,7 @@ from .keys import (
 
 # 注音鍵（大千）：符號鍵、聲調鍵（空白只在組字中才算）
 ZH_KEYS = frozenset(KEY_TO_SYMBOL) | (frozenset(KEY_TO_TONE) - {" "})
+TONE_MARKS = frozenset("ˉˊˇˋ˙")
 # 標點：直接放進組字區（非 ASCII 字元在引擎裡是原樣輸出的邊）
 PUNCT = {
     "<": "，", ">": "。", "?": "？", ":": "：", '"': "；", "!": "！",
@@ -57,8 +58,11 @@ PUNCT = {
 @dataclass
 class Settings:
     sel_keys: str = "123456789"
+    cand_font_name: str = "Microsoft JhengHei UI"
     cand_font_size: int = 16
-    pick_key: int = VK_MENU  # 按住選字的鍵（Alt 在某些程式有問題時可改）
+    # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24
+    pick_key: int = VK_MENU
+    show_reading: bool = True  # 候選沒開時，在游標下方顯示實際打的注音／英文（原始輸入）
 
 
 @dataclass
@@ -84,6 +88,11 @@ class MonkimeService:
         self.page = 0
         self._shift_tap = False
         self._just_committed = False
+        self._reading = ""  # 目前顯示中的原始輸入
+        # PIME 在還沒有組字時收到訊息，會先開組字、處理完再結束它（打第一個字時會把字吃掉）；
+        # 所以剛開始組字的那個鍵，原始輸入等到放開按鍵（組字已經存在）時才顯示
+        self._comp_active = False
+        self._reading_pending = False
         self._reply: dict = {}
 
     # ---- PIME 協定 ----
@@ -129,7 +138,10 @@ class MonkimeService:
 
     def on_activate(self) -> None:
         self._reply["setSelKeys"] = self.cfg.sel_keys
-        self._reply["customizeUI"] = {"candFontSize": self.cfg.cand_font_size, "candPerRow": 1, "candUseCursor": True}
+        self._reply["customizeUI"] = {
+            "candFontName": self.cfg.cand_font_name, "candFontSize": self.cfg.cand_font_size,
+            "candPerRow": 1, "candUseCursor": True,
+        }
         if self.icon_dir:
             self._reply["addButton"] = [{
                 "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,
@@ -286,11 +298,17 @@ class MonkimeService:
     def filter_key_up(self, ev: KeyEvent) -> bool:
         if ev.key_code == VK_SHIFT and self._shift_tap:
             return True
+        if self._reading_pending and self.composing and ev.key_code not in (VK_SHIFT, self.cfg.pick_key):
+            return True
         if ev.key_code == self.cfg.pick_key and self.s.picking:
             return True  # 吃掉 Alt 放開，避免啟動程式的選單列
         return False
 
     def on_key_up(self, ev: KeyEvent) -> bool:
+        if self._reading_pending and self.composing and ev.key_code not in (VK_SHIFT, self.cfg.pick_key):
+            self._reading_pending = False
+            self._show_reading(self._wanted_reading())
+            return True
         if ev.key_code == VK_SHIFT and self._shift_tap:
             self._shift_tap = False
             self._toggle_english()
@@ -334,6 +352,30 @@ class MonkimeService:
     def _message(self, text: str, duration: int = 2) -> None:
         self._reply["showMessage"] = {"message": text, "duration": duration}
 
+    def reading(self) -> str:
+        """原始輸入：中文段顯示實際打的注音（含被校正的段），英文與其他照打的顯示。"""
+        keys = self.s.keys
+        parts = []
+        for seg in self.s.segments():
+            raw = keys[seg.start : seg.end]
+            if seg.kind == "space":
+                continue
+            if seg.kind in ("en", "raw"):
+                parts.append(raw)
+            else:  # 音節之間（聲調後面）斷開
+                bpmf = keys_to_display(raw)
+                parts.append("".join(c + " " if c in TONE_MARKS else c for c in bpmf).strip())
+        return " ".join(p for p in parts if p)
+
+    def _show_reading(self, text: str) -> None:
+        if text == self._reading:
+            return
+        if text:
+            self._reply["showMessage"] = {"message": text, "duration": 3600}
+        else:
+            self._reply["hideMessage"] = True
+        self._reading = text
+
     def _set_page_for(self, index: int) -> None:
         self.page = max(index, 0) // PAGE_SIZE
 
@@ -345,6 +387,10 @@ class MonkimeService:
             self._reply["compositionString"] = ""
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
+            if "showMessage" not in self._reply:
+                self._show_reading("")
+            self._comp_active = False
+            self._reading_pending = False
             return ret
         text = s.text
         segs = s.segments()
@@ -359,4 +405,14 @@ class MonkimeService:
             self._reply["showCandidates"] = True
         else:
             self._reply["showCandidates"] = False
+        if "showMessage" in self._reply:  # 有其他訊息（例如「已忘記」）時先讓它顯示
+            self._reading = ""
+        elif not self._comp_active:
+            self._reading_pending = True  # 這個回覆才開始組字：放開按鍵時再顯示
+        else:
+            self._show_reading(self._wanted_reading())
+        self._comp_active = True
         return ret
+
+    def _wanted_reading(self) -> str:
+        return self.reading() if self.cfg.show_reading and self.s.keys and not self.s.candidates else ""

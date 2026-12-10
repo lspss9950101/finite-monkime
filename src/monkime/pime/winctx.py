@@ -12,6 +12,14 @@ import sys
 _cache: dict[int, str] = {}
 
 
+def foreground_window() -> int:
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+
+    return ctypes.windll.user32.GetForegroundWindow() or 0
+
+
 def foreground_app() -> str:
     """前景程式的執行檔名稱（小寫）；取不到時回傳空字串。"""
     if sys.platform != "win32":

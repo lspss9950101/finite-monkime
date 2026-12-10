@@ -197,3 +197,50 @@ def test_server_survives_bad_request(engine, tmp_path):
     body = json.loads(out.split("|", 2)[2])
     assert body["success"] is False and body["return"] is False and body["seqNum"] == 5
     assert server.handle_line("garbage") is None
+
+
+def test_reading_shows_typed_bopomofo_and_english(svc):
+    eaten, r = press(svc, char_ev("j"))
+    assert "showMessage" not in r  # 第一個鍵：組字還沒建立，不能送訊息
+    eaten, r = press(svc, char_ev("j"), up=True)
+    assert eaten and r["showMessage"]["message"] == "ㄨ"
+    type_keys(svc, "i3ap")
+    assert svc._reading == "ㄨㄛˇ ㄇㄣ"
+    svc.s.reset()
+    svc._update(True)
+    for ch in "2k7meeting":
+        press(svc, char_ev(ch))
+        press(svc, char_ev(ch), up=True)
+    assert svc._reading == "ㄉㄜ˙ meeting"
+
+
+def test_reading_hidden_with_candidates_and_after_commit(svc):
+    type_keys(svc, "ji3ap")
+    _, r = press(svc, ev(VK_DOWN))
+    assert r.get("hideMessage") is True
+    press(svc, ev(VK_ESCAPE))
+    _, r = press(svc, ev(VK_RETURN))
+    assert r["commitString"] and r.get("hideMessage") is True
+
+
+def test_hook_swaps_alt_for_f24(monkeypatch):
+    from monkime.pime import althook
+
+    sent = []
+    monkeypatch.setattr(althook, "send_key", lambda vk, up=False: sent.append((vk, up)))
+    composing = [True]
+    h = althook.AltHook.__new__(althook.AltHook)
+    h.should_intercept, h.holding = (lambda: composing[0]), False
+    D, U = althook.WM_SYSKEYDOWN, althook.WM_KEYUP
+    assert h._handle(0xA4, D) and h._handle(0xA4, D)  # 按下、自動重複都吃掉
+    assert not h._handle(0x31, althook.WM_KEYDOWN)  # 按住時的數字照常送出
+    assert h._handle(0xA4, U)
+    assert sent == [(althook.VK_F24, False), (althook.VK_F24, True)]
+    composing[0] = False
+    assert not h._handle(0xA4, D) and not h._handle(0xA4, U)  # 沒在組字：Alt 照常
+    composing[0] = True
+    sent.clear()
+    h._handle(0xA4, D)
+    assert not h._handle(althook.VK_TAB, althook.WM_KEYDOWN)  # Alt+Tab：放開攔截並補送 Alt
+    assert sent == [(althook.VK_F24, False), (althook.VK_F24, True), (althook.VK_MENU, False)]
+    assert not h._handle(0xA4, U)
