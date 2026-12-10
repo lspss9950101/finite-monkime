@@ -245,3 +245,26 @@ def test_hook_swaps_alt_for_f24(monkeypatch):
     assert not h._handle(althook.VK_TAB, althook.WM_KEYDOWN)  # Alt+Tab：放開攔截並補送 Alt
     assert sent == [(althook.VK_F24, False), (althook.VK_F24, True), (althook.VK_MENU, False)]
     assert not h._handle(0xA4, U)
+
+
+def test_ctrl_punctuation(svc):
+    comma = ev(0xBC, down=(VK_CONTROL,))
+    eaten, r = press(svc, comma)  # 沒在組字也收：開始組字
+    assert eaten and r["compositionString"] == "，"
+    type_keys(svc, "ji3")
+    eaten, r = press(svc, ev(0xDB, down=(VK_CONTROL, VK_SHIFT)))
+    assert eaten and r["compositionString"].endswith("『")
+    eaten, r = press(svc, ev(0x31, down=(VK_CONTROL, VK_SHIFT)))
+    assert r["compositionString"].endswith("！")
+    assert press(svc, ev(0x43, down=(VK_CONTROL,)))[0] is False  # Ctrl+C 照常交給程式
+
+
+def test_ctrl_punctuation_off_in_english_and_setting(svc):
+    svc.english = True
+    assert press(svc, ev(0xBC, down=(VK_CONTROL,)))[0] is False
+    svc.english = False
+    svc.cfg.ctrl_punct = False
+    try:
+        assert press(svc, ev(0xBC, down=(VK_CONTROL,)))[0] is False
+    finally:
+        svc.cfg.ctrl_punct = True
