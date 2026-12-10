@@ -1,0 +1,15 @@
+diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
+index 8b4e4a7..0943131 100644
+--- a/PIMETextService/PIMEClient.cpp
++++ b/PIMETextService/PIMEClient.cpp
+@@ -133,7 +133,9 @@ void Client::updateSelectionKeys(json& msg) {
+ 
+ void Client::updateMessageWindow(json& msg, Ime::EditSession* session, bool& endComposition) {
+ 	auto& showMessageVal = msg["showMessage"];
+-	if (showMessageVal.is_object()) {
++	// Showing a message may need to start a composition, which requires an edit session.
++	// Responses to onCommand / onMenu are handled without one (session is nullptr).
++	if (showMessageVal.is_object() && session != nullptr) {
+ 		auto& message = showMessageVal["message"];
+ 		auto& duration = showMessageVal["duration"];
+ 		if (message.is_string() && duration.is_number_integer()) {
