@@ -174,7 +174,7 @@ class MonkimeService:
             return False
         self._shift_tap = False
         if ev.key_code == self.cfg.pick_key:
-            log.info("輸入法收到選字鍵按下（組字中=%s）", self.composing)
+            log.debug("輸入法收到選字鍵按下（組字中=%s）", self.composing)
             return self.composing or self.s.picking
         if self.s.picking and not ev.down(self.cfg.pick_key):
             self.s.pick_cancel()  # 沒收到放開（例如 Alt+Tab 切走了）：當作取消

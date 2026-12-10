@@ -132,7 +132,7 @@ class AltHook:
                 # 回呼要很快：只有 Alt 與選字中的 Tab 需要判斷，其他直接放行
                 if (vk in ALT_KEYS or (self.holding and vk == VK_TAB)) and kb.dwExtraInfo != OWN_MARK:
                     if vk in ALT_KEYS and wparam in (WM_KEYDOWN, WM_SYSKEYDOWN) and not self.holding:
-                        log.info("攔截看到 Alt（旗標 %#x）", kb.flags)
+                        log.debug("攔截看到 Alt（旗標 %#x）", kb.flags)
                     if self._handle(vk, wparam):
                         return 1  # 吃掉
         except Exception:
@@ -146,7 +146,7 @@ class AltHook:
                 if self.holding:
                     return True  # 自動重複
                 intercept = self.should_intercept()
-                log.info("Alt 按下：%s（%s）", "攔截、送 F24" if intercept else "放行",
+                log.debug("Alt 按下：%s（%s）", "攔截、送 F24" if intercept else "放行",
                          self.describe() if self.describe else "")
                 if intercept:
                     self.holding = True
@@ -156,7 +156,7 @@ class AltHook:
             if self.holding:
                 self.holding = False
                 send_key(VK_F24, up=True)
-                log.info("Alt 放開：送 F24 放開")
+                log.debug("Alt 放開：送 F24 放開")
                 return True
             return False
         if self.holding and vk == VK_TAB and down:
