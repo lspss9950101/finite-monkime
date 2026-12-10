@@ -18,3 +18,5 @@ data/english/words.tsv
 data/chinese/char_freq.tsv
 # 維基統計的詞 bigram（CC-BY-SA 4.0，由 scripts/build_bigram.py 產生，不進版控）
 data/chinese/bigram.tsv
+# 維基新詞表（CC-BY-SA 4.0，由 scripts/build_new_words.py 產生，不進版控）
+data/chinese/wiki_words.tsv

@@ -24,6 +24,7 @@ uv run python pipeline.py --jobs 32
 | english | 英文詞頻表 | `data/english/words.tsv` | 1 分鐘 |
 | charfreq | 中文單字頻率 | `data/chinese/char_freq.tsv` | 1 分鐘 |
 | wiki | HF `wikimedia/wikipedia` 20231101.zh -> OpenCC 台灣繁體 -> 句子 | `user_data/wiki/sentences.txt` | 30–60 分鐘 |
+| newwords | 新詞發現（次數、結合度、自由度；頻率依既有詞換算） | `data/chinese/wiki_words.tsv` | 10–20 分鐘 |
 | bigram | 用本專案詞庫斷詞，統計詞 bigram | `data/chinese/bigram.tsv` | 10–20 分鐘 |
 | data | 維基句子模擬打字（完整聲調、省略聲調、打錯），引擎取前 8 名候選 | `user_data/rerank/` | 依 CPU 核心數，約數小時 |
 | teacher | Qwen2.5-7B 替每個候選算 log P(候選 \| 前文) | `user_data/rerank_teacher/` | 1–3 小時 |
@@ -39,6 +40,7 @@ uv run python pipeline.py --jobs 32
 ## 帶回開發機
 
 ```
+data/chinese/wiki_words.tsv
 data/chinese/bigram.tsv
 train/out/reranker.int8.onnx
 train/out/vocab.json
