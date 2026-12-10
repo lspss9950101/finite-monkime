@@ -54,15 +54,33 @@ def sentence_to_syllables(sentence: str, d: Dictionary) -> list[tuple[str, int]]
 _TOKEN = re.compile(r"[A-Za-z]+| |[^A-Za-z ]+")
 
 
-def sentence_to_keys(sentence: str, d: Dictionary, with_tones: bool = True) -> str:
-    """中文部分反查成注音按鍵；英文字母與空白照打。"""
-    out = []
+def sentence_to_units(sentence: str, d: Dictionary, with_tones: bool = True) -> list[tuple[str, str]]:
+    """句子 -> [(文字單位, 按鍵)]。單位是一個中文字、一個英文詞或一個空白。"""
+    out: list[tuple[str, str]] = []
     for tok in _TOKEN.findall(sentence):
         if tok == " " or tok.isascii():
-            out.append(tok)
+            out.append((tok, tok))
         else:
+            syls = sentence_to_syllables(tok, d)
             out.extend(
-                syllable_to_keys(base, tone if with_tones else None)
-                for base, tone in sentence_to_syllables(tok, d)
+                (ch, syllable_to_keys(base, tone if with_tones else None))
+                for ch, (base, tone) in zip(tok, syls)
             )
-    return "".join(out)
+    # 英文詞後面直接接「字母鍵開頭的中文」時，使用者必須打一個空白分隔
+    # （英文邊要求整段連續字母，否則 YT上 = YTg;4 會黏成一個英文片段）
+    fixed: list[tuple[str, str]] = []
+    for i, (text, keys) in enumerate(out):
+        fixed.append((text, keys))
+        nxt = out[i + 1] if i + 1 < len(out) else None
+        if (
+            nxt is not None
+            and text.isascii() and text.isalpha()
+            and not (nxt[0].isascii()) and nxt[1][:1].isascii() and nxt[1][:1].isalpha()
+        ):
+            fixed.append((" ", " "))
+    return fixed
+
+
+def sentence_to_keys(sentence: str, d: Dictionary, with_tones: bool = True) -> str:
+    """中文部分反查成注音按鍵；英文字母與空白照打。"""
+    return "".join(k for _, k in sentence_to_units(sentence, d, with_tones))

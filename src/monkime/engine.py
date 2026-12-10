@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, MAX_SYLLABLE_SYMBOLS, format_syllable
 from .dictionary import Dictionary
@@ -35,6 +36,25 @@ class Candidate:
     text: str
     cost: float
     segments: list[Segment] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class Constraint:
+    """解碼約束：[start, end) 必須是一個分段；text 不是 None 時連文字也固定。"""
+
+    start: int
+    end: int
+    text: str | None = None
+
+
+class Scorer(Protocol):
+    """在詞庫成本之上加減分（使用者模型、上下文）。回傳值加到成本上，負的是加分。
+
+    若另有 `words`（bases -> [Entry]）與 `prefixes` 屬性，會當成額外詞庫（使用者新詞）一起查。
+    聲調 0 表示任何聲調都可以。
+    """
+
+    def adjust(self, prev: str | None, seg: Segment) -> float: ...
 
 
 @dataclass(slots=True)
@@ -89,52 +109,64 @@ class Engine:
                     edges[i].append((end, base, None))
         return edges
 
-    def word_edges(self, keys: str) -> list[list[Segment]]:
-        """每個起點可以接哪些詞（同一段同一個字只留最便宜的讀音）。"""
-        syl = self.syllable_edges(keys)
-        d = self.dict
-        penalty = self.config.toneless_penalty
-        out: list[list[Segment]] = [[] for _ in range(len(keys))]
+    def word_edges(self, keys: str, cap: int | None = -1, extra: object | None = None) -> list[list[Segment]]:
+        """每個起點可以接哪些詞（同一段同一個字只留最便宜的讀音）。
 
-        for start in range(len(keys)):
-            best: dict[tuple[int, str], Segment] = {}
-            # DFS：(位置, 已收集的音節)
-            stack: list[tuple[int, tuple[SyllableEdge, ...]]] = [(start, ())]
-            while stack:
-                pos, path = stack.pop()
-                if pos >= len(keys):
-                    continue
-                for edge in syl[pos]:
-                    new_path = path + (edge,)
-                    bases = tuple(e[1] for e in new_path)
-                    if bases not in d.prefixes:
-                        continue
-                    entries = d.by_bases.get(bases)
-                    if entries:
-                        tones_in = [e[2] for e in new_path]
-                        toneless = sum(t is None for t in tones_in)
-                        end = edge[0]
-                        for entry in entries:
-                            if any(t is not None and t != et for t, et in zip(tones_in, entry.tones)):
-                                continue
-                            cost = d.cost(entry.freq) + penalty * toneless
-                            key = (end, entry.word)
-                            if key not in best or cost < best[key].cost:
-                                best[key] = Segment(
-                                    start, end, entry.word, "zh",
-                                    tuple(format_syllable(e[1], e[2]) for e in new_path),
-                                    cost,
-                                )
-                    if len(new_path) < d.max_word_len:
-                        stack.append((edge[0], new_path))
-            # 同一段 (start, end) 的同音詞只留最好的幾個；其餘只會出現在很後面的候選
-            by_end: dict[int, list[Segment]] = defaultdict(list)
-            for seg in best.values():
-                by_end[seg.end].append(seg)
+        cap：同一段最多留幾個同音詞；-1 用設定值，None 不限。
+        """
+        syl = self.syllable_edges(keys)
+        if cap == -1:
             cap = self.config.max_words_per_span
-            for segs in by_end.values():
-                segs.sort(key=lambda s: s.cost)
-                out[start].extend(segs[:cap])
+        return [self._words_from(keys, syl, start, cap, extra) for start in range(len(keys))]
+
+    def _words_from(
+        self, keys: str, syl: list[list[SyllableEdge]], start: int, cap: int | None,
+        extra: object | None = None,
+    ) -> list[Segment]:
+        d = self.dict
+        extra_words = getattr(extra, "words", None) or {}
+        extra_prefixes = getattr(extra, "prefixes", None) or set()
+        penalty = self.config.toneless_penalty
+        best: dict[tuple[int, str], Segment] = {}
+        # DFS：(位置, 已收集的音節)
+        stack: list[tuple[int, tuple[SyllableEdge, ...]]] = [(start, ())]
+        while stack:
+            pos, path = stack.pop()
+            if pos >= len(keys):
+                continue
+            for edge in syl[pos]:
+                new_path = path + (edge,)
+                bases = tuple(e[1] for e in new_path)
+                if bases not in d.prefixes and bases not in extra_prefixes:
+                    continue
+                entries = d.by_bases.get(bases, [])
+                if bases in extra_words:
+                    entries = [*entries, *extra_words[bases]]
+                if entries:
+                    tones_in = [e[2] for e in new_path]
+                    toneless = sum(t is None for t in tones_in)
+                    end = edge[0]
+                    for entry in entries:
+                        if any(t is not None and et and t != et for t, et in zip(tones_in, entry.tones)):
+                            continue
+                        cost = d.cost(entry.freq) + penalty * toneless
+                        key = (end, entry.word)
+                        if key not in best or cost < best[key].cost:
+                            best[key] = Segment(
+                                start, end, entry.word, "zh",
+                                tuple(format_syllable(e[1], e[2]) for e in new_path),
+                                cost,
+                            )
+                if len(new_path) < max(d.max_word_len, 12):
+                    stack.append((edge[0], new_path))
+        # 同一段 (start, end) 的同音詞只留最好的幾個；其餘只會出現在很後面的候選
+        by_end: dict[int, list[Segment]] = defaultdict(list)
+        for seg in best.values():
+            by_end[seg.end].append(seg)
+        out: list[Segment] = []
+        for segs in by_end.values():
+            segs.sort(key=lambda s: s.cost)
+            out.extend(segs if cap is None else segs[:cap])
         return out
 
     def english_edges(self, keys: str) -> list[list[Segment]]:
@@ -163,32 +195,101 @@ class Engine:
             i = j
         return out
 
+    def _extra_edges(self, keys: str, pos: int) -> list[Segment]:
+        extra = [Segment(pos, pos + 1, keys[pos], "raw", (), self.config.raw_cost)]
+        if keys[pos] == " ":
+            extra.append(Segment(pos, pos + 1, " ", "space", (), self.config.space_cost))
+        return extra
+
+    def span_candidates(
+        self,
+        keys: str,
+        start: int,
+        end: int | None = None,
+        scorer: Scorer | None = None,
+        prev: str | None = None,
+    ) -> list[Segment]:
+        """選字清單：從 start 開始的候選。end 有給就只列剛好 [start, end) 的。
+
+        排序：先依長度由長到短，同長度依（含使用者模型的）成本由低到高。
+        """
+        syl = self.syllable_edges(keys)
+        segs = self._words_from(keys, syl, start, None, scorer)
+        segs += [s for s in self.english_edges(keys)[start]]
+        segs += self._extra_edges(keys, start)
+        if end is not None:
+            segs = [s for s in segs if s.end == end]
+
+        def score(s: Segment) -> float:
+            return s.cost + (scorer.adjust(prev, s) if scorer else 0.0)
+
+        seen: set[tuple[int, str]] = set()
+        out = []
+        for s in sorted(segs, key=lambda s: (-s.end, score(s))):
+            if (s.end, s.text) not in seen:
+                seen.add((s.end, s.text))
+                out.append(s)
+        return out
+
     # ---- 解碼 ----
 
-    def convert(self, keys: str, n: int = 5) -> list[Candidate]:
-        """回傳最多 n 個整句候選（依成本低到高，文字不重複）。"""
+    def convert(
+        self,
+        keys: str,
+        n: int = 5,
+        constraints: list[Constraint] | tuple[Constraint, ...] = (),
+        scorer: Scorer | None = None,
+        prev: str | None = None,
+    ) -> list[Candidate]:
+        """回傳最多 n 個整句候選（依成本低到高，文字不重複）。
+
+        constraints：已確定的分段；scorer：使用者模型等加減分；prev：組字區之前的最後一個詞（上下文）。
+        """
         if not keys:
             return [Candidate("", 0.0, [])]
-        edges = self.word_edges(keys)
+        edges = self.word_edges(keys, extra=scorer)
         en_edges = self.english_edges(keys)
         beam = max(self.config.beam, n)
         size = len(keys)
+
+        # 約束：起點只能走指定的邊；約束內部的位置不能當節點
+        forced: dict[int, Constraint] = {}
+        blocked: set[int] = set()
+        for c in constraints:
+            forced[c.start] = c
+            blocked.update(range(c.start + 1, c.end))
+        uncapped: dict[int, list[Segment]] = {}
+        if forced:
+            syl = self.syllable_edges(keys)
+            for c in forced.values():
+                # 使用者指定的詞可能被同音詞上限截掉，這裡不設上限
+                uncapped[c.start] = self._words_from(keys, syl, c.start, None, scorer)
+
         # hyps[pos]: text -> (cost, 分段 linked list)
         hyps: list[dict[str, tuple[float, tuple | None]]] = [{} for _ in range(size + 1)]
         hyps[0][""] = (0.0, None)
 
         for pos in range(size):
-            if not hyps[pos]:
+            if not hyps[pos] or pos in blocked:
                 continue
             current = sorted(hyps[pos].items(), key=lambda kv: kv[1][0])[:beam]
-            extra = [Segment(pos, pos + 1, keys[pos], "raw", (), self.config.raw_cost)]
-            if keys[pos] == " ":
-                extra.append(Segment(pos, pos + 1, " ", "space", (), self.config.space_cost))
-            for seg in (*edges[pos], *en_edges[pos], *extra):
+            if pos in forced:
+                c = forced[pos]
+                pool = (*uncapped[pos], *en_edges[pos], *self._extra_edges(keys, pos))
+                out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
+                if not out and c.text is not None:
+                    out = [Segment(c.start, c.end, c.text, "user", (), 0.0)]
+            else:
+                out = [s for s in (*edges[pos], *en_edges[pos], *self._extra_edges(keys, pos))
+                       if not any(c.start < s.end < c.end for c in constraints)
+                       and not any(s.start < c.start < s.end for c in constraints)]
+            for seg in out:
                 target = hyps[seg.end]
                 for text, (cost, chain) in current:
-                    new_text = text + seg.text
                     new_cost = cost + seg.cost
+                    if scorer is not None:
+                        new_cost += scorer.adjust(chain[0].text if chain else prev, seg)
+                    new_text = text + seg.text
                     old = target.get(new_text)
                     if old is None or new_cost < old[0]:
                         target[new_text] = (new_cost, (seg, chain))

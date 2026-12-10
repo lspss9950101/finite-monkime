@@ -1,0 +1,310 @@
+"""組字狀態機：前端把按鍵翻成 action，Session 執行 action 並維護組字狀態。
+
+引擎只認 action（見 DESIGN.md「快捷鍵」），按鍵對應由前端／設定檔決定。
+
+狀態：
+- keys：目前組字區的按鍵
+- constraints：已確定的分段（使用者選過的字、調整過的斷詞）
+- cursor：目前分段的起點（按鍵位置）
+- candidates：選字清單（打開時才有）與反白位置
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
+from .engine import Candidate, Constraint, Engine, Segment
+from .learning import UserModel
+from .spacing import SpacingPolicy, render
+
+PAGE_SIZE = 9
+
+
+@dataclass
+class Committed:
+    text: str
+    segments: list[Segment]
+    manual: set[int]
+    rejected: list[tuple[str | None, Segment]]
+    prev: str | None
+
+
+@dataclass
+class View:
+    """給前端顯示用。"""
+
+    text: str
+    segments: list[Segment]
+    cursor: int  # 目前分段在 segments 裡的索引
+    candidates: list[Segment] | None = None
+    highlight: int = 0
+    picking: bool = False
+
+
+@dataclass
+class Session:
+    engine: Engine
+    user: UserModel | None = None
+    keys: str = ""
+    constraints: list[Constraint] = field(default_factory=list)
+    manual: set[tuple[int, int]] = field(default_factory=set)  # 手選過的 (start, end)
+    rejected: list[tuple[str | None, Segment]] = field(default_factory=list)
+    cursor: int = 0  # 目前分段的起點（按鍵位置）
+    candidates: list[Segment] | None = None
+    highlight: int = 0
+    picking: bool = False
+    prev_context: str | None = None  # 組字區前面的最後一個詞（上一次送出的結尾或游標前文字）
+    last_commit: Committed | None = None
+    _best: Candidate | None = None
+
+    # ---- 查詢 ----
+
+    @property
+    def best(self) -> Candidate:
+        if self._best is None:
+            self._best = self.engine.convert(
+                self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context
+            )[0]
+        return self._best
+
+    def segments(self) -> list[Segment]:
+        return self.best.segments
+
+    @property
+    def text(self) -> str:
+        """實際要輸出的文字（中英交界的空白依使用者習慣處理，見 spacing.py）。"""
+        policy = self.user.spacing_policy() if self.user is not None else SpacingPolicy()
+        return render(self.segments(), self.keys, policy)
+
+    def cursor_index(self) -> int:
+        segs = self.segments()
+        for i, s in enumerate(segs):
+            if s.start <= self.cursor < s.end:
+                return i
+        return max(len(segs) - 1, 0)
+
+    def current_segment(self) -> Segment | None:
+        segs = self.segments()
+        return segs[self.cursor_index()] if segs else None
+
+    def view(self) -> View:
+        return View(self.text, self.segments(), self.cursor_index(), self.candidates, self.highlight, self.picking)
+
+    def _changed(self) -> None:
+        self._best = None
+        self.candidates = None
+        self.highlight = 0
+        self.picking = False
+
+    def _prev_of(self, seg: Segment) -> str | None:
+        prev = self.prev_context
+        for s in self.segments():
+            if s.start >= seg.start:
+                break
+            if s.kind not in ("space", "raw"):
+                prev = s.text
+        return prev
+
+    # ---- 輸入 ----
+
+    def type(self, key: str) -> None:
+        self.keys += key
+        self.cursor = len(self.keys) - 1
+        self._changed()
+
+    def backspace(self) -> None:
+        if not self.keys:
+            return
+        self.keys = self.keys[:-1]
+        n = len(self.keys)
+        self.constraints = [c for c in self.constraints if c.end <= n]
+        self.manual = {m for m in self.manual if m[1] <= n}
+        self.cursor = min(self.cursor, max(n - 1, 0))
+        self._changed()
+
+    # ---- 分段移動與斷詞 ----
+
+    def cursor_left(self) -> None:
+        i = self.cursor_index()
+        if i > 0:
+            self.cursor = self.segments()[i - 1].start
+            self.candidates = None
+
+    def cursor_right(self) -> None:
+        segs = self.segments()
+        i = self.cursor_index()
+        if i + 1 < len(segs):
+            self.cursor = segs[i + 1].start
+            self.candidates = None
+
+    def _resize(self, new_end: int) -> None:
+        seg = self.current_segment()
+        if seg is None or not (seg.start < new_end <= len(self.keys)):
+            return
+        self.constraints = [
+            c for c in self.constraints if c.end <= seg.start or c.start >= new_end
+        ] + [Constraint(seg.start, new_end, None)]
+        self.manual = {m for m in self.manual if m[1] <= seg.start or m[0] >= new_end}
+        self._changed()
+
+    def _boundaries_after(self, start: int) -> list[int]:
+        """從 start 起，可能的分段終點（詞／音節邊界、英文詞尾）；都沒有才用單一按鍵。"""
+        cands = self.engine.span_candidates(self.keys, start, scorer=self.user)
+        ends = {s.end for s in cands if s.kind != "raw"} or {s.end for s in cands}
+        # 自然邊界：聲調鍵之後、非注音鍵之後、或組字區結尾。有打聲調時，切在音節中間的
+        # 「省略聲調」解讀（如 ㄐㄧ｜ㄚ）對使用者沒有意義；全部都沒打聲調時才退回所有邊界
+        natural = {
+            e for e in ends
+            if e == len(self.keys) or self.keys[e - 1] in KEY_TO_TONE or self.keys[e - 1] not in KEY_TO_SYMBOL
+        }
+        return sorted(natural or ends)
+
+    def shrink(self) -> None:
+        seg = self.current_segment()
+        if seg is None:
+            return
+        ends = [e for e in self._boundaries_after(seg.start) if e < seg.end]
+        if ends:
+            self._resize(ends[-1])
+
+    def extend(self) -> None:
+        seg = self.current_segment()
+        if seg is None:
+            return
+        ends = [e for e in self._boundaries_after(seg.start) if e > seg.end]
+        if ends:
+            self._resize(ends[0])
+
+    # ---- 選字 ----
+
+    def open_candidates(self) -> None:
+        seg = self.current_segment()
+        if seg is None:
+            return
+        self.candidates = self.engine.span_candidates(
+            self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg)
+        )
+        self.highlight = 0
+
+    def close_candidates(self) -> None:
+        self.candidates = None
+        self.highlight = 0
+
+    def select(self, index: int) -> None:
+        """選第 index 個候選（0 起算；前端的 1–9 是目前頁的 0–8）。"""
+        if not self.candidates or not (0 <= index < len(self.candidates)):
+            return
+        chosen = self.candidates[index]
+        prev = self._prev_of(chosen)
+        # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段
+        for s in self.segments():
+            if s.end > chosen.start and s.start < chosen.end and (s.start, s.end) not in self.manual:
+                if s.text != chosen.text and s.kind not in ("space", "raw"):
+                    self.rejected.append((prev, s))
+        self.constraints = [
+            c for c in self.constraints if c.end <= chosen.start or c.start >= chosen.end
+        ] + [Constraint(chosen.start, chosen.end, chosen.text)]
+        self.manual = {m for m in self.manual if m[1] <= chosen.start or m[0] >= chosen.end}
+        self.manual.add((chosen.start, chosen.end))
+        self.cursor = chosen.start
+        self._changed()
+
+    def toggle_raw(self) -> None:
+        """目前分段在「中文 ↔ 原始英文（按鍵原樣）」間切換。"""
+        seg = self.current_segment()
+        if seg is None:
+            return
+        raw = self.keys[seg.start : seg.end]
+        if seg.text == raw:
+            self.constraints = [c for c in self.constraints if (c.start, c.end) != (seg.start, seg.end)]
+            self.manual.discard((seg.start, seg.end))
+        else:
+            self.constraints = [
+                c for c in self.constraints if c.end <= seg.start or c.start >= seg.end
+            ] + [Constraint(seg.start, seg.end, raw)]
+            self.manual.add((seg.start, seg.end))
+        self._changed()
+
+    # ---- 按住選字（quasimode）----
+
+    def pick_begin(self) -> None:
+        self.open_candidates()
+        self.picking = self.candidates is not None
+
+    def pick_move(self, delta: int) -> None:
+        if self.picking and self.candidates:
+            self.highlight = (self.highlight + delta) % len(self.candidates)
+
+    def pick_to(self, index: int) -> None:
+        if self.picking and self.candidates and 0 <= index < len(self.candidates):
+            self.highlight = index
+
+    def pick_commit(self) -> None:
+        """放開：反白沒動過就等於取消。"""
+        if not self.picking:
+            return
+        if self.highlight == 0:
+            self.pick_cancel()
+        else:
+            self.select(self.highlight)
+
+    def pick_cancel(self) -> None:
+        self.picking = False
+        self.close_candidates()
+
+    # ---- 送出、取消、遺忘、撤銷 ----
+
+    def commit(self, learn_phrase: bool = False) -> str:
+        """送出（Enter）；learn_phrase=True 時把整段存成使用者詞（Ctrl+Enter）。"""
+        best = self.best
+        segs = best.segments
+        manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
+        # 先依「送出前」的習慣決定輸出，再學習
+        record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context)
+        if self.user is not None:
+            self.user.observe_commit(segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys)
+            if learn_phrase:
+                zh = [s for s in segs if s.kind == "zh"]
+                if zh and len(zh) == len([s for s in segs if s.kind not in ("space",)]):
+                    self.user.add_word("".join(s.text for s in zh), tuple(r for s in zh for r in s.reading))
+        last_word = next((s.text for s in reversed(segs) if s.kind not in ("space", "raw")), self.prev_context)
+        self.last_commit = record
+        self.reset()
+        self.prev_context = last_word
+        return record.text
+
+    def reset(self) -> None:
+        self.keys = ""
+        self.constraints = []
+        self.manual = set()
+        self.rejected = []
+        self.cursor = 0
+        self._changed()
+
+    def cancel(self) -> None:
+        """Esc：有選字清單就關閉，否則清空組字區。"""
+        if self.candidates is not None:
+            self.close_candidates()
+        else:
+            self.reset()
+
+    def forget_candidate(self, index: int) -> None:
+        """Ctrl+Delete（候選中）：忘記這個學到的詞。"""
+        if self.user is not None and self.candidates and 0 <= index < len(self.candidates):
+            self.user.forget(self.candidates[index].text)
+            seg = self.current_segment()
+            self._best = None
+            if seg is not None:
+                self.open_candidates()
+
+    def undo_commit(self) -> str | None:
+        """Ctrl+Backspace（剛送出後）：撤銷這次的學習。回傳被撤銷的文字，前端負責刪掉它。"""
+        if self.last_commit is None:
+            return None
+        if self.user is not None:
+            self.user.undo_last_commit()
+        text = self.last_commit.text
+        self.prev_context = self.last_commit.prev
+        self.last_commit = None
+        return text
