@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -44,6 +45,8 @@ from .keys import (
     KeyEvent,
 )
 
+log = logging.getLogger("monkime.pime")
+
 # 注音鍵（大千）：符號鍵、聲調鍵（空白只在組字中才算）
 ZH_KEYS = frozenset(KEY_TO_SYMBOL) | (frozenset(KEY_TO_TONE) - {" "})
 TONE_MARKS = frozenset("ˉˊˇˋ˙")
@@ -62,7 +65,9 @@ class Settings:
     cand_font_size: int = 16
     # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24
     pick_key: int = VK_MENU
-    show_reading: bool = True  # 候選沒開時，在游標下方顯示實際打的注音／英文（原始輸入）
+    # 候選沒開時，在候選視窗顯示實際打的注音／英文（原始輸入）。用候選視窗而不是訊息視窗：
+    # PIME 每次顯示訊息都會重建視窗（會閃），候選視窗則是同一個視窗只換內容
+    show_reading: bool = True
 
 
 @dataclass
@@ -88,11 +93,8 @@ class MonkimeService:
         self.page = 0
         self._shift_tap = False
         self._just_committed = False
-        self._reading = ""  # 目前顯示中的原始輸入
-        # PIME 在還沒有組字時收到訊息，會先開組字、處理完再結束它（打第一個字時會把字吃掉）；
-        # 所以剛開始組字的那個鍵，原始輸入等到放開按鍵（組字已經存在）時才顯示
-        self._comp_active = False
-        self._reading_pending = False
+        self._window = ""  # 候選視窗目前的用途："" 沒開、"reading" 原始輸入、"cands" 選字
+        self._reading = ""  # 候選視窗顯示中的原始輸入
         self._reply: dict = {}
 
     # ---- PIME 協定 ----
@@ -172,6 +174,7 @@ class MonkimeService:
             return False
         self._shift_tap = False
         if ev.key_code == self.cfg.pick_key:
+            log.info("輸入法收到選字鍵按下（組字中=%s）", self.composing)
             return self.composing or self.s.picking
         if self.s.picking and not ev.down(self.cfg.pick_key):
             self.s.pick_cancel()  # 沒收到放開（例如 Alt+Tab 切走了）：當作取消
@@ -298,17 +301,11 @@ class MonkimeService:
     def filter_key_up(self, ev: KeyEvent) -> bool:
         if ev.key_code == VK_SHIFT and self._shift_tap:
             return True
-        if self._reading_pending and self.composing and ev.key_code not in (VK_SHIFT, self.cfg.pick_key):
-            return True
         if ev.key_code == self.cfg.pick_key and self.s.picking:
             return True  # 吃掉 Alt 放開，避免啟動程式的選單列
         return False
 
     def on_key_up(self, ev: KeyEvent) -> bool:
-        if self._reading_pending and self.composing and ev.key_code not in (VK_SHIFT, self.cfg.pick_key):
-            self._reading_pending = False
-            self._show_reading(self._wanted_reading())
-            return True
         if ev.key_code == VK_SHIFT and self._shift_tap:
             self._shift_tap = False
             self._toggle_english()
@@ -367,15 +364,6 @@ class MonkimeService:
                 parts.append("".join(c + " " if c in TONE_MARKS else c for c in bpmf).strip())
         return " ".join(p for p in parts if p)
 
-    def _show_reading(self, text: str) -> None:
-        if text == self._reading:
-            return
-        if text:
-            self._reply["showMessage"] = {"message": text, "duration": 3600}
-        else:
-            self._reply["hideMessage"] = True
-        self._reading = text
-
     def _set_page_for(self, index: int) -> None:
         self.page = max(index, 0) // PAGE_SIZE
 
@@ -387,10 +375,7 @@ class MonkimeService:
             self._reply["compositionString"] = ""
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
-            if "showMessage" not in self._reply:
-                self._show_reading("")
-            self._comp_active = False
-            self._reading_pending = False
+            self._window = self._reading = ""
             return ret
         text = s.text
         segs = s.segments()
@@ -399,20 +384,26 @@ class MonkimeService:
         self._reply["compositionString"] = text
         self._reply["compositionCursor"] = min(cursor, len(text))
         if s.candidates:
+            if self._window != "cands":
+                self._window_mode(self.cfg.sel_keys, cursor=True)
+                self._window = "cands"
             page = s.candidates[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
             self._reply["candidateList"] = [c.text for c in page]
             self._reply["candidateCursor"] = max(0, s.highlight - self.page * PAGE_SIZE)
             self._reply["showCandidates"] = True
+        elif self.cfg.show_reading:
+            reading = self.reading()
+            if self._window != "reading" or reading != self._reading:
+                if self._window != "reading":
+                    self._window_mode(" ", cursor=False)  # 選字鍵空白、不反白：只是顯示
+                self._reply["candidateList"] = [reading]
+                self._reply["showCandidates"] = True
+                self._window, self._reading = "reading", reading
         else:
             self._reply["showCandidates"] = False
-        if "showMessage" in self._reply:  # 有其他訊息（例如「已忘記」）時先讓它顯示
-            self._reading = ""
-        elif not self._comp_active:
-            self._reading_pending = True  # 這個回覆才開始組字：放開按鍵時再顯示
-        else:
-            self._show_reading(self._wanted_reading())
-        self._comp_active = True
+            self._window = ""
         return ret
 
-    def _wanted_reading(self) -> str:
-        return self.reading() if self.cfg.show_reading and self.s.keys and not self.s.candidates else ""
+    def _window_mode(self, sel_keys: str, cursor: bool) -> None:
+        self._reply["setSelKeys"] = sel_keys
+        self._reply["customizeUI"] = {"candUseCursor": cursor}
