@@ -38,7 +38,12 @@ class LearnConfig:
     ctx_weight: float = 1.0  # 同一情境（視窗標題）的計數額外再算幾倍
     spec_evidence: float = 5.0  # 判斷程式專屬需要的證據量（越大越保守）
     new_word_min: int = 2  # 連續手選的單字組合出現幾次升級為新詞
-    new_word_freq: int = 50  # 新詞在詞庫成本上相當的頻率
+    # 自動升級的新詞：起始頻率低（像罕用詞），手選證據記成使用次數，之後依實際使用加分、不用就衰減
+    # （對應維基新詞的頻率校準）；自動轉換中被改掉多過被接受 -> 自動移除（對應篩選）
+    new_word_freq: int = 10
+    phrase_word_freq: int = 50  # Ctrl+Enter 明確加入的詞：使用者的意圖，頻率較高、不自動移除
+    prune_every: int = 500  # 每幾次送出清一次長期沒用的自動新詞
+    prune_below: float = 0.05  # 有效使用次數低於這個就清掉
     # 中英交界的空白習慣（見 spacing.py）
     spacing_auto_evidence: float = 5.0  # 自動補空白至少要觀察到幾次自由交界
     spacing_auto_ratio: float = 0.85  # 自由交界有打空白的比例超過這個才自動補
@@ -103,6 +108,7 @@ class UserModel:
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
         self._candidate_words: dict[tuple[str, tuple[str, ...]], int] = defaultdict(int)
+        self.auto_words: set[str] = set()  # 自動升級（非 Ctrl+Enter）的新詞
         self.scope: Scope = ("", "")
         self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
         self._journal: list[tuple] | None = None
@@ -265,6 +271,9 @@ class UserModel:
                 if not b.required:
                     self._add(self.spacing, "spaced" if b.space is not None else "tight", 1.0)
         self._learn_new_words(segments, manual)
+        self._drop_rejected_words(rejected)
+        if self.config.prune_every and int(self.clock) % self.config.prune_every == 0:
+            self.prune()
         self._last_journal, self._journal = self._journal, None
 
     def _learn_new_words(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
@@ -278,12 +287,18 @@ class UserModel:
                 word = "".join(s.text for s in run)
                 reading = tuple(r for s in run for r in s.reading)
                 self._candidate_words[(word, reading)] += 1
-                if self._candidate_words[(word, reading)] >= self.config.new_word_min:
-                    self.add_word(word, reading)
+                n = self._candidate_words[(word, reading)]
+                if n >= self.config.new_word_min and not self._has_word(word):
+                    self.add_word(word, reading, explicit=False)
+                    # 手選的證據記成這個詞的使用次數（之後照常衰減）
+                    self._add(self.uni, word, self.config.manual_weight * n)
             run = []
 
-    def add_word(self, word: str, reading: tuple[str, ...]) -> None:
-        """加入使用者詞（Ctrl+Enter 或自動新詞）。reading 是注音音節，可不帶聲調。"""
+    def _has_word(self, word: str) -> bool:
+        return any(e.word == word for es in self.words.values() for e in es)
+
+    def add_word(self, word: str, reading: tuple[str, ...], explicit: bool = True) -> None:
+        """加入使用者詞。explicit：Ctrl+Enter 明確加入；False 是自動升級的新詞。reading 可不帶聲調。"""
         from .bopomofo import parse_syllable
 
         syls = [parse_syllable(r) for r in reading]
@@ -294,11 +309,33 @@ class UserModel:
         tones = (0,) * len(bases)
         entries = self.words[bases]
         if any(e.word == word for e in entries):
+            if explicit and word in self.auto_words:  # 自動新詞被明確加入：升格
+                self.auto_words.discard(word)
+                self.words[bases] = [
+                    Entry(e.word, e.tones, self.config.phrase_word_freq) if e.word == word else e for e in entries
+                ]
+                self.version += 1
             return
-        entries.append(Entry(word, tones, self.config.new_word_freq))
+        entries.append(Entry(word, tones, self.config.phrase_word_freq if explicit else self.config.new_word_freq))
+        if not explicit:
+            self.auto_words.add(word)
         self.version += 1
         for i in range(1, len(bases) + 1):
             self.prefixes.add(bases[:i])
+
+    def _drop_rejected_words(self, rejected) -> None:
+        """自動新詞在自動轉換中被改掉的（有效）次數超過被接受的：學錯了，移除。"""
+        for _, seg in rejected:
+            w = seg.text
+            if w in self.auto_words and self._effective(self.neg_uni, w) > self._effective(self.uni, w):
+                self.forget(w)
+
+    def prune(self) -> None:
+        """清掉長期沒用、有效使用次數衰減到幾乎沒有的自動新詞。"""
+        for w in list(self.auto_words):
+            apps, _ = self.uni.by_app(w, self.clock, self.decay)
+            if sum(apps.values()) < self.config.prune_below:
+                self.forget(w)
 
     # ---- 遺忘與撤銷 ----
 
@@ -308,6 +345,7 @@ class UserModel:
         self.uni.remove(lambda k: k == word)
         self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
         self.typo_word.remove(lambda k: k[0] == word)
+        self.auto_words.discard(word)
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
             if not self.words[bases]:
@@ -334,6 +372,7 @@ class UserModel:
             "tables": {n: dump(getattr(self, n)) for n in ("uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word")},
             "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
             "candidate_words": [[w, list(r), c] for (w, r), c in self._candidate_words.items()],
+            "auto_words": sorted(self.auto_words),
         }
 
     @classmethod
@@ -351,6 +390,7 @@ class UserModel:
                 m.prefixes.add(tuple(bases[:i]))
         for w, r, c in data["candidate_words"]:
             m._candidate_words[(w, tuple(r))] = c
+        m.auto_words = set(data.get("auto_words", []))
         return m
 
     def save(self, path: str | Path) -> None:
