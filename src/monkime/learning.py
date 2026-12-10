@@ -46,6 +46,7 @@ class LearnConfig:
     typo_pattern_scale: float = 1.0  # 錯誤模式（例如 ㄣ->ㄥ），所有詞共用
     typo_word_scale: float = 2.5  # 某個詞的某種錯誤打法
     typo_neg_scale: float = 2.5  # 校正被拒絕
+    typo_retype_weight: float = 1.0  # 打錯 -> 退格 -> 打對（真實的打錯，不需要校正先猜對）
 
 
 Scope = tuple[str, str]  # (程式, 情境)
@@ -208,10 +209,12 @@ class UserModel:
         rejected: list[tuple[str | None, Segment]] = (),  # type: ignore[assignment]
         prev: str | None = None,
         keys: str | None = None,
+        retyped: list[Segment] = (),  # type: ignore[assignment]
     ) -> None:
         """一次送出。manual：使用者親自選過的分段索引；rejected：被改掉的 (前文, 自動分段)。
 
         keys 有給時，另外從自由中英交界學空白習慣。
+        retyped：退格重打前打錯的分段（text 是最後送出的詞、typo 是犯的錯），學打錯習慣。
         """
         cfg = self.config
         self.clock += 1
@@ -233,6 +236,10 @@ class UserModel:
                 self._add(self.bi, (prev, seg.text), w)
             prev = seg.text
             chars += len(seg.text)
+        for seg in retyped:
+            for d in seg.typo:
+                self._add(self.typo_pat, d, cfg.typo_retype_weight)
+            self._add(self.typo_word, (seg.text, seg.typo), cfg.typo_retype_weight)
         for p, seg in rejected:
             if seg.typo:
                 # 拒絕的是「這樣校正」，不是這個詞本身
