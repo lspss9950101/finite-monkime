@@ -95,13 +95,16 @@ class UserModel:
         self.prefixes: set[tuple[str, ...]] = set()
         self._candidate_words: dict[tuple[str, tuple[str, ...]], int] = defaultdict(int)
         self.scope: Scope = ("", "")
+        self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
         self._journal: list[tuple] | None = None
         self._last_journal: list[tuple] = []
 
     # ---- 情境 ----
 
     def set_scope(self, app: str = "", context: str = "") -> None:
-        self.scope = (app, context)
+        if (app, context) != self.scope:
+            self.scope = (app, context)
+            self.version += 1
 
     # ---- 評分（engine.Scorer）----
 
@@ -140,6 +143,13 @@ class UserModel:
 
     def adjust(self, prev: str | None, seg: Segment) -> float:
         if seg.kind in _SKIP_KINDS:
+            return 0.0
+        t = seg.text
+        # 快速路徑：絕大多數詞使用者沒學過
+        if (
+            not self.uni.data.get(t) and not self.neg_uni.data.get(t)
+            and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
+        ):
             return 0.0
         cfg = self.config
         bonus = cfg.uni_scale * math.log1p(self._effective(self.uni, seg.text))
@@ -181,6 +191,7 @@ class UserModel:
         """
         cfg = self.config
         self.clock += 1
+        self.version += 1
         self._journal = []
         chars = 0
         for i, seg in enumerate(segments):
@@ -233,6 +244,7 @@ class UserModel:
         if any(e.word == word for e in entries):
             return
         entries.append(Entry(word, tones, self.config.new_word_freq))
+        self.version += 1
         for i in range(1, len(bases) + 1):
             self.prefixes.add(bases[:i])
 
@@ -240,6 +252,7 @@ class UserModel:
 
     def forget(self, word: str) -> None:
         """忘記學到的詞：計數、搭配、使用者詞全部移除。"""
+        self.version += 1
         self.uni.remove(lambda k: k == word)
         self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
         for bases in list(self.words):
@@ -250,6 +263,7 @@ class UserModel:
 
     def undo_last_commit(self) -> None:
         """撤銷上一次送出的學習（Ctrl+Backspace）。使用者新詞的升級不撤銷。"""
+        self.version += 1
         for table, key, scope, amount, clock in reversed(self._last_journal):
             table.add(key, scope, -amount * self.decay ** (self.clock - clock), self.clock, self.decay)
         self._last_journal = []
