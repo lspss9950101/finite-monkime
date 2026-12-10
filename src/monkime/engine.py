@@ -93,8 +93,10 @@ class Engine:
         dictionary: Dictionary,
         english: EnglishLexicon | None = None,
         config: EngineConfig | None = None,
+        lm: Scorer | None = None,
     ):
         self.dict = dictionary
+        self.lm = lm  # 通用語言模型（lm.BigramLM），在使用者模型之外另外加減分
         self.english = english if english is not None else EnglishLexicon({})
         self.config = config or EngineConfig()
         from .typo import TypoTable
@@ -375,7 +377,9 @@ class Engine:
             segs = [s for s in segs if s.end == end]
 
         def score(s: Segment) -> float:
-            return s.cost + (scorer.adjust(prev, s) if scorer else 0.0)
+            return (
+                s.cost + (scorer.adjust(prev, s) if scorer else 0.0) + (self.lm.adjust(prev, s) if self.lm else 0.0)
+            )
 
         seen: set[tuple[int, str]] = set()
         out = []
@@ -424,6 +428,7 @@ class Engine:
         hyps: list[dict[str, tuple[float, tuple | None]]] = [{} for _ in range(size + 1)]
         hyps[0][""] = (0.0, None)
         adjust_memo: dict[tuple, float] = {}
+        lm = self.lm
 
         for pos in range(size):
             if not hyps[pos] or pos in blocked:
@@ -443,12 +448,15 @@ class Engine:
                 target = hyps[seg.end]
                 for text, (cost, chain) in current:
                     new_cost = cost + seg.cost
-                    if scorer is not None:
+                    if scorer is not None or lm is not None:
                         p = chain[0].text if chain else prev
                         ak = (p, seg.text, seg.kind, seg.typo)
                         adj = adjust_memo.get(ak)
                         if adj is None:
-                            adj = adjust_memo[ak] = scorer.adjust(p, seg)
+                            adj = (scorer.adjust(p, seg) if scorer is not None else 0.0) + (
+                                lm.adjust(p, seg) if lm is not None else 0.0
+                            )
+                            adjust_memo[ak] = adj
                         new_cost += adj
                     new_text = text + seg.text
                     old = target.get(new_text)

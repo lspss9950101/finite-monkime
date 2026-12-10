@@ -16,3 +16,5 @@ Release/
 data/english/words.tsv
 # 中文單字頻率（CC-BY-SA 4.0，由 scripts/build_zh_freq.py 產生，不進版控）
 data/chinese/char_freq.tsv
+# 維基統計的詞 bigram（CC-BY-SA 4.0，由 scripts/build_bigram.py 產生，不進版控）
+data/chinese/bigram.tsv

@@ -25,7 +25,9 @@ def show(engine: Engine, keys: str) -> None:
 
 
 def main() -> None:
-    engine = Engine(Dictionary.load(), EnglishLexicon.load())
+    from .lm import BigramLM
+
+    engine = Engine(Dictionary.load(), EnglishLexicon.load(), lm=BigramLM.load())
     if len(sys.argv) > 1:
         for keys in sys.argv[1:]:
             show(engine, keys)
