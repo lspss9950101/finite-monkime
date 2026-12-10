@@ -224,3 +224,55 @@ def test_learned_word_survives_cap(engine):
     # 沒學過時不會出現在整句候選；學過後至少要進得了解碼（能不能勝出是學習強度的問題）
     assert rare not in [c.text for c in engine.convert(keys, n=50)]
     assert rare in [c.text for c in engine.convert(keys, n=50, scorer=user)]
+
+
+# ---- 打錯校正 ----
+
+
+def _typo_seg(engine, keys, word):
+    cands = engine.convert(keys, n=20)
+    seg = next(s for c in cands for s in c.segments if s.text == word and s.typo)
+    return cands, seg
+
+
+def test_typo_omission_corrected(engine):
+    cands, seg = _typo_seg(engine, "rp wu0 ", "今天")  # ㄐㄣ：漏打 ㄧ
+    assert cands[0].text == "今天"
+    assert seg.typo == (("del", "ㄧ", ""),) and seg.typo_cost > 0
+
+
+def test_clean_input_not_marked_as_typo(engine):
+    c = engine.convert("rup wu0 ")[0]
+    assert c.text == "今天" and all(not s.typo for s in c.segments)
+
+
+def test_typo_habit_lowers_penalty(engine):
+    user = UserModel()
+    _, seg = _typo_seg(engine, "rp wu0 ", "今天")
+    assert user.adjust(None, seg) == 0.0
+    for _ in range(3):
+        user.observe_commit([seg])
+    assert 1.0 < user._typo_bonus(seg) <= seg.typo_cost  # 降低懲罰，但不會比照打還便宜
+    exact = engine.convert("rup wu0 ")[0].segments[0]
+    assert seg.cost + user.adjust(None, seg) >= exact.cost + user.adjust(None, exact)
+    # 同一種錯誤模式在別的詞上也稍微降低
+    _, other = _typo_seg(engine, "vp ", "新")  # ㄒㄣ：漏打 ㄧ
+    assert user.adjust(None, other) < 0
+
+
+def test_typo_rejection_only_penalizes_the_correction(engine):
+    user = UserModel()
+    _, seg = _typo_seg(engine, "rp wu0 ", "今天")
+    user.observe_commit([], rejected=[(None, seg)])
+    assert user.adjust(None, seg) > 0
+    exact = engine.convert("rup wu0 ")[0].segments[0]
+    assert user.adjust(None, exact) == 0.0  # 照打的「今天」不受影響
+
+
+def test_typo_habit_roundtrip(engine, tmp_path):
+    user = UserModel()
+    _, seg = _typo_seg(engine, "rp wu0 ", "今天")
+    user.observe_commit([seg])
+    user.save(tmp_path / "u.json")
+    loaded = UserModel.load(tmp_path / "u.json")
+    assert loaded.adjust(None, seg) == pytest.approx(user.adjust(None, seg))
