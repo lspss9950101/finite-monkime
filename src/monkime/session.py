@@ -204,16 +204,20 @@ class Session:
         self._set_caret(start)
         self._changed()
 
+    def _word_bounds(self) -> list[int]:
+        """插入點用方向鍵移動時停的位置：分段（詞）邊界。刪除則是一次一個音節（units）。"""
+        return sorted({0, len(self.keys), *(b for seg in self.segments() for b in (seg.start, seg.end))})
+
     def caret_left(self) -> None:
         at = self.caret_pos()
-        before = [u for u in self.units() if u < at]
+        before = [u for u in self._word_bounds() if u < at]
         if before:
             self._set_caret(before[-1])
             self.candidates = None
 
     def caret_right(self) -> None:
         at = self.caret_pos()
-        after = [u for u in self.units() if u > at]
+        after = [u for u in self._word_bounds() if u > at]
         if after:
             self._set_caret(after[0])
             self.candidates = None
