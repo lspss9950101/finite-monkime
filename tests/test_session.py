@@ -1,7 +1,7 @@
 import pytest
 
 from monkime import Dictionary, Engine, EnglishLexicon
-from monkime.engine import Constraint
+from monkime.engine import Constraint, Segment
 from monkime.learning import UserModel
 from monkime.session import Session
 
@@ -301,3 +301,55 @@ def test_retype_different_word_learns_nothing(engine):
         s.type(k)
     s.commit()
     assert not user.typo_pat.data and not user.typo_word.data
+
+
+# ---- 線上新詞：頻率校準、移除、清理 ----
+
+
+def _learn_jintian(engine, user, times=2):
+    for _ in range(times):
+        s = typed(engine, "rup wu0 ", user)
+        s.constraints = [Constraint(0, 4, "金"), Constraint(4, 8, "天")]
+        s.manual = {(0, 4), (4, 8)}
+        s._changed()
+        s.commit()
+
+
+def test_auto_word_starts_low_and_is_marked(engine):
+    user = UserModel()
+    _learn_jintian(engine, user)
+    assert "金天" in user.auto_words
+    e = next(e for es in user.words.values() for e in es if e.word == "金天")
+    assert e.freq == user.config.new_word_freq < user.config.phrase_word_freq
+    assert user._effective(user.uni, "金天") > 0  # 手選證據記成使用次數
+
+
+def test_auto_word_removed_after_rejections(engine):
+    user = UserModel()
+    _learn_jintian(engine, user)
+    wrong = Segment(0, 8, "金天", "zh", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
+    right = Segment(0, 8, "今天", "zh", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
+    for i in range(10):
+        if "金天" not in user.auto_words:
+            break
+        user.observe_commit([right], manual={0}, rejected=[(None, wrong)])
+    assert "金天" not in user.auto_words
+    assert i <= 5  # 被改掉幾次就移除，不必等很久
+
+
+def test_explicit_word_not_auto_removed(engine):
+    user = UserModel()
+    user.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
+    assert "金天" not in user.auto_words
+    seg = Segment(0, 8, "金天", "zh")
+    for _ in range(5):
+        user.observe_commit([], rejected=[(None, seg)])
+    assert any(e.word == "金天" for es in user.words.values() for e in es)
+
+
+def test_prune_unused_auto_words(engine):
+    user = UserModel()
+    _learn_jintian(engine, user)
+    user.clock += user.config.half_life * 12  # 很久沒用
+    user.prune()
+    assert "金天" not in user.auto_words
