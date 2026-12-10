@@ -75,9 +75,60 @@ def test_reverse_lookup(d, engine):
     keys = sentence_to_keys("今天天氣很好", d)
     assert keys == "rup wu0 wu0 fu4cp3cl3"
     with pytest.raises(ReverseLookupError):
-        sentence_to_keys("今天ABC", d)
+        sentence_to_keys("今天☃", d)
 
 
 def test_edit_distance():
     assert edit_distance("今天天氣", "今天天器") == 1
     assert edit_distance("", "abc") == 3
+
+
+# ---- 中英混打 ----
+
+
+@pytest.fixture(scope="session")
+def mixed_engine(d) -> Engine:
+    from monkime import EnglishLexicon
+
+    return Engine(d, EnglishLexicon.load())
+
+
+@pytest.mark.parametrize(
+    "keys, expected",
+    [
+        ("au/6wu0 2k7 meeting", "明天的 meeting"),
+        ("5k4ek7 bug ", "這個 bug "),
+        ("IG", "IG"),  # 含大寫：不在詞表也是英文
+        ("Meeting", "Meeting"),  # 保留大小寫
+        ("su3cl3", "你好"),  # 純注音不該變英文
+        ("vu85.ul release", "下週要 release"),  # 省略聲調，空白是分隔不是一聲
+    ],
+)
+def test_convert_mixed(mixed_engine, keys, expected):
+    assert mixed_engine.convert(keys)[0].text == expected
+
+
+def test_english_needs_letter_boundaries(mixed_engine):
+    # 英文邊只在整段字母上：meetingji 不會被拆成 meeting + ji
+    edges = mixed_engine.english_edges("meetingji3")
+    assert [s.text for s in edges[0]] == ["meetingji"]
+
+
+def test_english_lexicon_file(tmp_path):
+    from monkime import EnglishLexicon
+
+    f = tmp_path / "w.tsv"
+    f.write_text("# c\nHello\t100000\nworld\nnot-a-word\n", encoding="utf-8")
+    lex = EnglishLexicon.load([f])
+    assert "hello" in lex and "HELLO" in lex and "world" in lex
+    assert "not-a-word" not in lex
+    assert lex.cost("hello") < lex.cost("world")  # 每十億 10 萬次，比預設成本常見
+
+
+def test_dictionary_skips_bopomofo_symbols(d):
+    assert "ㄉ" not in d.syllables
+    assert "ㄉ" not in d.word_freq
+
+
+def test_reverse_lookup_mixed(d):
+    assert sentence_to_keys("明天的 meeting", d) == "au/6wu0 2k7 meeting"

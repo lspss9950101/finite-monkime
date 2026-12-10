@@ -11,6 +11,7 @@ import time
 from .bopomofo import keys_to_display
 from .dictionary import Dictionary
 from .engine import Engine
+from .english import EnglishLexicon
 
 
 def show(engine: Engine, keys: str) -> None:
@@ -24,7 +25,7 @@ def show(engine: Engine, keys: str) -> None:
 
 
 def main() -> None:
-    engine = Engine(Dictionary.load())
+    engine = Engine(Dictionary.load(), EnglishLexicon.load())
     if len(sys.argv) > 1:
         for keys in sys.argv[1:]:
             show(engine, keys)

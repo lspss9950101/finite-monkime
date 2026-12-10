@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from .bopomofo import parse_syllable
+from .bopomofo import BOPOMOFO_SYMBOLS, TONE_MARKS, parse_syllable
 
 DEFAULT_TSI = Path(__file__).resolve().parents[2] / "data" / "chewing" / "tsi.csv"
 
@@ -73,6 +73,10 @@ class Dictionary:
                 word, freq_s, reading = parts
                 syls = [parse_syllable(s) for s in reading.split(" ")]
                 if not word or any(s is None for s in syls) or len(syls) != len(word):
+                    continue
+                # 詞庫裡有注音符號本身（如「ㄉ,1,ㄉ」），是給打符號用的，不參與轉換，
+                # 也不能讓「ㄉ」被當成合法音節
+                if any(ch in BOPOMOFO_SYMBOLS or ch in TONE_MARKS for ch in word):
                     continue
                 bases = tuple(s[0] for s in syls)  # type: ignore[index]
                 tones = tuple(s[1] for s in syls)  # type: ignore[index]

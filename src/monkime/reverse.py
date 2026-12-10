@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .bopomofo import syllable_to_keys
 from .dictionary import Dictionary
 
@@ -49,8 +51,18 @@ def sentence_to_syllables(sentence: str, d: Dictionary) -> list[tuple[str, int]]
     return syllables
 
 
+_TOKEN = re.compile(r"[A-Za-z]+| |[^A-Za-z ]+")
+
+
 def sentence_to_keys(sentence: str, d: Dictionary, with_tones: bool = True) -> str:
-    return "".join(
-        syllable_to_keys(base, tone if with_tones else None)
-        for base, tone in sentence_to_syllables(sentence, d)
-    )
+    """中文部分反查成注音按鍵；英文字母與空白照打。"""
+    out = []
+    for tok in _TOKEN.findall(sentence):
+        if tok == " " or tok.isascii():
+            out.append(tok)
+        else:
+            out.extend(
+                syllable_to_keys(base, tone if with_tones else None)
+                for base, tone in sentence_to_syllables(tok, d)
+            )
+    return "".join(out)

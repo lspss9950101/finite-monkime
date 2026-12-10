@@ -1,0 +1,38 @@
+# 中英混打測試句（第 2 階段）
+# 英文與空白照打，中文部分反查成注音按鍵。比對時忽略空白。
+# 刻意混入種子詞表（data/english/seed.txt）沒有的詞，測詞表外英文的表現：
+#   sprint、onboarding、Figma、PR、Notion、standup、KPI、refactor、hotfix、Zoom
+
+# 職場
+明天的 meeting 改到下午
+這個 deadline 太趕了
+我等一下要 demo 給老闆看
+這個 bug 我來修
+請幫我 review 一下這段 code
+下週要 release 新版本
+我把 email 寄給 client 了
+今天的 sprint 有點趕
+新人的 onboarding 下週開始
+設計稿放在 Figma 上面
+我發了一個 PR 麻煩幫我看
+會議紀錄在 Notion 裡
+早上的 standup 取消了
+這季的 KPI 達成了
+這段程式需要 refactor
+晚上要上一個 hotfix
+我們用 Zoom 開會
+主管說這個 project 要延期
+server 掛了趕快處理
+這個 issue 先放著
+
+# 日常
+ok 沒問題
+你有看到我的 line 嗎
+我在 youtube 上看到這個影片
+晚上一起去喝 coffee
+這個 idol 好紅
+sorry 我晚點回你
+thanks 你最好了
+這家店的 pizza 很好吃
+週末有一個 party
+我剛剛 post 了一張照片
