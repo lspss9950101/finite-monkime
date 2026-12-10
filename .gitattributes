@@ -1,1 +1,2 @@
 frontend/pime/patches/*.patch -text
+frontend/pime/upstream/*.patch -text
