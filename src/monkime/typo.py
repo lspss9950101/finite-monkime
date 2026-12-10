@@ -1,0 +1,182 @@
+"""打錯／漏打校正：鍵盤相鄰、模糊音、漏打、多打、順序顛倒、聲調打錯。
+
+合法音節只有約 400 個，所以預先算好「每個音節差一個錯誤的所有打法」：
+    打出來的符號串 -> [(想打的音節, 成本, 錯誤描述)]
+引擎遇到按鍵片段時查這張表，產生「校正音節」邊。
+
+錯誤描述（也是學習使用者錯誤習慣的單位）：
+- ("sub", 想打的符號, 打成的符號)：按到隔壁鍵或模糊音
+- ("del", 漏掉的符號, "")
+- ("ins", "", 多打的符號)
+- ("swap", 想打的兩個符號, "")：相鄰兩個符號順序顛倒
+- ("tone", 想打的聲調, 打成的聲調)
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+
+from .bopomofo import KEY_TO_SYMBOL, SYMBOL_TO_KEY, TONE_TO_KEY
+
+TypoDesc = tuple[str, str, str]
+
+# 大千鍵盤的實體位置（列, 水平位置）；各列的錯位近似一般鍵盤
+_ROWS = [
+    ("1234567890-", 0.0),
+    ("qwertyuiop", 0.5),
+    ("asdfghjkl;", 0.75),
+    ("zxcvbnm,./", 1.25),
+]
+_POS = {k: (r, i + off) for r, (keys, off) in enumerate(_ROWS) for i, k in enumerate(keys)}
+
+
+def key_neighbors(key: str) -> set[str]:
+    """實體鍵盤上相鄰的鍵（同列左右、上下列水平距離 < 1）。"""
+    if key not in _POS:
+        return set()
+    r, x = _POS[key]
+    out = set()
+    for k, (r2, x2) in _POS.items():
+        if k == key:
+            continue
+        if (r2 == r and abs(x2 - x) == 1) or (abs(r2 - r) == 1 and abs(x2 - x) < 1):
+            out.add(k)
+    return out
+
+
+def symbol_neighbors(sym: str) -> set[str]:
+    return {KEY_TO_SYMBOL[k] for k in key_neighbors(SYMBOL_TO_KEY[sym]) if k in KEY_TO_SYMBOL}
+
+
+# 台灣口音常見的模糊音（雙向）
+FUZZY_PAIRS = [("ㄣ", "ㄥ"), ("ㄓ", "ㄗ"), ("ㄔ", "ㄘ"), ("ㄕ", "ㄙ"), ("ㄈ", "ㄏ"), ("ㄌ", "ㄋ"), ("ㄢ", "ㄤ")]
+FUZZY: dict[str, set[str]] = {}
+for a, b in FUZZY_PAIRS:
+    FUZZY.setdefault(a, set()).add(b)
+    FUZZY.setdefault(b, set()).add(a)
+
+TONE_KEYS = {1: " ", 2: "6", 3: "3", 4: "4", 5: "7"}
+
+
+@dataclass(slots=True)
+class TypoConfig:
+    neighbor: float = 4.0  # 按到隔壁鍵
+    fuzzy: float = 2.5  # 模糊音
+    delete: float = 4.5  # 漏打一個符號
+    insert: float = 4.5  # 多打一個符號
+    swap: float = 4.0  # 相鄰順序顛倒
+    tone: float = 3.0  # 聲調打錯
+    max_per_typed: int = 8  # 同一種錯誤打法最多保留幾個可能的音節
+
+
+class TypoTable:
+    def __init__(self, syllables: set[str], config: TypoConfig | None = None):
+        self.config = cfg = config or TypoConfig()
+        table: dict[str, dict[str, tuple[float, TypoDesc]]] = {}
+
+        def add(typed: str, base: str, cost: float, desc: TypoDesc) -> None:
+            if typed == base or not typed or len(typed) > 5:
+                return
+            cur = table.setdefault(typed, {})
+            if base not in cur or cost < cur[base][0]:
+                cur[base] = (cost, desc)
+
+        for base in syllables:
+            s = base
+            for i, ch in enumerate(s):
+                for nb in symbol_neighbors(ch):
+                    add(s[:i] + nb + s[i + 1 :], base, cfg.neighbor, ("sub", ch, nb))
+                for fz in FUZZY.get(ch, ()):
+                    add(s[:i] + fz + s[i + 1 :], base, cfg.fuzzy, ("sub", ch, fz))
+                if len(s) >= 2:
+                    add(s[:i] + s[i + 1 :], base, cfg.delete, ("del", ch, ""))
+            for i in range(len(s) + 1):
+                # 多打：重複相鄰的符號，或按到相鄰符號的隔壁鍵
+                around = {s[i - 1]} if i > 0 else set()
+                if i < len(s):
+                    around.add(s[i])
+                extra = set(around)
+                for ch in around:
+                    extra |= symbol_neighbors(ch)
+                for ch in extra:
+                    add(s[:i] + ch + s[i:], base, cfg.insert, ("ins", "", ch))
+            for i in range(len(s) - 1):
+                add(s[:i] + s[i + 1] + s[i] + s[i + 2 :], base, cfg.swap, ("swap", s[i : i + 2], ""))
+
+        self.table: dict[str, list[tuple[str, float, TypoDesc]]] = {
+            typed: sorted(((b, c, d) for b, (c, d) in cands.items()), key=lambda x: x[1])[: cfg.max_per_typed]
+            for typed, cands in table.items()
+        }
+        self.max_typed_len = max((len(t) for t in self.table), default=0)
+
+    def corrections(self, typed: str) -> list[tuple[str, float, TypoDesc]]:
+        return self.table.get(typed, [])
+
+
+# ---- 評測用：注入錯誤 ----
+
+ERROR_KINDS = ("neighbor", "fuzzy", "delete", "insert", "swap", "tone")
+
+
+def corrupt_syllable(base: str, tone: int | None, rng: random.Random, kinds=ERROR_KINDS) -> str:
+    """把一個音節打錯一次，回傳打出來的按鍵。失敗（例如單一符號不能漏打）時照正確打法。"""
+    s = list(base)
+    kind = rng.choice(kinds)
+    if kind == "neighbor":
+        i = rng.randrange(len(s))
+        nbs = sorted(symbol_neighbors(s[i]))
+        if nbs:
+            s[i] = rng.choice(nbs)
+    elif kind == "fuzzy":
+        idx = [i for i, ch in enumerate(s) if ch in FUZZY]
+        if idx:
+            i = rng.choice(idx)
+            s[i] = rng.choice(sorted(FUZZY[s[i]]))
+    elif kind == "delete" and len(s) >= 2:
+        del s[rng.randrange(len(s))]
+    elif kind == "insert":
+        i = rng.randrange(len(s) + 1)
+        near = s[max(i - 1, 0)]
+        s.insert(i, rng.choice(sorted(symbol_neighbors(near) | {near})))
+    elif kind == "swap" and len(s) >= 2:
+        i = rng.randrange(len(s) - 1)
+        s[i], s[i + 1] = s[i + 1], s[i]
+    elif kind == "tone" and tone is not None:
+        tone = rng.choice([t for t in TONE_KEYS if t != tone])
+    keys = "".join(SYMBOL_TO_KEY[ch] for ch in s)
+    if tone is not None:
+        keys += TONE_TO_KEY[tone]
+    return keys
+
+
+class Typist:
+    """模擬打字的人：隨機打錯，加上個人固定的錯誤習慣。
+
+    rate：每個音節隨機打錯的機率。
+    habits：個人習慣數量。每個習慣是「某個符號固定打成另一個」（模糊音或隔壁鍵），
+    遇到該符號時以 habit_rate 的機率發生；同一個人一直都是同樣的習慣。
+    """
+
+    def __init__(self, rate: float, habits: int = 0, habit_rate: float = 0.6, seed: object = 0):
+        self.rng = random.Random(str(seed))
+        self.rate = rate
+        self.habit_rate = habit_rate
+        pool = sorted({(a, b) for a, bs in FUZZY.items() for b in bs})
+        pool += sorted({(a, b) for a in SYMBOL_TO_KEY for b in symbol_neighbors(a) if a in "ㄧㄨㄣㄥㄢㄤㄓㄗㄕㄙ"})
+        self.habits: dict[str, str] = {}
+        while len(self.habits) < habits and pool:
+            a, b = self.rng.choice(pool)
+            if a not in self.habits:
+                self.habits[a] = b
+
+    def __call__(self, base: str, tone: int | None) -> str | None:
+        hit = [i for i, ch in enumerate(base) if ch in self.habits]
+        if hit and self.rng.random() < self.habit_rate:
+            i = self.rng.choice(hit)
+            s = base[:i] + self.habits[base[i]] + base[i + 1 :]
+            keys = "".join(SYMBOL_TO_KEY[ch] for ch in s)
+            return keys + TONE_TO_KEY[tone] if tone is not None else keys
+        if self.rate and self.rng.random() < self.rate:
+            return corrupt_syllable(base, tone, self.rng)
+        return None

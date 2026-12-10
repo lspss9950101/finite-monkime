@@ -31,12 +31,15 @@ def test_syllable_keys_roundtrip():
 
 
 def test_syllable_edges_tone_and_toneless(engine):
+    def exact(edges):  # 照打的音節（不含打錯校正）
+        return {e[:3] for e in edges if e[4] is None}
+
     edges = engine.syllable_edges("au/6")
-    assert (4, "ㄇㄧㄥ", 2) in edges[0]
+    assert (4, "ㄇㄧㄥ", 2) in exact(edges[0])
     # 沒打聲調：ㄒㄧㄢ 可以是一個音節，也可以是 ㄒㄧ + ㄢ
     edges = engine.syllable_edges("vu0")
-    assert (3, "ㄒㄧㄢ", None) in edges[0]
-    assert (2, "ㄒㄧ", None) in edges[0]
+    assert (3, "ㄒㄧㄢ", None) in exact(edges[0])
+    assert (2, "ㄒㄧ", None) in exact(edges[0])
 
 
 @pytest.mark.parametrize(

@@ -60,12 +60,14 @@ _TOKEN = re.compile(r"[A-Za-z]+| |[^A-Za-z ]+")
 
 
 def sentence_to_units(
-    sentence: str, d: Dictionary, with_tones: bool = True, separators: bool = True, abbrev: bool = False
+    sentence: str, d: Dictionary, with_tones: bool = True, separators: bool = True, abbrev: bool = False,
+    typist=None,
 ) -> list[tuple[str, str]]:
     """句子 -> [(文字單位, 按鍵)]。單位是一個中文字、一個英文詞或一個空白。
 
     separators：英文後直接接「字母鍵開頭的中文」時，是否補打分隔空白。
     abbrev：簡拼，2 字以上的詞每個字只打第一個注音符號（不打聲調）。
+    typist：模擬打錯，(base, tone) -> 打出來的按鍵，或 None 表示這個音節打對（見 typo.Typist）。
     """
     out: list[tuple[str, str]] = []
     for tok in _TOKEN.findall(sentence):
@@ -77,7 +79,9 @@ def sentence_to_units(
                     if abbrev and len(word) >= 2:
                         out.append((ch, syllable_to_keys(base[0], None)))
                     else:
-                        out.append((ch, syllable_to_keys(base, tone if with_tones else None)))
+                        t = tone if with_tones else None
+                        typed = typist(base, t) if typist is not None else None
+                        out.append((ch, typed if typed is not None else syllable_to_keys(base, t)))
     # 英文詞後面直接接「字母鍵開頭的中文」時，補打一個空白分隔（模擬謹慎的使用者；
     # 引擎也能在字母段內自動切開，見 engine.english_edges）
     if not separators:

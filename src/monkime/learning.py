@@ -42,6 +42,10 @@ class LearnConfig:
     # 中英交界的空白習慣（見 spacing.py）
     spacing_auto_evidence: float = 5.0  # 自動補空白至少要觀察到幾次自由交界
     spacing_auto_ratio: float = 0.85  # 自由交界有打空白的比例超過這個才自動補
+    # 打錯習慣：被接受的校正降低懲罰（最多抵銷到跟照打一樣）
+    typo_pattern_scale: float = 1.0  # 錯誤模式（例如 ㄣ->ㄥ），所有詞共用
+    typo_word_scale: float = 2.5  # 某個詞的某種錯誤打法
+    typo_neg_scale: float = 2.5  # 校正被拒絕
 
 
 Scope = tuple[str, str]  # (程式, 情境)
@@ -90,6 +94,10 @@ class UserModel:
         self.neg_bi = Decayed()
         self.volume = Decayed()  # key = "" ，scope -> 打字量
         self.spacing = Decayed()  # key = "spaced" | "tight"：自由中英交界有沒有打空白
+        # 打錯習慣：key = 錯誤描述（typo.py）／(詞, 錯誤描述們)
+        self.typo_pat = Decayed()
+        self.typo_word = Decayed()
+        self.neg_typo_word = Decayed()
         # 使用者新詞：bases -> [Entry]；prefixes 給引擎剪枝
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
@@ -145,19 +153,35 @@ class UserModel:
         if seg.kind in _SKIP_KINDS:
             return 0.0
         t = seg.text
+        typo = self._typo_bonus(seg) if seg.typo else 0.0
         # 快速路徑：絕大多數詞使用者沒學過
         if (
             not self.uni.data.get(t) and not self.neg_uni.data.get(t)
             and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
         ):
-            return 0.0
+            return -typo
         cfg = self.config
         bonus = cfg.uni_scale * math.log1p(self._effective(self.uni, seg.text))
         if prev is not None:
             bonus += cfg.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
             bonus -= cfg.neg_bi_scale * math.log1p(self._effective(self.neg_bi, (prev, seg.text)))
         bonus -= cfg.neg_uni_scale * math.log1p(self._effective(self.neg_uni, seg.text))
-        return -bonus
+        return -bonus - typo
+
+    def _typo_bonus(self, seg: Segment) -> float:
+        """校正分段的懲罰該抵銷多少（使用者常這樣打錯）。負值表示這種校正常被拒絕。"""
+        cfg = self.config
+        bonus = 0.0
+        if self.typo_pat.data:
+            pat = min(self._effective(self.typo_pat, d) for d in seg.typo)  # 每個錯誤都要是常犯的
+            bonus += cfg.typo_pattern_scale * math.log1p(pat)
+        key = (seg.text, seg.typo)
+        if self.typo_word.data.get(key):
+            bonus += cfg.typo_word_scale * math.log1p(self._effective(self.typo_word, key))
+        bonus = min(bonus, seg.typo_cost)
+        if self.neg_typo_word.data.get(key):
+            bonus -= cfg.typo_neg_scale * math.log1p(self._effective(self.neg_typo_word, key))
+        return bonus
 
     def spacing_policy(self) -> SpacingPolicy:
         """依目前範圍的空白習慣決定輸出方式。沒有資料時：必要分隔照打的輸出、不自動補。"""
@@ -198,12 +222,22 @@ class UserModel:
             if seg.kind in _SKIP_KINDS:
                 continue
             w = cfg.manual_weight if i in manual else cfg.accept_weight
+            if seg.typo:
+                # 接受校正：自動校正被直接接受也算完整證據（使用者沒退回）
+                tw = max(w, 1.0)
+                for d in seg.typo:
+                    self._add(self.typo_pat, d, tw)
+                self._add(self.typo_word, (seg.text, seg.typo), tw)
             self._add(self.uni, seg.text, w)
             if prev is not None:
                 self._add(self.bi, (prev, seg.text), w)
             prev = seg.text
             chars += len(seg.text)
         for p, seg in rejected:
+            if seg.typo:
+                # 拒絕的是「這樣校正」，不是這個詞本身
+                self._add(self.neg_typo_word, (seg.text, seg.typo), cfg.reject_weight)
+                continue
             self._add(self.neg_uni, seg.text, cfg.reject_weight)
             if p is not None:
                 self._add(self.neg_bi, (p, seg.text), cfg.reject_weight)
@@ -255,6 +289,7 @@ class UserModel:
         self.version += 1
         self.uni.remove(lambda k: k == word)
         self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
+        self.typo_word.remove(lambda k: k[0] == word)
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
             if not self.words[bases]:
@@ -278,7 +313,7 @@ class UserModel:
             "version": 1,
             "config": asdict(self.config),
             "clock": self.clock,
-            "tables": {n: dump(getattr(self, n)) for n in ("uni", "bi", "neg_uni", "neg_bi", "volume", "spacing")},
+            "tables": {n: dump(getattr(self, n)) for n in ("uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word")},
             "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
             "candidate_words": [[w, list(r), c] for (w, r), c in self._candidate_words.items()],
         }
@@ -309,8 +344,8 @@ class UserModel:
 
 
 def _enc(k: object) -> object:
-    return list(k) if isinstance(k, tuple) else k
+    return [_enc(x) for x in k] if isinstance(k, tuple) else k
 
 
 def _dec(k: object) -> object:
-    return tuple(k) if isinstance(k, list) else k
+    return tuple(_dec(x) for x in k) if isinstance(k, list) else k

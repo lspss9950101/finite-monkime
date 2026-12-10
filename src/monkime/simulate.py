@@ -26,6 +26,7 @@ from .engine import Engine, Segment
 from .english import EnglishLexicon
 from .learning import LearnConfig, UserModel
 from .reverse import ReverseLookupError, sentence_to_units
+from .typo import Typist
 from .session import PAGE_SIZE, Session
 
 CORPUS = Path(__file__).resolve().parents[2] / "user_data" / "corpus" / "bahamut"
@@ -229,6 +230,9 @@ class SimOptions:
     separators: bool = True
     abbrev: bool = False
     config: LearnConfig | None = None
+    noise: float = 0.0  # 每個音節隨機打錯的機率
+    habits: int = 0  # 每位使用者固定的錯誤習慣數（見 typo.Typist）
+    typo: bool = True  # 引擎打錯校正
 
 
 def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
@@ -237,13 +241,16 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     if opts.per_user:
         lines = lines[: opts.per_user]
     model = UserModel(opts.config) if opts.learn else None
+    typist = Typist(opts.noise, opts.habits, seed=user) if (opts.noise or opts.habits) else None
+    engine.config.typo = opts.typo
+    engine._memo_keys = None
     session = Session(engine, model)
     seq = []
     t0 = time.perf_counter()
     for line in lines:
         board, thread, text = line.split("	", 2)
         try:
-            units = sentence_to_units(text, d, separators=opts.separators, abbrev=opts.abbrev)
+            units = sentence_to_units(text, d, separators=opts.separators, abbrev=opts.abbrev, typist=typist)
         except ReverseLookupError:
             continue
         if model is not None:
@@ -314,6 +321,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--json", type=Path, help="把結果存成 JSON")
     ap.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
     ap.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
+    ap.add_argument("--noise", type=float, default=0.0, help="每個音節隨機打錯的機率")
+    ap.add_argument("--habits", type=int, default=0, help="每位使用者固定的錯誤習慣數")
+    ap.add_argument("--no-typo", action="store_true", help="關閉引擎的打錯校正")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="平行行程數")
     args = ap.parse_args(argv)
 
@@ -327,7 +337,10 @@ def main(argv: list[str] | None = None) -> None:
         runs.insert(0, ("不學習", False))
     per_user = args.per_user or (1000 if args.quick else 0)
     print(f"{args.split}：{len(users)} 人" + (f"，每人最多 {per_user} 句" if per_user else "") + "；" + "、".join(n for n, _ in runs))
-    opts = [SimOptions(learn, per_user, not args.no_separator, args.abbrev) for _, learn in runs]
+    opts = [
+        SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo)
+        for _, learn in runs
+    ]
     totals = run_many(users, opts, jobs=args.jobs)
     results = {name: {**t.summary(), "curve": t.curve_deciles()} for (name, _), t in zip(runs, totals)}
 

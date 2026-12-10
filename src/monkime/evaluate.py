@@ -24,7 +24,7 @@ from .dictionary import Dictionary
 from .engine import Engine
 from .english import DEFAULT_FILES as DEFAULT_ENGLISH_FILES
 from .english import EnglishLexicon
-from .reverse import ReverseLookupError, sentence_to_keys
+from .reverse import ReverseLookupError, sentence_to_units
 
 EVAL_DIR = Path(__file__).resolve().parents[2] / "eval"
 DEFAULT_CORPORA = [EVAL_DIR / "sentences.txt", EVAL_DIR / "mixed.txt"]
@@ -92,8 +92,12 @@ class Report:
 
 
 def load_cases(
-    path: Path, d: Dictionary, with_tones: bool, separators: bool = True, abbrev: bool = False
+    path: Path, d: Dictionary, with_tones: bool, separators: bool = True, abbrev: bool = False,
+    noise: float = 0.0, seed: int = 0,
 ) -> tuple[list[Case], list[str]]:
+    from .typo import Typist
+
+    typist = Typist(noise, seed=seed) if noise else None
     cases, skipped = [], []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -104,7 +108,8 @@ def load_cases(
             continue
         sentence = line.strip()
         try:
-            cases.append(Case(sentence, sentence_to_keys(sentence, d, with_tones, separators, abbrev)))
+            units = sentence_to_units(sentence, d, with_tones, separators, abbrev, typist)
+            cases.append(Case(sentence, "".join(k for _, k in units)))
         except ReverseLookupError as e:
             skipped.append(f"{sentence}  ({e})")
     return cases, skipped
@@ -146,6 +151,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--errors", action="store_true", help="列出轉錯的句子")
     parser.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
     parser.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
+    parser.add_argument("--noise", type=float, default=0.0, help="每個音節打錯的機率（模擬打錯）")
+    parser.add_argument("--no-typo", action="store_true", help="關閉打錯校正")
     args = parser.parse_args(argv)
 
     t0 = time.perf_counter()
@@ -161,11 +168,14 @@ def main(argv: list[str] | None = None) -> None:
             "執行 uv run scripts/build_english.py 產生，否則數字無法與基準比較"
         )
     print(f"模式：{'簡拼' if args.abbrev else '省略聲調' if args.no_tone else '完整聲調'}")
-    engine = Engine(d, en)
+    from .engine import EngineConfig
+
+    engine = Engine(d, en, EngineConfig(typo=not args.no_typo))
 
     for path in args.corpus:
         cases, skipped = load_cases(
-            path, d, with_tones=not args.no_tone, separators=not args.no_separator, abbrev=args.abbrev
+            path, d, with_tones=not args.no_tone, separators=not args.no_separator, abbrev=args.abbrev,
+            noise=args.noise,
         )
         for s in skipped:
             print(f"略過：{s}")

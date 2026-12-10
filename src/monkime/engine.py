@@ -18,8 +18,8 @@ from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, MAX_SYLLABLE_SYMBOLS, format_s
 from .dictionary import Dictionary
 from .english import EnglishLexicon
 
-# (結束位置, base, tone 或 None)
-SyllableEdge = tuple[int, str, int | None]
+# (結束位置, base, tone 或 None, 校正成本, 校正描述或 None, 打出來的是不是合法音節)
+SyllableEdge = tuple[int, str, int | None, float, tuple | None, bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +30,8 @@ class Segment:
     kind: str  # "zh" | "abbrev" | "en" | "space" | "raw"
     reading: tuple[str, ...] = ()  # 使用者實際打的音節（未打聲調的不帶聲調符號）
     cost: float = 0.0
+    typo: tuple = ()  # 被校正過的錯誤描述（見 typo.py）；空的表示照打的
+    typo_cost: float = 0.0  # 校正懲罰（已含在 cost 裡；使用者模型最多抵銷這麼多）
 
 
 @dataclass(slots=True)
@@ -77,6 +79,10 @@ class EngineConfig:
     # 簡拼
     abbrev: bool = True
     abbrev_penalty: float = 3.0  # 每個簡拼音節的懲罰
+    # 打錯校正（成本見 typo.TypoConfig）
+    typo: bool = True
+    typo_max_per_word: int = 1  # 每個詞最多校正幾個音節（控制誤改與速度）
+    typo_valid_extra: float = 4.0  # 打出來是合法音節卻當成打錯（模糊音、隔壁鍵、聲調）的額外懲罰
 
 
 class Engine:
@@ -89,6 +95,9 @@ class Engine:
         self.dict = dictionary
         self.english = english if english is not None else EnglishLexicon({})
         self.config = config or EngineConfig()
+        from .typo import TypoTable
+
+        self.typos = TypoTable(dictionary.syllables)
         # 快取：同一串按鍵重複解碼（修正、查候選）時不重建 lattice。按鍵一變就清空；
         # 依使用者模型的 version 區分，學習後自動失效
         self._memo_keys: str | None = None
@@ -117,22 +126,27 @@ class Engine:
         edges: list[list[SyllableEdge]] = [[] for _ in range(n)]
         for i in range(n):
             symbols = []
-            for j in range(i, min(n, i + MAX_SYLLABLE_SYMBOLS)):
+            for j in range(i, min(n, i + max(MAX_SYLLABLE_SYMBOLS, self.typos.max_typed_len))):
                 sym = KEY_TO_SYMBOL.get(keys[j])
                 if sym is None:
                     break
                 symbols.append(sym)
-                base = "".join(symbols)
-                if base not in valid:
-                    continue
+                typed = "".join(symbols)
                 end = j + 1
-                if end < n and keys[end] in KEY_TO_TONE:
-                    edges[i].append((end + 1, base, KEY_TO_TONE[keys[end]]))
-                    # 空白可能是一聲，也可能只是分隔（例如省略聲調時，在英文詞前打的空白）
-                    if keys[end] == " ":
-                        edges[i].append((end, base, None))
-                else:
-                    edges[i].append((end, base, None))
+                is_valid = typed in valid
+                options: list[tuple[str, float, tuple | None]] = []
+                if is_valid:
+                    options.append((typed, 0.0, None))
+                if self.config.typo:
+                    options.extend(self.typos.corrections(typed))
+                for base, ecost, desc in options:
+                    if end < n and keys[end] in KEY_TO_TONE:
+                        edges[i].append((end + 1, base, KEY_TO_TONE[keys[end]], ecost, desc, is_valid))
+                        # 空白可能是一聲，也可能只是分隔（例如省略聲調時，在英文詞前打的空白）
+                        if keys[end] == " ":
+                            edges[i].append((end, base, None, ecost, desc, is_valid))
+                    else:
+                        edges[i].append((end, base, None, ecost, desc, is_valid))
         return edges
 
     def word_edges(self, keys: str, cap: int | None = -1, extra: object | None = None) -> list[list[Segment]]:
@@ -173,14 +187,20 @@ class Engine:
         extra_words = getattr(extra, "words", None) or {}
         extra_prefixes = getattr(extra, "prefixes", None) or set()
         penalty = self.config.toneless_penalty
+        typo_on = self.config.typo
+        max_err = self.config.typo_max_per_word
+        tone_cost = self.typos.config.tone
         best: dict[tuple[int, str], Segment] = {}
-        # DFS：(位置, 已收集的音節)
-        stack: list[tuple[int, tuple[SyllableEdge, ...]]] = [(start, ())]
+        # DFS：(位置, 已收集的音節, 已校正的音節數)
+        stack: list[tuple[int, tuple[SyllableEdge, ...], int]] = [(start, (), 0)]
         while stack:
-            pos, path = stack.pop()
+            pos, path, errs = stack.pop()
             if pos >= len(keys):
                 continue
             for edge in syl[pos]:
+                e_errs = errs + (edge[4] is not None)
+                if e_errs > max_err:
+                    continue
                 new_path = path + (edge,)
                 bases = tuple(e[1] for e in new_path)
                 if bases not in d.prefixes and bases not in extra_prefixes:
@@ -188,23 +208,38 @@ class Engine:
                 entries = d.by_bases.get(bases, [])
                 if bases in extra_words:
                     entries = [*entries, *extra_words[bases]]
+                # 打出來是合法音節卻當成打錯（模糊音、隔壁鍵）：只在 2 字以上的詞裡才可信
+                if entries and len(new_path) == 1 and edge[4] is not None and edge[5]:
+                    entries = []
                 if entries:
                     tones_in = [e[2] for e in new_path]
                     toneless = sum(t is None for t in tones_in)
+                    ecost = sum(e[3] + (self.config.typo_valid_extra if e[5] and e[4] is not None else 0.0)
+                                for e in new_path)
+                    descs = tuple(e[4] for e in new_path if e[4] is not None)
                     end = edge[0]
                     for entry in entries:
-                        if any(t is not None and et and t != et for t, et in zip(tones_in, entry.tones)):
-                            continue
-                        cost = d.cost(entry.freq) + penalty * toneless
+                        wrong = [
+                            (et, t) for t, et in zip(tones_in, entry.tones) if t is not None and et and t != et
+                        ]
+                        typo = descs
+                        extra_cost = 0.0
+                        if wrong:
+                            # 聲調打錯：只在 2 字以上的詞、且還有校正額度時允許
+                            if not typo_on or len(new_path) < 2 or e_errs + len(wrong) > max_err:
+                                continue
+                            typo = descs + tuple(("tone", str(a), str(b)) for a, b in wrong)
+                            extra_cost = (tone_cost + self.config.typo_valid_extra) * len(wrong)
+                        cost = d.cost(entry.freq) + penalty * toneless + ecost + extra_cost
                         key = (end, entry.word)
                         if key not in best or cost < best[key].cost:
                             best[key] = Segment(
                                 start, end, entry.word, "zh",
                                 tuple(format_syllable(e[1], e[2]) for e in new_path),
-                                cost,
+                                cost, typo, ecost + extra_cost,
                             )
                 if len(new_path) < max(d.max_word_len, 12):
-                    stack.append((edge[0], new_path))
+                    stack.append((edge[0], new_path, e_errs))
         # 同一段 (start, end) 的同音詞只留最好的幾個；其餘只會出現在很後面的候選
         by_end: dict[int, list[Segment]] = defaultdict(list)
         for seg in best.values():
@@ -394,7 +429,7 @@ class Engine:
                     new_cost = cost + seg.cost
                     if scorer is not None:
                         p = chain[0].text if chain else prev
-                        ak = (p, seg.text, seg.kind)
+                        ak = (p, seg.text, seg.kind, seg.typo)
                         adj = adjust_memo.get(ak)
                         if adj is None:
                             adj = adjust_memo[ak] = scorer.adjust(p, seg)
