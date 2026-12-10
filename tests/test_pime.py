@@ -129,8 +129,18 @@ def test_caps_lock_passes_through(svc):
 
 def test_punctuation_goes_into_composition(svc):
     type_keys(svc, "ji3")
+    _, r = press(svc, ev(0xDB, "["))
+    assert r["compositionString"].endswith("「")
+
+
+def test_shift_symbols_are_ascii_like_uppercase(svc):
+    type_keys(svc, "ji3")
+    _, r = press(svc, ev(0xDE, '"', down=(VK_SHIFT,)))  # Shift+' 是引號，不是分號
+    assert r["compositionString"].endswith('"')
     _, r = press(svc, ev(VK_OEM_COMMA, "<", down=(VK_SHIFT,)))
-    assert r["compositionString"].endswith("，")
+    assert r["compositionString"].endswith("<")
+    press(svc, ev(VK_ESCAPE))
+    assert press(svc, ev(0x31, "!", down=(VK_SHIFT,)))[0] is False  # 沒在組字：交給程式
 
 
 def test_alt_hold_pick(svc):
