@@ -175,3 +175,13 @@ def test_reranker_hook(engine):
         assert engine.convert(keys, n=1)[0].text == plain  # 沒有前文：不重排
     finally:
         engine.reranker = None
+
+
+def test_question_mark_prefers_question_particle():
+    from monkime import Dictionary, Engine, EnglishLexicon
+
+    e = Engine(Dictionary.load(), EnglishLexicon.load())
+    assert e.convert("a87？")[0].text == "嗎？"
+    base = e.convert("a87！", n=2)
+    q = e.convert("a87？", n=2)
+    assert (q[1].cost - q[0].cost) > (base[1].cost - base[0].cost)  # 問號讓「嗎」領先更多
