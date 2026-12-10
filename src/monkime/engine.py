@@ -168,17 +168,8 @@ class Engine:
         self, keys: str, syl: list[list[SyllableEdge]], start: int, cap: int | None,
         extra: object | None = None,
     ) -> list[Segment]:
-        if cap is not None:
-            # 有上限的版本直接從無上限的版本截出（各終點分組已依成本排序）
-            def derive() -> list[Segment]:
-                groups: dict[int, list[Segment]] = defaultdict(list)
-                for seg in self._words_from(keys, syl, start, None, extra):
-                    groups[seg.end].append(seg)
-                return [s for segs in groups.values() for s in _cap(segs, cap, extra)]
-
-            return self._cached(keys, "from", extra, (start, cap), derive)
         return self._cached(
-            keys, "from", extra, (start, None), lambda: self._compute_words_from(keys, syl, start, None, extra)
+            keys, "from", extra, (start, cap), lambda: self._compute_words_from(keys, syl, start, cap, extra)
         )
 
     def _compute_words_from(
@@ -192,6 +183,7 @@ class Engine:
         typo_on = self.config.typo
         max_err = self.config.typo_max_per_word
         tone_cost = self.typos.config.tone
+        knows = getattr(extra, "knows", None)
         best: dict[tuple[int, str], Segment] = {}
         # DFS：(位置, 已收集的音節, 已校正的音節數)
         stack: list[tuple[int, tuple[SyllableEdge, ...], int]] = [(start, (), 0)]
@@ -207,9 +199,9 @@ class Engine:
                 bases = tuple(e[1] for e in new_path)
                 if bases not in d.prefixes and bases not in extra_prefixes:
                     continue
-                entries = d.by_bases.get(bases, [])
+                entries = d.by_bases.get(bases, [])  # 依成本由低到高
                 if bases in extra_words:
-                    entries = [*entries, *extra_words[bases]]
+                    entries = [*extra_words[bases], *entries]  # 使用者詞一律保留，放前面
                 # 打出來是合法音節卻當成打錯（模糊音、隔壁鍵）：只在 2 字以上的詞裡才可信
                 if entries and len(new_path) == 1 and edge[4] is not None and edge[5]:
                     entries = []
@@ -220,26 +212,37 @@ class Engine:
                                 for e in new_path)
                     descs = tuple(e[4] for e in new_path if e[4] is not None)
                     end = edge[0]
-                    for entry in entries:
+                    reading = tuple(format_syllable(e[1], e[2]) for e in new_path)
+                    # 有上限時：詞已依成本排序，照打的與聲調打錯的各取前 cap 個（加使用者學過的）就夠了；
+                    # 同一條路徑的固定成本都一樣，所以這就是這條路徑的前 cap 名
+                    n_exact = n_wrong = 0
+                    # 聲調打錯的校正：只在 2 字以上的詞、且還有校正額度時允許
+                    wrong_ok = typo_on and len(new_path) >= 2 and e_errs < max_err
+                    n_user = len(extra_words.get(bases, ())) if extra_words else 0
+                    for idx, entry in enumerate(entries):
+                        if cap is not None and idx >= n_user and n_exact >= cap and (n_wrong >= cap or not wrong_ok):
+                            if knows is None:
+                                break
+                            if not knows(entry.word):
+                                continue
                         wrong = [
                             (et, t) for t, et in zip(tones_in, entry.tones) if t is not None and et and t != et
                         ]
                         typo = descs
                         extra_cost = 0.0
                         if wrong:
-                            # 聲調打錯：只在 2 字以上的詞、且還有校正額度時允許
-                            if not typo_on or len(new_path) < 2 or e_errs + len(wrong) > max_err:
+                            if not wrong_ok or e_errs + len(wrong) > max_err:
                                 continue
                             typo = descs + tuple(("tone", str(a), str(b)) for a, b in wrong)
                             extra_cost = (tone_cost + self.config.typo_valid_extra) * len(wrong)
+                            n_wrong += 1
+                        else:
+                            n_exact += 1
                         cost = d.cost(entry.freq) + penalty * toneless + ecost + extra_cost
                         key = (end, entry.word)
-                        if key not in best or cost < best[key].cost:
-                            best[key] = Segment(
-                                start, end, entry.word, "zh",
-                                tuple(format_syllable(e[1], e[2]) for e in new_path),
-                                cost, typo, ecost + extra_cost,
-                            )
+                        old = best.get(key)
+                        if old is None or cost < old.cost:
+                            best[key] = Segment(start, end, entry.word, "zh", reading, cost, typo, ecost + extra_cost)
                 if len(new_path) < max(d.max_word_len, 12):
                     stack.append((edge[0], new_path, e_errs))
         # 同一段 (start, end) 的同音詞只留最好的幾個；其餘只會出現在很後面的候選
