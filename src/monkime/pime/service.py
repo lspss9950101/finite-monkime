@@ -400,7 +400,7 @@ class MonkimeService:
         idx = s.cursor_index()
         self._reply["compositionString"] = text
         self._reply["compositionCursor"] = s.caret_text_pos()
-        # 目前分段（主題色底，需要 finite-monkime 版的 PIME DLL）：剛打的字也是被選著的那段
+        # 目前分段（主題色粗底線，需要 finite-monkime 版的 PIME DLL）：剛打的字也是被選著的那段
         if segs:
             start = len(render(segs[:idx], s.keys, policy))
             end = len(render(segs[: idx + 1], s.keys, policy))

@@ -34,7 +34,7 @@ index acdc04f..3ee5ee4 100644
  include(CTest)
  
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..e7ddfee 100644
+index 8b4e4a7..1a5c085 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,6 +25,8 @@
@@ -46,7 +46,7 @@ index 8b4e4a7..e7ddfee 100644
  #include <VersionHelpers.h> // Provided by Windows SDK >= 8.1
  #include <algorithm>
  #include <cctype>
-@@ -119,6 +121,28 @@ void Client::updateUI(json& data) {
+@@ -119,6 +121,30 @@ void Client::updateUI(json& data) {
  			textService_->setCandUseCursor(value.get<bool>());
  		}
  	}
@@ -68,14 +68,16 @@ index 8b4e4a7..e7ddfee 100644
 +			mode = t == "light" ? 1 : t == "dark" ? 2 : 0;
 +		}
 +		::SetImeThemeOverride(mode, accent);
-+		// 選字中範圍的底色也跟著主題色
++		// 組字底線也跟著主題色
++		if (auto* input = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->inputAttrib()))
++			input->setLineColor(accent);
 +		if (auto* target = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->targetAttrib()))
-+			target->setBackgroundColor(accent);
++			target->setLineColor(accent);
 +	}
  }
  
  void Client::updateSelectionKeys(json& msg) {
-@@ -226,6 +250,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+@@ -226,6 +252,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
@@ -93,7 +95,7 @@ index 8b4e4a7..e7ddfee 100644
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
-@@ -320,7 +355,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -320,7 +357,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  
  	// show message
  	bool endComposition = false;
@@ -109,24 +111,27 @@ index 8b4e4a7..e7ddfee 100644
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..05eba80 100644
+index 3e09587..7dfe6ab 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
-@@ -44,10 +44,19 @@ const GUID g_textServiceClsid =
+@@ -44,10 +44,21 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
-+// finite-monkime：選字中的範圍（主題色底、白字）
++// finite-monkime：選字中的範圍（主題色粗底線）。不用背景色：很多程式（如 Windows Terminal）會把整個行高塗滿
 +static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
 +
  static std::vector<Ime::ComPtr<Ime::DisplayAttributeInfo>> createDisplayAttrInfos() {
      auto inputAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_inputDisplayAttributeGuid);
-     inputAttrib->setLineStyle(TF_LS_DOT);
+-    inputAttrib->setLineStyle(TF_LS_DOT);
 -	return {std::move(inputAttrib)};
++    // finite-monkime：還沒確認的字用主題色細底線
++    inputAttrib->setLineStyle(TF_LS_SOLID);
++    inputAttrib->setLineColor(RGB(39, 145, 101));  // #279165，customizeUI 的 candAccentColor 可改
 +    auto targetAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_targetDisplayAttributeGuid);
-+    targetAttrib->setTextColor(RGB(255, 255, 255));
-+    targetAttrib->setBackgroundColor(RGB(39, 145, 101));  // #279165
-+    targetAttrib->setLineStyle(TF_LS_NONE);
++    targetAttrib->setLineStyle(TF_LS_SOLID);
++    targetAttrib->setLineBold(true);
++    targetAttrib->setLineColor(RGB(39, 145, 101));  // #279165
 +    targetAttrib->setAttrInfo(TF_ATTR_TARGET_CONVERTED);
 +    targetAttrib->setDescription(L"Target");
 +	return {std::move(inputAttrib), std::move(targetAttrib)};
