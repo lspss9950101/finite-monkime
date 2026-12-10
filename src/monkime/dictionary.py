@@ -59,6 +59,8 @@ class Dictionary:
 
         for lst in self.readings.values():
             lst.sort(key=lambda r: -r[2])
+        for lst in self.by_bases.values():  # 依頻率由高到低（成本由低到高）：引擎取前幾名就可以停
+            lst.sort(key=lambda e: -e.freq)
         self.by_bases = dict(self.by_bases)
         self.readings = dict(self.readings)
         self.word_freq = word_freq
