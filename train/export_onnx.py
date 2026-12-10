@@ -30,9 +30,8 @@ class Scorer(torch.nn.Module):
         return self.m.score(ids, cand_mask)
 
 
-def sample(vocab: Vocab):
-    ctx = "數學是研究數量、結構以及空間等概念及其變化的一門學科，"
-    cands = ["屬於形式科學的一種", "屬於形式科學地一種", "屬於型式科學的一種", "屬於刑事科學的一種"]
+def sample(vocab: Vocab, ctx: str = "數學是研究數量、結構以及空間等概念及其變化的一門學科，",
+           cands: tuple[str, ...] = ("屬於形式科學的一種", "屬於形式科學地一種", "屬於型式科學的一種", "屬於刑事科學的一種")):
     seqs = [build_sequence(vocab, ctx, c) for c in cands]
     t = max(len(s) for s, _ in seqs)
     ids = np.full((len(seqs), t), PAD, dtype=np.int64)
@@ -64,11 +63,16 @@ def main() -> None:
     int8 = args.out / "reranker.int8.onnx"
     quantize_dynamic(fp32, int8, weight_type=QuantType.QInt8)
 
+    # 第二組：不同的 batch 與長度，確認匯出的圖沒有把形狀寫死
+    cands2, ids2, mask2 = sample(vocab, "這張照片的", ("暗部保持細節", "按部保持細節", "案部保持細節"))
     with torch.no_grad():
         ref = model.score(torch.from_numpy(ids), torch.from_numpy(mask)).numpy()
+        ref2 = model.score(torch.from_numpy(ids2), torch.from_numpy(mask2)).numpy()
     for path in (fp32, int8):
         sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
         got = sess.run(None, {"ids": ids, "cand_mask": mask})[0]
+        got2 = sess.run(None, {"ids": ids2, "cand_mask": mask2})[0]
+        print(f"{path.name}：不同長度輸入最大誤差 {np.abs(got2 - ref2).max():.4f}")
         t0 = time.perf_counter()
         for _ in range(50):
             sess.run(None, {"ids": ids, "cand_mask": mask})
@@ -76,6 +80,8 @@ def main() -> None:
         print(f"{path.name}：{path.stat().st_size / 1e6:.1f} MB，最大誤差 {np.abs(got - ref).max():.4f}，"
               f"{len(cands)} 個候選 {ms:.1f} ms")
         for c, s in sorted(zip(cands, got), key=lambda x: -x[1]):
+            print(f"  {s:8.2f}  {c}")
+        for c, s in sorted(zip(cands2, got2), key=lambda x: -x[1]):
             print(f"  {s:8.2f}  {c}")
 
 

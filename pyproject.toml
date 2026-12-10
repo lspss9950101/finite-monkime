@@ -6,6 +6,12 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = []
 
+[project.optional-dependencies]
+rerank = [
+    "numpy>=2.0",
+    "onnxruntime>=1.20",
+]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

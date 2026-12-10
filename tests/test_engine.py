@@ -151,3 +151,27 @@ def test_dictionary_skips_bopomofo_symbols(d):
 
 def test_reverse_lookup_mixed(d):
     assert sentence_to_keys("明天的 meeting", d) == "au/6wu0 2k7 meeting"
+
+
+def test_reranker_hook(engine):
+    from monkime.rerank import Reranker
+
+    class Fake(Reranker):
+        def __init__(self):
+            super().__init__(None, [], weight=100.0, top_k=8)
+            self.seen = None
+
+        def scores(self, ctx, cands):  # 偏好含「案」的候選
+            self.seen = ctx
+            return [1.0 if "案" in c else 0.0 for c in cands]
+
+    keys = "041j4"  # ㄢˋ ㄅㄨˋ
+    plain = engine.convert(keys, n=1)[0].text
+    fake = Fake()
+    engine.reranker = fake
+    try:
+        assert "案" in engine.convert(keys, n=1, context="這個")[0].text
+        assert fake.seen == "這個"
+        assert engine.convert(keys, n=1)[0].text == plain  # 沒有前文：不重排
+    finally:
+        engine.reranker = None
