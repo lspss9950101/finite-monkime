@@ -5,7 +5,7 @@
 從官方 PIME（PIME_TAG，要和安裝的 PIME 同版）的原始碼套上 frontend/pime/patches/ 的修改：
 - 候選／訊息視窗改成 Windows 11 風格（圓角、跟系統深淺色、主題色 #279165、不閃）
 - 選字鍵只畫數字（不畫「1.」），全部是空白時不留選字鍵欄（原始輸入）
-- 組字區：還沒確認的字主題色細底線，目前分段主題色底（由後端的 compositionHighlight: [起, 迄] 指定）；候選視窗和文字留間距
+- 組字區：還沒確認的字淡主題色底，目前分段主題色底（由後端的 compositionHighlight: [起, 迄] 指定）；候選視窗和文字留間距
 - CMake 加 PIME_DLL_ONLY：只編 DLL，不需要 Rust
 
 需要 Visual Studio 2022 以上（C++ 桌面開發）與 Windows SDK。輸出 build/pime-dll/{x64,x86}/PIMETextService.dll，

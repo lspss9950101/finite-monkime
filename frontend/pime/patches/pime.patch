@@ -34,7 +34,7 @@ index acdc04f..3ee5ee4 100644
  include(CTest)
  
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..9163ca4 100644
+index 8b4e4a7..519f01a 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,6 +25,8 @@
@@ -70,7 +70,7 @@ index 8b4e4a7..9163ca4 100644
 +		::SetImeThemeOverride(mode, accent);
 +		// 組字底線也跟著主題色
 +		if (auto* input = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->inputAttrib()))
-+			input->setLineColor(accent);
++			input->setBackgroundColor(::CompositionBackground());
 +		if (auto* target = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->targetAttrib()))
 +			target->setBackgroundColor(accent);
 +	}
@@ -111,10 +111,18 @@ index 8b4e4a7..9163ca4 100644
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..af1ca2d 100644
+index 3e09587..7148e43 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
-@@ -44,10 +44,21 @@ const GUID g_textServiceClsid =
+@@ -20,6 +20,7 @@
+ #include "PIMEImeModule.h"
+ #include "JsonUtils.h"
+ #include "PIMETextService.h"
++#include "libIME2/src/DrawUtils.h"
+ #include <string>
+ #include <fstream>
+ #include <cstring>
+@@ -44,10 +45,21 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
@@ -125,9 +133,9 @@ index 3e09587..af1ca2d 100644
      auto inputAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_inputDisplayAttributeGuid);
 -    inputAttrib->setLineStyle(TF_LS_DOT);
 -	return {std::move(inputAttrib)};
-+    // finite-monkime：還沒確認的字用主題色細底線
-+    inputAttrib->setLineStyle(TF_LS_SOLID);
-+    inputAttrib->setLineColor(RGB(39, 145, 101));  // #279165，customizeUI 的 candAccentColor 可改
++    // finite-monkime：還沒確認的字用淡主題色底（像半透明；底線常被蓋住或覆寫，不明顯）
++    inputAttrib->setLineStyle(TF_LS_NONE);
++    inputAttrib->setBackgroundColor(CompositionBackground());  // customizeUI 的 candAccentColor／candTheme 會更新
 +    auto targetAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_targetDisplayAttributeGuid);
 +    targetAttrib->setTextColor(RGB(255, 255, 255));
 +    targetAttrib->setBackgroundColor(RGB(39, 145, 101));  // #279165
