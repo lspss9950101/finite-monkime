@@ -195,6 +195,10 @@ def restart_launcher(pime: Path) -> None:
 
 
 def main() -> None:
+    # 終端機（Git Bash 等）用 UTF-8 顯示；Python 預設照系統字碼頁（Big5）輸出會變亂碼
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--pime-dir", type=Path)
