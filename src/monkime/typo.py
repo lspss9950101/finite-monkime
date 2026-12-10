@@ -9,6 +9,8 @@
 - ("del", 漏掉的符號, "")
 - ("ins", "", 多打的符號)
 - ("swap", 想打的兩個符號, "")：相鄰兩個符號順序顛倒
+- ("over", 想打的符號, 先打錯的符號)：同一格（聲母／介音／韻母）先打錯再打對。傳統注音會直接覆蓋，
+  這裡不覆蓋（「ㄅㄆ」也可能是簡拼），當成打錯讓引擎校正
 - ("tone", 想打的聲調, 打成的聲調)
 """
 
@@ -20,6 +22,16 @@ from dataclasses import dataclass
 from .bopomofo import KEY_TO_SYMBOL, SYMBOL_TO_KEY, TONE_TO_KEY
 
 TypoDesc = tuple[str, str, str]
+
+# 注音的三格：同一格連打兩個符號就是「覆蓋」
+SLOTS = (set("ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ"), set("ㄧㄨㄩ"), set("ㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ"))
+
+
+def same_slot(ch: str) -> set[str]:
+    for slot in SLOTS:
+        if ch in slot:
+            return slot - {ch}
+    return set()
 
 # 大千鍵盤的實體位置（列, 水平位置）；各列的錯位近似一般鍵盤
 _ROWS = [
@@ -67,6 +79,7 @@ class TypoConfig:
     insert: float = 4.5  # 多打一個符號
     swap: float = 4.0  # 相鄰順序顛倒
     tone: float = 3.0  # 聲調打錯
+    overwrite: float = 2.0  # 同一格先打錯再打對（傳統注音的覆蓋）
     max_per_typed: int = 8  # 同一種錯誤打法最多保留幾個可能的音節
 
 
@@ -103,6 +116,9 @@ class TypoTable:
                     add(s[:i] + ch + s[i:], base, cfg.insert, ("ins", "", ch))
             for i in range(len(s) - 1):
                 add(s[:i] + s[i + 1] + s[i] + s[i + 2 :], base, cfg.swap, ("swap", s[i : i + 2], ""))
+            for i, ch in enumerate(s):  # 覆蓋：想打 ch 之前先打了同一格的別的符號
+                for wrong in same_slot(ch):
+                    add(s[:i] + wrong + s[i:], base, cfg.overwrite, ("over", ch, wrong))
 
         self.table: dict[str, list[tuple[str, float, TypoDesc]]] = {
             typed: sorted(((b, c, d) for b, (c, d) in cands.items()), key=lambda x: x[1])[: cfg.max_per_typed]
@@ -116,7 +132,7 @@ class TypoTable:
 
 # ---- 評測用：注入錯誤 ----
 
-ERROR_KINDS = ("neighbor", "fuzzy", "delete", "insert", "swap", "tone")
+ERROR_KINDS = ("neighbor", "fuzzy", "delete", "insert", "swap", "tone", "overwrite")
 
 
 def corrupt_syllable(base: str, tone: int | None, rng: random.Random, kinds=ERROR_KINDS) -> str:
@@ -142,6 +158,11 @@ def corrupt_syllable(base: str, tone: int | None, rng: random.Random, kinds=ERRO
     elif kind == "swap" and len(s) >= 2:
         i = rng.randrange(len(s) - 1)
         s[i], s[i + 1] = s[i + 1], s[i]
+    elif kind == "overwrite":
+        i = rng.randrange(len(s))
+        others = sorted(same_slot(s[i]))
+        if others:
+            s.insert(i, rng.choice(others))
     elif kind == "tone" and tone is not None:
         tone = rng.choice([t for t in TONE_KEYS if t != tone])
     keys = "".join(SYMBOL_TO_KEY[ch] for ch in s)
