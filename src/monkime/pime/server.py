@@ -30,7 +30,8 @@ from ..learning import UserModel
 from ..lm import BigramLM
 from ..session import Session
 from . import winctx
-from .service import MonkimeService
+from .althook import VK_F24, AltHook
+from .service import MonkimeService, Settings
 
 log = logging.getLogger("monkime.pime")
 SAVE_INTERVAL = 10.0
@@ -114,19 +115,30 @@ class Shared:
 
 
 class Server:
-    def __init__(self, shared: Shared, icon_dir: str = ""):
+    def __init__(self, shared: Shared, icon_dir: str = "", settings: Settings | None = None):
         self.shared = shared
         self.icon_dir = icon_dir
+        self.settings = settings or Settings()
         self.clients: dict[str, MonkimeService | None] = {}
+        self.focus: MonkimeService | None = None  # 最後處理按鍵的 client
+        self.focus_hwnd = 0  # 當時的前景視窗
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
         return MonkimeService(
             Session(sh.engine, sh.user),
+            settings=self.settings,
             icon_dir=self.icon_dir,
             app_lookup=winctx.foreground_app,
             on_commit=sh.mark_dirty,
         )
+
+    def composing_in_foreground(self) -> bool:
+        """給 Alt 攔截用（在另一個執行緒呼叫，只讀狀態）：前景視窗正是最後打字的地方，而且正在組字。"""
+        svc = self.focus
+        if svc is None or not (svc.composing or svc.s.picking):
+            return False
+        return winctx.foreground_window() == self.focus_hwnd
 
     def handle_line(self, line: str) -> str | None:
         line = line.strip()
@@ -141,7 +153,8 @@ class Server:
             msg = json.loads(text)
             method = msg.get("method")
             if method == "close":
-                self.clients.pop(client_id, None)
+                if self.focus is self.clients.pop(client_id, None):
+                    self.focus = None
                 self.shared.maybe_save(force=True)
                 reply = {"success": True}
             elif client_id not in self.clients or self.clients[client_id] is None:
@@ -151,7 +164,11 @@ class Server:
                 else:
                     reply = {"success": False}
             else:
-                reply = self.clients[client_id].handle(msg)  # type: ignore[union-attr]
+                svc = self.clients[client_id]
+                reply = svc.handle(msg)  # type: ignore[union-attr]
+                if method in ("onKeyDown", "onKeyUp"):
+                    self.focus = svc
+                    self.focus_hwnd = winctx.foreground_window()
         except Exception:
             log.error("處理請求失敗：%s\n%s", line[:500], traceback.format_exc())
             # 出錯時清掉這個 client 的組字狀態，並讓按鍵交還給程式，避免卡住
@@ -189,7 +206,13 @@ def main() -> None:
     icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # 工作目錄是 PIME\monkime
     try:
         shared = Shared.load(data_dir() / "user_model.json")
-        Server(shared, icon_dir if os.path.isdir(icon_dir) else "").run(stdin, stdout)
+        settings = Settings()
+        server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
+        if sys.platform == "win32":
+            # TSF 不送 Alt：組字中把 Alt 換成 F24 送給輸入法（見 althook.py）
+            settings.pick_key = VK_F24
+            AltHook(server.composing_in_foreground).start()
+        server.run(stdin, stdout)
     except Exception:
         log.critical("後端結束：\n%s", traceback.format_exc())
         raise
