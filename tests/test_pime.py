@@ -1,0 +1,199 @@
+"""PIME 後端：用假的按鍵事件走 service 與 server 協定（不需要安裝 PIME）。"""
+
+import json
+
+import pytest
+
+from monkime import Dictionary, Engine, EnglishLexicon
+from monkime.learning import UserModel
+from monkime.pime.keys import (
+    VK_BACK,
+    VK_CONTROL,
+    VK_DOWN,
+    VK_ESCAPE,
+    VK_MENU,
+    VK_RETURN,
+    VK_SHIFT,
+    VK_SPACE,
+    key_states,
+)
+from monkime.pime.server import Server, Shared
+from monkime.pime.service import MonkimeService
+from monkime.session import Session
+
+VK_OEM_COMMA = 0xBC
+
+
+@pytest.fixture(scope="module")
+def engine() -> Engine:
+    return Engine(Dictionary.load(), EnglishLexicon.load())
+
+
+@pytest.fixture
+def svc(engine) -> MonkimeService:
+    return MonkimeService(Session(engine, UserModel()), app_lookup=lambda: "test.exe")
+
+
+def ev(key_code, char="", down=(), toggled=()):
+    return {
+        "charCode": ord(char) if char else 0,
+        "keyCode": key_code,
+        "repeatCount": 1,
+        "scanCode": 0,
+        "isExtended": False,
+        "keyStates": key_states(*down, toggled=toggled),
+    }
+
+
+def char_ev(ch: str):
+    code = ord(ch.upper()) if ch.isalnum() else (VK_SPACE if ch == " " else VK_OEM_COMMA)
+    return ev(code, ch, down=(VK_SHIFT,) if ch.isupper() else ())
+
+
+def press(svc, e, up=False):
+    """照 PIME 的順序：filter 為真才呼叫 on；回傳 (是否吃掉, 回覆)。"""
+    kind = "KeyUp" if up else "KeyDown"
+    r = svc.handle({"method": "filter" + kind, **e})
+    if not r.get("return"):
+        return False, r
+    return True, svc.handle({"method": "on" + kind, **e})
+
+
+def type_keys(svc, keys):
+    last = None
+    for ch in keys:
+        eaten, last = press(svc, char_ev(ch))
+        assert eaten, ch
+    return last
+
+
+def test_type_and_commit(svc):
+    r = type_keys(svc, "ji3ap")
+    assert r["compositionString"] == "我們"
+    assert r["compositionCursor"] == 2
+    eaten, r = press(svc, ev(VK_RETURN))
+    assert eaten and r["commitString"] == "我們" and r["compositionString"] == ""
+    assert svc.s.user.scope[0] == "test.exe"
+
+
+def test_pass_through_when_idle(svc):
+    for e in (ev(VK_RETURN), ev(VK_SPACE, " "), ev(VK_BACK), ev(0x41, "a", down=(VK_CONTROL,))):
+        assert press(svc, e)[0] is False
+
+
+def test_candidates_select(svc):
+    type_keys(svc, "ji3ap")
+    eaten, r = press(svc, ev(VK_DOWN))
+    assert r["showCandidates"] and len(r["candidateList"]) >= 2
+    second = r["candidateList"][1]
+    _, r = press(svc, char_ev("2"))
+    assert r["showCandidates"] is False
+    assert r["compositionString"] == second
+
+
+def test_typing_closes_candidates(svc):
+    type_keys(svc, "ji3")
+    press(svc, ev(VK_DOWN))
+    _, r = press(svc, char_ev("a"))
+    assert r["showCandidates"] is False and svc.s.keys == "ji3a"
+
+
+def test_esc_clears(svc):
+    type_keys(svc, "ji3")
+    _, r = press(svc, ev(VK_ESCAPE))
+    assert r["compositionString"] == "" and not svc.s.keys
+
+
+def test_shift_tap_toggles_english(svc):
+    assert press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))[0] is False
+    eaten, r = press(svc, ev(VK_SHIFT), up=True)
+    assert eaten and r["showMessage"]["message"] == "英數"
+    assert press(svc, char_ev("a"))[0] is False  # 英數模式：交給程式
+    press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
+    press(svc, ev(VK_SHIFT), up=True)
+    assert press(svc, char_ev("a"))[0] is True
+
+
+def test_shift_with_letter_is_not_tap(svc):
+    press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
+    press(svc, char_ev("Y"))
+    assert press(svc, ev(VK_SHIFT), up=True)[0] is False
+    assert not svc.english
+
+
+def test_caps_lock_passes_through(svc):
+    assert press(svc, ev(0x41, "A", toggled=(0x14,)))[0] is False
+
+
+def test_punctuation_goes_into_composition(svc):
+    type_keys(svc, "ji3")
+    _, r = press(svc, ev(VK_OEM_COMMA, "<", down=(VK_SHIFT,)))
+    assert r["compositionString"].endswith("，")
+
+
+def test_alt_hold_pick(svc):
+    type_keys(svc, "ji3ap")
+    before = svc.s.text
+    eaten, r = press(svc, ev(VK_MENU, down=(VK_MENU,)))
+    assert eaten and r["showCandidates"]
+    second = r["candidateList"][1]
+    _, r = press(svc, ev(VK_DOWN, down=(VK_MENU,)))
+    assert r["candidateCursor"] == 1
+    eaten, r = press(svc, ev(VK_MENU), up=True)  # 放開：確定
+    assert eaten and r["showCandidates"] is False
+    assert r["compositionString"] == second != before
+
+
+def test_alt_tap_without_move_cancels(svc):
+    type_keys(svc, "ji3ap")
+    press(svc, ev(VK_MENU, down=(VK_MENU,)))
+    eaten, r = press(svc, ev(VK_MENU), up=True)
+    assert eaten and r["compositionString"] == "我們" and r["showCandidates"] is False
+
+
+def test_alt_lost_release_cancels_pick(svc):
+    type_keys(svc, "ji3ap")
+    press(svc, ev(VK_MENU, down=(VK_MENU,)))
+    _, r = press(svc, char_ev("u"))  # 沒收到 Alt 放開，Alt 也已經沒按著
+    assert not svc.s.picking and svc.s.keys.endswith("u")
+
+
+def test_ctrl_backspace_undo_after_commit(svc):
+    type_keys(svc, "ji3ap")
+    press(svc, ev(VK_RETURN))
+    eaten, r = press(svc, ev(VK_BACK, down=(VK_CONTROL,)))
+    assert eaten and "撤銷" in r["showMessage"]["message"]
+    assert press(svc, ev(VK_BACK, down=(VK_CONTROL,)))[0] is False  # 只能撤銷一次
+
+
+def test_composition_terminated_resets(svc):
+    type_keys(svc, "ji3")
+    svc.handle({"method": "onCompositionTerminated", "forced": True})
+    assert not svc.s.keys
+
+
+def test_server_protocol(engine, tmp_path):
+    shared = Shared(engine, UserModel(), tmp_path / "user_model.json")
+    server = Server(shared)
+    cid = "c1"
+    out = server.handle_line(cid + "|" + json.dumps({"method": "init", "id": "{guid}", "seqNum": 1}))
+    tag, rid, body = out.split("|", 2)
+    assert tag == "PIME_MSG" and rid == cid and json.loads(body) == {"success": True, "seqNum": 1}
+    for i, ch in enumerate("ji3ap"):
+        server.handle_line(cid + "|" + json.dumps({"method": "filterKeyDown", "seqNum": 10 + i, **char_ev(ch)}))
+        server.handle_line(cid + "|" + json.dumps({"method": "onKeyDown", "seqNum": 10 + i, **char_ev(ch)}))
+    out = server.handle_line(cid + "|" + json.dumps({"method": "onKeyDown", "seqNum": 99, **ev(VK_RETURN)}))
+    body = json.loads(out.split("|", 2)[2])
+    assert body["commitString"] == "我們" and body["seqNum"] == 99
+    # 送出後要存檔；close 時強制存
+    server.handle_line(cid + "|" + json.dumps({"method": "close", "seqNum": 100}))
+    assert UserModel.load(tmp_path / "user_model.json").uni
+
+
+def test_server_survives_bad_request(engine, tmp_path):
+    server = Server(Shared(engine, UserModel(), None))
+    server.handle_line("c1|" + json.dumps({"method": "init", "id": "x"}))
+    out = server.handle_line("c1|" + json.dumps({"method": "onKeyDown", "seqNum": 5, "keyCode": 65, "charCode": "oops"}))
+    body = json.loads(out.split("|", 2)[2])
+    assert body["success"] is False and body["return"] is False and body["seqNum"] == 5
+    assert server.handle_line("garbage") is None

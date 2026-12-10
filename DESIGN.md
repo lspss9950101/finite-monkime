@@ -200,3 +200,22 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
 5. 下一詞預測、模糊輸入
 6. 小型神經語言模型重排候選
 7. 接 PIME，在 Windows 上實測
+
+## PIME 前端（第 7 階段）
+- 架構：PIME 的 TSF DLL（C++，載入到每個打字的程式）-> PIMELauncher（Rust）-> **我們自己的後端行程**
+  （`backends.json` 加一個 "monkime" 後端，用 repo 的 .venv Python 執行 `-m monkime.pime.server`）
+  - 不用 PIME 內建的 Python（3.15）：版本、onnxruntime 等選用依賴都不受限制；也不依賴 PIME 的 Python 檔案
+  - 協定：stdin/stdout 一行一個 JSON（`<client_id>|<JSON>` -> `PIME_MSG|<client_id>|<JSON>`），
+    每個 client（每個程式）一個 Session，引擎與使用者模型共用
+  - TSF 按鍵事件會同步卡住程式的 UI：每個回覆都要快（p95 12 ms）；出錯時清掉組字、把按鍵交還給程式
+- 安裝：`uv run python scripts/install_pime.py`（UAC；複製 ime.json 與圖示、改 backends.json、重新註冊 DLL、
+  以一般身分重啟 PIMELauncher）。程式碼直接從 repo 執行，git pull 後切換一次輸入法即可
+- 使用者模型：%APPDATA%\finite-monkime\user_model.json（送出後 10 秒內存檔；暫存檔 + 取代，每天一份備份；壞檔時保留並改讀備份）
+- 學習的「程式」層：後端自己查前景視窗的執行檔名稱（PIME 不提供）；**不用視窗標題**（可能有私人內容，模型會存檔）
+- 標點：Shift+標點 -> 全形（，。？：；！（）『』～），[ ] ' -> 「」、；標點進組字區，跟整句一起轉換
+- 模式：單按 Shift 切換中文／英數（組字中先送出）；Caps Lock 開著時新輸入直接當英數
+- 待實測：
+  - TSF 會不會把 Alt（WM_SYSKEYDOWN）送給輸入法；不會的話按住選字改用設定的其他鍵（Settings.pick_key）
+  - 吃掉 Alt 放開能不能擋住選單列
+  - 各程式（Chrome、Office、VS Code、終端機、UWP）的組字與候選視窗位置
+- 還沒做：設定介面、標示被校正的分段（PIME 沒有逐段的顯示屬性）、下一詞預測的顯示、數字鍵盤在組字中的輸入
