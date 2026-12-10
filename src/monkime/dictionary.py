@@ -12,6 +12,8 @@ from .bopomofo import BOPOMOFO_SYMBOLS, TONE_MARKS, parse_syllable
 DEFAULT_TSI = Path(__file__).resolve().parents[2] / "data" / "chewing" / "tsi.csv"
 
 Bases = tuple[str, ...]
+MAX_ABBREV_LEN = 6
+MAX_ABBREV_PER_KEY = 50
 Tones = tuple[int, ...]
 
 
@@ -29,6 +31,7 @@ class Dictionary:
     - prefixes：所有 base 序列的前綴，用來在 lattice 上提早剪枝
     - syllables：詞庫出現過的音節 base，用來判斷按鍵片段是不是合法音節
     - readings：詞 -> 讀音列表（依頻率高到低），給評測反查按鍵用
+    - by_initials：每個音節的第一個符號序列 -> [(詞, bases, 頻率)]，給簡拼用（2–6 字的詞，各組依頻率排序、最多留 MAX_ABBREV_PER_KEY 個）
     """
 
     def __init__(self, entries: list[tuple[str, Bases, Tones, int]]):
@@ -37,8 +40,13 @@ class Dictionary:
         self.syllables: set[str] = set()
         self.readings: dict[str, list[tuple[Bases, Tones, int]]] = defaultdict(list)
         word_freq: dict[str, int] = {}
+        by_initials: dict[tuple[str, ...], dict[str, tuple[str, Bases, int]]] = defaultdict(dict)
 
         for word, bases, tones, freq in entries:
+            if 2 <= len(bases) <= MAX_ABBREV_LEN:
+                group = by_initials[tuple(b[0] for b in bases)]
+                if word not in group or group[word][2] < freq:
+                    group[word] = (word, bases, freq)
             self.by_bases[bases].append(Entry(word, tones, freq))
             for i in range(1, len(bases) + 1):
                 self.prefixes.add(bases[:i])
@@ -52,6 +60,9 @@ class Dictionary:
         self.readings = dict(self.readings)
         self.word_freq = word_freq
         self.max_word_len = max((len(b) for b in self.by_bases), default=0)
+        self.by_initials: dict[tuple[str, ...], list[tuple[str, Bases, int]]] = {
+            k: sorted(v.values(), key=lambda e: -e[2])[:MAX_ABBREV_PER_KEY] for k, v in by_initials.items()
+        }
         # 平滑：頻率 0 的詞也給一點機率
         self.smoothing = 0.5
         self.log_total = math.log(sum(word_freq.values()) + self.smoothing * len(word_freq))

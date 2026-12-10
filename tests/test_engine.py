@@ -108,10 +108,26 @@ def test_convert_mixed(mixed_engine, keys, expected):
     assert mixed_engine.convert(keys)[0].text == expected
 
 
-def test_english_needs_letter_boundaries(mixed_engine):
-    # 英文邊只在整段字母上：meetingji 不會被拆成 meeting + ji
+def test_english_split_points(mixed_engine):
+    # 整段字母一定有；已知英文詞的前半段可以切開接中文
     edges = mixed_engine.english_edges("meetingji3")
-    assert [s.text for s in edges[0]] == ["meetingji"]
+    assert {s.text for s in edges[0]} >= {"meetingji", "meeting"}
+    # 全小寫、不在詞表的前半段不切
+    assert all(s.text in mixed_engine.english or s.text == "meetingji" for s in edges[0])
+
+
+@pytest.mark.parametrize(
+    "keys, expected",
+    [
+        ("YTg;4", "YT上"),  # 大寫轉小寫
+        ("ji3d04xk7YTg;4u vu, ", "我看了YT上一些"),
+        ("meetingji3", "meeting我"),  # 已知英文詞
+        ("FPSyjo4", "FPS最"),
+        ("su3cl3", "你好"),  # 純注音不受影響
+    ],
+)
+def test_english_then_chinese_without_space(mixed_engine, keys, expected):
+    assert mixed_engine.convert(keys)[0].text == expected
 
 
 def test_english_lexicon_file(tmp_path):

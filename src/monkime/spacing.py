@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from .engine import Segment
 
-LANG_KINDS = {"zh", "en", "user"}
+LANG_KINDS = {"zh", "abbrev", "en", "user"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +36,7 @@ class SpacingPolicy:
 def _lang(seg: Segment) -> str | None:
     if seg.kind == "en":
         return "en"
-    if seg.kind in ("zh", "user"):
+    if seg.kind in ("zh", "abbrev", "user"):
         return "en" if seg.text.isascii() else "zh"
     return None
 

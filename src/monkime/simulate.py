@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import time
 from dataclasses import dataclass, field
@@ -221,39 +222,75 @@ class Totals:
         return [statistics.mean(b) if b else float("nan") for b in buckets]
 
 
-def run_users(
-    engine: Engine,
-    d: Dictionary,
-    users: list[str],
-    learn: bool,
-    per_user: int,
-    config: LearnConfig | None = None,
-    verbose: bool = True,
-) -> Totals:
+@dataclass
+class SimOptions:
+    learn: bool = True
+    per_user: int = 0
+    separators: bool = True
+    abbrev: bool = False
+    config: LearnConfig | None = None
+
+
+def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
     totals = Totals()
-    for u in users:
-        lines = (CORPUS / "users" / f"{u}.tsv").read_text(encoding="utf-8").splitlines()
-        if per_user:
-            lines = lines[:per_user]
-        model = UserModel(config) if learn else None
-        session = Session(engine, model)
-        seq = []
-        t0 = time.perf_counter()
-        for line in lines:
-            board, thread, text = line.split("\t", 2)
-            try:
-                units = sentence_to_units(text, d)
-            except ReverseLookupError:
-                continue
-            if model is not None:
-                model.set_scope(board, thread)
-            r = simulate_sentence(session, text, units)
-            totals.add(r)
-            seq.append(r.first_correct)
+    lines = (CORPUS / "users" / f"{user}.tsv").read_text(encoding="utf-8").splitlines()
+    if opts.per_user:
+        lines = lines[: opts.per_user]
+    model = UserModel(opts.config) if opts.learn else None
+    session = Session(engine, model)
+    seq = []
+    t0 = time.perf_counter()
+    for line in lines:
+        board, thread, text = line.split("	", 2)
+        try:
+            units = sentence_to_units(text, d, separators=opts.separators, abbrev=opts.abbrev)
+        except ReverseLookupError:
+            continue
+        if model is not None:
+            model.set_scope(board, thread)
+        r = simulate_sentence(session, text, units)
+        totals.add(r)
+        seq.append(r.first_correct)
+    return totals, seq, time.perf_counter() - t0
+
+
+_WORKER: tuple[Engine, Dictionary] | None = None
+
+
+def _worker_init() -> None:
+    global _WORKER
+    d = Dictionary.load()
+    _WORKER = (Engine(d, EnglishLexicon.load()), d)
+
+
+def _worker_run(args: tuple[str, SimOptions]) -> tuple[str, Totals, list[bool], float]:
+    assert _WORKER is not None
+    user, opts = args
+    t, seq, secs = simulate_user(_WORKER[0], _WORKER[1], user, opts)
+    return user, t, seq, secs
+
+
+def run_users(users: list[str], opts: SimOptions, jobs: int = 1, verbose: bool = True) -> Totals:
+    """各使用者彼此獨立，可平行跑（jobs > 1 時每個行程各自載入詞庫）。"""
+    totals = Totals()
+    if jobs <= 1:
+        _worker_init()
+        results = map(_worker_run, [(u, opts) for u in users])
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+
+        pool = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init)
+        results = pool.map(_worker_run, [(u, opts) for u in users])
+    for user, t, seq, secs in results:
+        for f in ("sentences", "first_correct", "final_correct", "char_errors", "chars", "keys", "actions",
+                  "gave_up", "space_boundaries", "space_match"):
+            setattr(totals, f, getattr(totals, f) + getattr(t, f))
         totals.curve.append(seq)
         if verbose:
             acc = sum(seq) / max(len(seq), 1)
-            print(f"  {u}: {len(seq)} 句，首選正確 {acc:.1%}（{time.perf_counter() - t0:.0f} 秒）", flush=True)
+            print(f"  {user}: {len(seq)} 句，首選正確 {acc:.1%}（{secs:.0f} 秒）", flush=True)
+    if jobs > 1:
+        pool.shutdown()
     return totals
 
 
@@ -265,22 +302,23 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-learn", action="store_true", help="關閉學習（基準）")
     ap.add_argument("--compare", action="store_true", help="同時跑關閉學習的基準並比較")
     ap.add_argument("--json", type=Path, help="把結果存成 JSON")
+    ap.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
+    ap.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
+    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="平行行程數")
     args = ap.parse_args(argv)
 
     manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
     users = [x["user"] for x in manifest[args.split]]
     if args.users:
         users = users[: args.users]
-    d = Dictionary.load()
-    engine = Engine(d, EnglishLexicon.load())
-
     runs = [("學習", True)] if not args.no_learn else [("不學習", False)]
     if args.compare and not args.no_learn:
         runs.insert(0, ("不學習", False))
     results = {}
     for name, learn in runs:
         print(f"── {name}（{args.split}，{len(users)} 人）")
-        t = run_users(engine, d, users, learn, args.per_user)
+        opts = SimOptions(learn, args.per_user, not args.no_separator, args.abbrev)
+        t = run_users(users, opts, jobs=args.jobs)
         results[name] = {**t.summary(), "curve": t.curve_deciles()}
 
     print()

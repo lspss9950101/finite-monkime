@@ -16,7 +16,8 @@ class ReverseLookupError(ValueError):
     pass
 
 
-def sentence_to_syllables(sentence: str, d: Dictionary) -> list[tuple[str, int]]:
+def sentence_to_words(sentence: str, d: Dictionary) -> list[tuple[str, list[tuple[str, int]]]]:
+    """最佳斷詞，每個詞附上讀音 [(base, tone)]。"""
     n = len(sentence)
     best: list[tuple[float, int, str] | None] = [None] * (n + 1)  # (成本, 起點, 詞)
     best[0] = (0.0, 0, "")
@@ -44,30 +45,43 @@ def sentence_to_syllables(sentence: str, d: Dictionary) -> list[tuple[str, int]]
         pos = start
     words.reverse()
 
-    syllables: list[tuple[str, int]] = []
+    out = []
     for word in words:
         bases, tones, _ = d.readings[word][0]
-        syllables.extend(zip(bases, tones))
-    return syllables
+        out.append((word, list(zip(bases, tones))))
+    return out
+
+
+def sentence_to_syllables(sentence: str, d: Dictionary) -> list[tuple[str, int]]:
+    return [syl for _, syls in sentence_to_words(sentence, d) for syl in syls]
 
 
 _TOKEN = re.compile(r"[A-Za-z]+| |[^A-Za-z ]+")
 
 
-def sentence_to_units(sentence: str, d: Dictionary, with_tones: bool = True) -> list[tuple[str, str]]:
-    """句子 -> [(文字單位, 按鍵)]。單位是一個中文字、一個英文詞或一個空白。"""
+def sentence_to_units(
+    sentence: str, d: Dictionary, with_tones: bool = True, separators: bool = True, abbrev: bool = False
+) -> list[tuple[str, str]]:
+    """句子 -> [(文字單位, 按鍵)]。單位是一個中文字、一個英文詞或一個空白。
+
+    separators：英文後直接接「字母鍵開頭的中文」時，是否補打分隔空白。
+    abbrev：簡拼，2 字以上的詞每個字只打第一個注音符號（不打聲調）。
+    """
     out: list[tuple[str, str]] = []
     for tok in _TOKEN.findall(sentence):
         if tok == " " or tok.isascii():
             out.append((tok, tok))
         else:
-            syls = sentence_to_syllables(tok, d)
-            out.extend(
-                (ch, syllable_to_keys(base, tone if with_tones else None))
-                for ch, (base, tone) in zip(tok, syls)
-            )
-    # 英文詞後面直接接「字母鍵開頭的中文」時，使用者必須打一個空白分隔
-    # （英文邊要求整段連續字母，否則 YT上 = YTg;4 會黏成一個英文片段）
+            for word, syls in sentence_to_words(tok, d):
+                for ch, (base, tone) in zip(word, syls):
+                    if abbrev and len(word) >= 2:
+                        out.append((ch, syllable_to_keys(base[0], None)))
+                    else:
+                        out.append((ch, syllable_to_keys(base, tone if with_tones else None)))
+    # 英文詞後面直接接「字母鍵開頭的中文」時，補打一個空白分隔（模擬謹慎的使用者；
+    # 引擎也能在字母段內自動切開，見 engine.english_edges）
+    if not separators:
+        return out
     fixed: list[tuple[str, str]] = []
     for i, (text, keys) in enumerate(out):
         fixed.append((text, keys))
@@ -81,6 +95,8 @@ def sentence_to_units(sentence: str, d: Dictionary, with_tones: bool = True) -> 
     return fixed
 
 
-def sentence_to_keys(sentence: str, d: Dictionary, with_tones: bool = True) -> str:
+def sentence_to_keys(
+    sentence: str, d: Dictionary, with_tones: bool = True, separators: bool = True, abbrev: bool = False
+) -> str:
     """中文部分反查成注音按鍵；英文字母與空白照打。"""
-    return "".join(k for _, k in sentence_to_units(sentence, d, with_tones))
+    return "".join(k for _, k in sentence_to_units(sentence, d, with_tones, separators, abbrev))
