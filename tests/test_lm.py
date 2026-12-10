@@ -38,3 +38,19 @@ def test_engine_uses_lm(tmp_path):
     plain = Engine(d, EnglishLexicon.load())
     keys = "y94ru03"  # ㄗㄞˋ ㄐㄧㄢˋ：再見
     assert e.convert(keys)[0].cost <= plain.convert(keys)[0].cost
+
+
+def test_session_predict_next(tmp_path):
+    from monkime.learning import UserModel
+    from monkime.session import Session
+
+    lm = _lm(tmp_path)
+    e = Engine(Dictionary.load(), EnglishLexicon.load(), lm=lm)
+    user = UserModel()
+    s = Session(e, user)
+    s.prev_context = "再"
+    assert s.predict_next()[0] == "見"  # 通用搭配
+    # 使用者自己的習慣優先
+    user.observe_commit([Segment(0, 3, "說", "zh")], manual={0}, prev="再")
+    assert s.predict_next()[0] == "說"
+    assert "見" in s.predict_next()
