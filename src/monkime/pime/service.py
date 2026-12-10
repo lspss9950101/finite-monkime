@@ -50,6 +50,15 @@ log = logging.getLogger("monkime.pime")
 # 注音鍵（大千）：符號鍵、聲調鍵（空白只在組字中才算）
 ZH_KEYS = frozenset(KEY_TO_SYMBOL) | (frozenset(KEY_TO_TONE) - {" "})
 TONE_MARKS = frozenset("ˉˊˇˋ˙")
+# Ctrl+按鍵輸入標點（同微軟注音）：(虛擬鍵碼, 是否按 Shift) -> 標點
+VK_OEM_1, VK_OEM_COMMA, VK_OEM_PERIOD, VK_OEM_2 = 0xBA, 0xBC, 0xBE, 0xBF  # ; , . /
+VK_OEM_4, VK_OEM_6, VK_OEM_7 = 0xDB, 0xDD, 0xDE  # [ ] '
+CTRL_PUNCT = {
+    (VK_OEM_COMMA, False): "，", (VK_OEM_PERIOD, False): "。", (VK_OEM_2, False): "？",
+    (VK_OEM_1, False): "；", (VK_OEM_7, False): "、", (VK_OEM_4, False): "「", (VK_OEM_6, False): "」",
+    (VK_OEM_COMMA, True): "《", (VK_OEM_PERIOD, True): "》", (VK_OEM_2, True): "？",
+    (VK_OEM_1, True): "：", (0x31, True): "！", (VK_OEM_4, True): "『", (VK_OEM_6, True): "』",
+}
 # 標點：直接放進組字區（非 ASCII 字元在引擎裡是原樣輸出的邊）
 PUNCT = {
     "<": "，", ">": "。", "?": "？", ":": "：", '"': "；", "!": "！",
@@ -68,6 +77,7 @@ class Settings:
     # 候選沒開時，在候選視窗顯示實際打的注音／英文（原始輸入）。用候選視窗而不是訊息視窗：
     # PIME 每次顯示訊息都會重建視窗（會閃），候選視窗則是同一個視窗只換內容
     show_reading: bool = True
+    ctrl_punct: bool = True  # Ctrl+按鍵輸入標點（會蓋過程式的 Ctrl+, Ctrl+[ 等快捷鍵）
 
 
 @dataclass
@@ -157,6 +167,8 @@ class MonkimeService:
 
     def _input_char(self, ev: KeyEvent) -> str:
         """這個按鍵要放進組字區的字元；不是輸入就回傳空字串。"""
+        if ev.ctrl and not ev.alt and self.cfg.ctrl_punct:
+            return CTRL_PUNCT.get((ev.key_code, ev.shift), "")
         ch = ev.char
         if not ch or ev.ctrl or ev.alt or ev.is_numpad:
             return ""
@@ -187,7 +199,7 @@ class MonkimeService:
                 return False
             return bool(self._input_char(ev))
         # 組字中：除了 Ctrl 組合（Ctrl+Enter、Ctrl+Delete 例外），其他都由輸入法處理
-        if ev.ctrl and ev.key_code not in (VK_RETURN, VK_DELETE):
+        if ev.ctrl and ev.key_code not in (VK_RETURN, VK_DELETE) and not self._input_char(ev):
             return False
         return True
 
