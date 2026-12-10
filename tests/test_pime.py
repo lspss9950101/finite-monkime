@@ -231,7 +231,7 @@ def test_hook_swaps_alt_for_f24(monkeypatch):
     monkeypatch.setattr(althook, "send_key", lambda vk, up=False: sent.append((vk, up)))
     composing = [True]
     h = althook.AltHook.__new__(althook.AltHook)
-    h.should_intercept, h.holding = (lambda: composing[0]), False
+    h.should_intercept, h.describe, h.holding = (lambda: composing[0]), None, False
     D, U = althook.WM_SYSKEYDOWN, althook.WM_KEYUP
     assert h._handle(0xA4, D) and h._handle(0xA4, D)  # 按下、自動重複都吃掉
     assert not h._handle(0x31, althook.WM_KEYDOWN)  # 按住時的數字照常送出
