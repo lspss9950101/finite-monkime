@@ -11,6 +11,7 @@ from monkime.pime.keys import (
     VK_CONTROL,
     VK_DOWN,
     VK_ESCAPE,
+    VK_LEFT,
     VK_MENU,
     VK_RETURN,
     VK_SHIFT,
@@ -87,7 +88,7 @@ def test_candidates_select(svc):
     assert r["showCandidates"] and len(r["candidateList"]) >= 2
     second = r["candidateList"][1]
     _, r = press(svc, char_ev("2"))
-    assert r["showCandidates"] is False
+    assert svc._window == "reading"
     assert r["compositionString"] == second
 
 
@@ -95,7 +96,7 @@ def test_typing_closes_candidates(svc):
     type_keys(svc, "ji3")
     press(svc, ev(VK_DOWN))
     _, r = press(svc, char_ev("a"))
-    assert r["showCandidates"] is False and svc.s.keys == "ji3a"
+    assert svc.s.candidates is None and svc._window == "reading" and svc.s.keys == "ji3a"
 
 
 def test_esc_clears(svc):
@@ -140,7 +141,7 @@ def test_alt_hold_pick(svc):
     _, r = press(svc, ev(VK_DOWN, down=(VK_MENU,)))
     assert r["candidateCursor"] == 1
     eaten, r = press(svc, ev(VK_MENU), up=True)  # 放開：確定
-    assert eaten and r["showCandidates"] is False
+    assert eaten and svc._window == "reading"
     assert r["compositionString"] == second != before
 
 
@@ -148,7 +149,7 @@ def test_alt_tap_without_move_cancels(svc):
     type_keys(svc, "ji3ap")
     press(svc, ev(VK_MENU, down=(VK_MENU,)))
     eaten, r = press(svc, ev(VK_MENU), up=True)
-    assert eaten and r["compositionString"] == "我們" and r["showCandidates"] is False
+    assert eaten and r["compositionString"] == "我們" and svc._window == "reading"
 
 
 def test_alt_lost_release_cancels_pick(svc):
@@ -200,27 +201,27 @@ def test_server_survives_bad_request(engine, tmp_path):
 
 
 def test_reading_shows_typed_bopomofo_and_english(svc):
-    eaten, r = press(svc, char_ev("j"))
-    assert "showMessage" not in r  # 第一個鍵：組字還沒建立，不能送訊息
-    eaten, r = press(svc, char_ev("j"), up=True)
-    assert eaten and r["showMessage"]["message"] == "ㄨ"
-    type_keys(svc, "i3ap")
-    assert svc._reading == "ㄨㄛˇ ㄇㄣ"
-    svc.s.reset()
-    svc._update(True)
-    for ch in "2k7meeting":
-        press(svc, char_ev(ch))
-        press(svc, char_ev(ch), up=True)
-    assert svc._reading == "ㄉㄜ˙ meeting"
-
-
-def test_reading_hidden_with_candidates_and_after_commit(svc):
-    type_keys(svc, "ji3ap")
-    _, r = press(svc, ev(VK_DOWN))
-    assert r.get("hideMessage") is True
+    _, r = press(svc, char_ev("j"))
+    assert r["candidateList"] == ["ㄨ"] and r["showCandidates"] is True
+    assert r["setSelKeys"] == " " and r["customizeUI"] == {"candUseCursor": False}
+    r = type_keys(svc, "i3ap")
+    assert r["candidateList"] == ["ㄨㄛˇ ㄇㄣ"] and "setSelKeys" not in r
     press(svc, ev(VK_ESCAPE))
+    r = type_keys(svc, "2k7meeting")
+    assert r["candidateList"] == ["ㄉㄜ˙ meeting"]
+
+
+def test_reading_and_candidates_share_window(svc):
+    type_keys(svc, "ji3ap")
+    _, r = press(svc, ev(VK_DOWN))  # 改成選字：換選字鍵、反白
+    assert r["setSelKeys"] == "123456789" and r["customizeUI"] == {"candUseCursor": True}
+    assert len(r["candidateList"]) >= 2
+    _, r = press(svc, ev(VK_ESCAPE))  # 回到原始輸入
+    assert r["candidateList"] == ["ㄨㄛˇ ㄇㄣ"] and r["setSelKeys"] == " "
+    _, r = press(svc, ev(VK_LEFT))  # 內容沒變：不重送
+    assert "candidateList" not in r
     _, r = press(svc, ev(VK_RETURN))
-    assert r["commitString"] and r.get("hideMessage") is True
+    assert r["commitString"] and r["showCandidates"] is False
 
 
 def test_hook_swaps_alt_for_f24(monkeypatch):

@@ -140,6 +140,15 @@ class Server:
             return False
         return winctx.foreground_window() == self.focus_hwnd
 
+    def describe_focus(self) -> str:
+        svc = self.focus
+        if svc is None:
+            return "沒有打字中的程式"
+        return (
+            f"組字中={svc.composing}，選字中={svc.s.picking}，"
+            f"前景視窗={winctx.foreground_window():#x}，打字的視窗={self.focus_hwnd:#x}"
+        )
+
     def handle_line(self, line: str) -> str | None:
         line = line.strip()
         if not line:
@@ -211,7 +220,7 @@ def main() -> None:
         if sys.platform == "win32":
             # TSF 不送 Alt：組字中把 Alt 換成 F24 送給輸入法（見 althook.py）
             settings.pick_key = VK_F24
-            AltHook(server.composing_in_foreground).start()
+            AltHook(server.composing_in_foreground, server.describe_focus).start()
         server.run(stdin, stdout)
     except Exception:
         log.critical("後端結束：\n%s", traceback.format_exc())

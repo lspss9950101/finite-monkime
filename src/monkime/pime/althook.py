@@ -61,8 +61,9 @@ def send_key(vk: int, up: bool = False) -> None:
 
 
 class AltHook:
-    def __init__(self, should_intercept: Callable[[], bool]):
+    def __init__(self, should_intercept: Callable[[], bool], describe: Callable[[], str] | None = None):
         self.should_intercept = should_intercept
+        self.describe = describe  # 診斷用：攔截判斷的依據（寫進記錄）
         self.holding = False
         self._proc = HOOKPROC(self._callback)  # 要留著參照，不然會被回收
         self._thread: threading.Thread | None = None
@@ -105,7 +106,10 @@ class AltHook:
             if down:
                 if self.holding:
                     return True  # 自動重複
-                if self.should_intercept():
+                intercept = self.should_intercept()
+                log.info("Alt 按下：%s（%s）", "攔截、送 F24" if intercept else "放行",
+                         self.describe() if self.describe else "")
+                if intercept:
                     self.holding = True
                     send_key(VK_F24)
                     return True
@@ -113,6 +117,7 @@ class AltHook:
             if self.holding:
                 self.holding = False
                 send_key(VK_F24, up=True)
+                log.info("Alt 放開：送 F24 放開")
                 return True
             return False
         if self.holding and vk == VK_TAB and down:
