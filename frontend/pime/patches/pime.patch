@@ -34,50 +34,122 @@ index acdc04f..3ee5ee4 100644
  include(CTest)
  
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..519f01a 100644
+index 8b4e4a7..51e8c76 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
-@@ -25,6 +25,8 @@
+@@ -25,6 +25,9 @@
  #include <nlohmann/json.hpp>
  
  #include "PIMETextService.h"
 +#include "libIME2/src/DrawUtils.h"
++#include "PIMEImeModule.h"
 +#include "libIME2/src/DisplayAttributeInfo.h"
  #include <VersionHelpers.h> // Provided by Windows SDK >= 8.1
  #include <algorithm>
  #include <cctype>
-@@ -119,6 +121,30 @@ void Client::updateUI(json& data) {
+@@ -119,6 +122,101 @@ void Client::updateUI(json& data) {
  			textService_->setCandUseCursor(value.get<bool>());
  		}
  	}
-+	// finite-monkime：主題色（"#rrggbb"）與深淺色（"system" / "light" / "dark"）
-+	auto accentIt = data.find("candAccentColor");
-+	auto themeIt = data.find("candTheme");
-+	if (accentIt != data.end() || themeIt != data.end()) {
-+		static COLORREF accent = RGB(39, 145, 101);
-+		static int mode = 0;
-+		if (accentIt != data.end() && accentIt->is_string()) {
-+			std::string hex = accentIt->get<std::string>();
-+			if (hex.size() == 7 && hex[0] == '#') {
-+				unsigned long v = strtoul(hex.c_str() + 1, nullptr, 16);
-+				accent = RGB((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
-+			}
-+		}
-+		if (themeIt != data.end() && themeIt->is_string()) {
-+			std::string t = themeIt->get<std::string>();
-+			mode = t == "light" ? 1 : t == "dark" ? 2 : 0;
-+		}
-+		::SetImeThemeOverride(mode, accent);
-+		// 組字底線也跟著主題色
-+		if (auto* input = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->inputAttrib()))
-+			input->setBackgroundColor(::CompositionBackground());
-+		if (auto* target = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->targetAttrib()))
-+			target->setBackgroundColor(accent);
++	// finite-monkime：外觀參數（見 DrawUtils.h 的 ImeStyle；後端 settings.py 產生）
++	auto styleIt = data.find("candStyle");
++	if (styleIt != data.end() && styleIt->is_object()) {
++		applyStyle(*styleIt);
 +	}
++}
++
++static long parseColor(const json& v, long fallback) {
++	if (v.is_null())
++		return IME_COLOR_NONE;
++	if (!v.is_string())
++		return fallback;
++	const std::string hex = v.get<std::string>();
++	if (hex.size() != 7 || hex[0] != '#')
++		return fallback;
++	char* end = nullptr;
++	const unsigned long rgb = strtoul(hex.c_str() + 1, &end, 16);
++	if (end != hex.c_str() + 7)
++		return fallback;
++	return (long)RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
++}
++
++static void parsePalette(const json& obj, ImePalette& p) {
++	if (!obj.is_object())
++		return;
++	auto opaque = [&obj](const char* key, COLORREF& field) {
++		auto it = obj.find(key);
++		if (it != obj.end()) {
++			long v = parseColor(*it, (long)field);
++			if (v != IME_COLOR_NONE)
++				field = (COLORREF)v;
++		}
++	};
++	auto optional = [&obj](const char* key, long& field) {
++		auto it = obj.find(key);
++		if (it != obj.end())
++			field = parseColor(*it, field);
++	};
++	opaque("bg", p.bg);
++	opaque("border", p.border);
++	opaque("text", p.text);
++	opaque("subtext", p.subtext);
++	opaque("hilite", p.hilite);
++	opaque("accent", p.accent);
++	optional("compBg", p.compBg);
++	optional("compText", p.compText);
++	optional("compLine", p.compLine);
++	optional("targetBg", p.targetBg);
++	optional("targetText", p.targetText);
++	optional("targetLine", p.targetLine);
++}
++
++void Client::applyStyle(const json& obj) {
++	ImeStyle& style = GetImeStyle();
++	auto num = [&obj](const char* key, int& field, int lo, int hi) {
++		auto it = obj.find(key);
++		if (it != obj.end() && it->is_number_integer())
++			field = (std::max)(lo, (std::min)(hi, it->get<int>()));
++	};
++	auto flag = [&obj](const char* key, bool& field) {
++		auto it = obj.find(key);
++		if (it != obj.end() && it->is_boolean())
++			field = it->get<bool>();
++	};
++	auto theme = obj.find("theme");
++	if (theme != obj.end() && theme->is_string()) {
++		const std::string t = theme->get<std::string>();
++		style.themeMode = t == "light" ? 1 : t == "dark" ? 2 : 0;
++	}
++	if (obj.contains("light"))
++		parsePalette(obj["light"], style.light);
++	if (obj.contains("dark"))
++		parsePalette(obj["dark"], style.dark);
++	num("margin", style.margin, 0, 64);
++	num("padX", style.padX, 0, 64);
++	num("padY", style.padY, 0, 64);
++	num("rowSpacing", style.rowSpacing, 0, 64);
++	num("colSpacing", style.colSpacing, 0, 64);
++	num("selKeyGap", style.selKeyGap, 0, 64);
++	num("radius", style.radius, 0, 64);
++	flag("hiliteFill", style.hiliteFill);
++	flag("hiliteBar", style.hiliteBar);
++	num("barWidth", style.barWidth, 0, 32);
++	num("barHeightPct", style.barHeightPct, 1, 100);
++	num("corner", style.corner, 0, 3);
++	num("windowGap", style.windowGap, -64, 128);
++	num("msgPadX", style.msgPadX, 0, 64);
++	num("msgPadY", style.msgPadY, 0, 64);
++	num("compLineStyle", style.compLineStyle, 0, 4);
++	num("targetLineStyle", style.targetLineStyle, 0, 4);
++	flag("compLineBold", style.compLineBold);
++	flag("targetLineBold", style.targetLineBold);
++	const auto& module = textService_->imeModule();
++	ApplyCompositionStyle(const_cast<Ime::DisplayAttributeInfo*>(module->inputAttrib()),
++	                      const_cast<Ime::DisplayAttributeInfo*>(module->targetAttrib()));
  }
  
  void Client::updateSelectionKeys(json& msg) {
-@@ -226,6 +252,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+@@ -226,6 +324,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
@@ -95,7 +167,7 @@ index 8b4e4a7..519f01a 100644
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
-@@ -320,7 +357,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -320,7 +429,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  
  	// show message
  	bool endComposition = false;
@@ -110,8 +182,20 @@ index 8b4e4a7..519f01a 100644
  
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
+diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
+index feb9813..2579a71 100644
+--- a/PIMETextService/PIMEClient.h
++++ b/PIMETextService/PIMEClient.h
+@@ -119,6 +119,7 @@ private:
+ 	void updateKeyboardStatus(nlohmann::json& msg);
+ 	void updateCandidateList(nlohmann::json& msg, Ime::EditSession* session);
+ 	void updateUI(nlohmann::json& data);
++	void applyStyle(const nlohmann::json& obj);  // finite-monkime：customizeUI.candStyle
+ 	void updateStatus(nlohmann::json& msg, Ime::EditSession* session = nullptr);
+ 
+ private:
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..7148e43 100644
+index 3e09587..0047d1d 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -20,6 +20,7 @@
@@ -122,35 +206,85 @@ index 3e09587..7148e43 100644
  #include <string>
  #include <fstream>
  #include <cstring>
-@@ -44,10 +45,21 @@ const GUID g_textServiceClsid =
+@@ -44,10 +45,49 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
 +// finite-monkime：目前分段（主題色底、白字）。底線常被候選視窗蓋住或被程式覆寫，底色最醒目（有些程式會塗滿整個行高）
 +static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
 +
++} // namespace
++
++// finite-monkime：組字區的顯示屬性套用 ImeStyle（目前的深淺色）
++void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target) {
++    const ImePalette& p = CurrentImePalette();
++    const ImeStyle& style = GetImeStyle();
++    auto set = [](Ime::DisplayAttributeInfo* info, long bg, long text, long line, int lineStyle, bool bold) {
++        if (!info)
++            return;
++        TF_DISPLAYATTRIBUTE da;
++        info->GetAttributeInfo(&da);
++        auto color = [](TF_DA_COLOR& c, long v) {
++            if (v == IME_COLOR_NONE) {
++                c.type = TF_CT_NONE;
++            } else {
++                c.type = TF_CT_COLORREF;
++                c.cr = (COLORREF)v;
++            }
++        };
++        color(da.crBk, bg);
++        color(da.crText, text);
++        color(da.crLine, line);
++        da.lsStyle = (TF_DA_LINESTYLE)lineStyle;
++        da.fBoldLine = bold;
++        info->SetAttributeInfo(&da);
++    };
++    set(input, p.compBg, p.compText, p.compLine, style.compLineStyle, style.compLineBold);
++    set(target, p.targetBg, p.targetText, p.targetLine, style.targetLineStyle, style.targetLineBold);
++}
++
++namespace {
++
  static std::vector<Ime::ComPtr<Ime::DisplayAttributeInfo>> createDisplayAttrInfos() {
      auto inputAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_inputDisplayAttributeGuid);
 -    inputAttrib->setLineStyle(TF_LS_DOT);
 -	return {std::move(inputAttrib)};
-+    // finite-monkime：還沒確認的字用淡主題色底（像半透明；底線常被蓋住或覆寫，不明顯）
-+    inputAttrib->setLineStyle(TF_LS_NONE);
-+    inputAttrib->setBackgroundColor(CompositionBackground());  // customizeUI 的 candAccentColor／candTheme 會更新
++    // finite-monkime：顏色、線條由 ApplyCompositionStyle 依 ImeStyle 設定（後端 candStyle 可改）
 +    auto targetAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_targetDisplayAttributeGuid);
-+    targetAttrib->setTextColor(RGB(255, 255, 255));
-+    targetAttrib->setBackgroundColor(RGB(39, 145, 101));  // #279165
-+    targetAttrib->setLineStyle(TF_LS_NONE);
 +    targetAttrib->setAttrInfo(TF_ATTR_TARGET_CONVERTED);
 +    targetAttrib->setDescription(L"Target");
++	ApplyCompositionStyle(inputAttrib, targetAttrib);
 +	return {std::move(inputAttrib), std::move(targetAttrib)};
  }
  
  }
+diff --git a/PIMETextService/PIMEImeModule.h b/PIMETextService/PIMEImeModule.h
+index 08b07f7..2e7a5c9 100644
+--- a/PIMETextService/PIMEImeModule.h
++++ b/PIMETextService/PIMEImeModule.h
+@@ -65,6 +65,9 @@ private:
+ 	IconCache iconCache_;
+ };
+ 
++// finite-monkime：組字區的顯示屬性套用目前的 ImeStyle
++void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target);
++
+ }
+ 
+ #endif
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..9531667 100644
+index 4ac7637..e71d9a6 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
-@@ -279,8 +279,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -18,6 +18,7 @@
+ //
+ 
+ #include "PIMETextService.h"
++#include "libIME2/src/DrawUtils.h"
+ #include <assert.h>
+ #include <string>
+ #include <libIME2/src/ComPtr.h>
+@@ -279,8 +280,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -158,7 +292,7 @@ index 4ac7637..9531667 100644
 -            candidateWindow_->move(textRect.left, textRect.bottom);
 +            // finite-monkime：和文字之間留一點間距，不要壓到組字的底線
 +            HDC dc = ::GetDC(NULL);
-+            const int gap = ::MulDiv(4, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
++            const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
 +            ::ReleaseDC(NULL, dc);
 +            candidateWindow_->move(textRect.left, textRect.bottom + gap);
          }

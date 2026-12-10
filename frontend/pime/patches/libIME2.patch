@@ -1,8 +1,8 @@
 diff --git a/src/CandidateWindow.cpp b/src/CandidateWindow.cpp
-index db2898c..88eccf6 100644
+index db2898c..6695a3c 100644
 --- a/src/CandidateWindow.cpp
 +++ b/src/CandidateWindow.cpp
-@@ -189,119 +189,83 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp , LPARAM lp) {
+@@ -189,119 +189,84 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp , LPARAM lp) {
  }
  
  void CandidateWindow::onPaint(WPARAM wp, LPARAM lp) {
@@ -88,11 +88,12 @@ index db2898c..88eccf6 100644
 -    int height = 0;
 -    int width = 0;
 +    // 間距跟著螢幕縮放（字型大小已經是）
-+    margin_ = ScaleForDC(hDC, 4);
-+    padX_ = ScaleForDC(hDC, 10);
-+    padY_ = ScaleForDC(hDC, 4);
-+    rowSpacing_ = ScaleForDC(hDC, 2);
-+    colSpacing_ = ScaleForDC(hDC, 2);
++    const ImeStyle& style = GetImeStyle();
++    margin_ = ScaleForDC(hDC, style.margin);
++    padX_ = ScaleForDC(hDC, style.padX);
++    padY_ = ScaleForDC(hDC, style.padY);
++    rowSpacing_ = ScaleForDC(hDC, style.rowSpacing);
++    colSpacing_ = ScaleForDC(hDC, style.colSpacing);
      selKeyWidth_ = 0;
      textWidth_ = 0;
      itemHeight_ = 0;
@@ -129,7 +130,7 @@ index db2898c..88eccf6 100644
 +    if (hasSelKey) {
 +        SIZE keySize = { 0 };
 +        ::GetTextExtentPoint32W(hDC, L"8", 1, &keySize);
-+        selKeyWidth_ = keySize.cx + ScaleForDC(hDC, 8);
++        selKeyWidth_ = keySize.cx + ScaleForDC(hDC, style.selKeyGap);
 +    }
 +    int textHeight = 0;
 +    for (const auto& item : items_) {
@@ -177,7 +178,7 @@ index db2898c..88eccf6 100644
      resize(width, height);
  }
  
-@@ -375,42 +339,37 @@ void CandidateWindow::setUseCursor(bool use) {
+@@ -375,42 +340,40 @@ void CandidateWindow::setUseCursor(bool use) {
  }
  
  void CandidateWindow::paintItem(HDC hDC, int i,  int x, int y) {
@@ -196,13 +197,16 @@ index db2898c..88eccf6 100644
 +    // finite-monkime：反白是淡色圓角底加左側強調色細條；選字鍵是灰色的字
 +    ImeTheme theme = CurrentImeTheme();
 +    RECT box = { x, y, x + selKeyWidth_ + textWidth_ + padX_ * 2, y + itemHeight_ };
++    const ImeStyle& style = GetImeStyle();
 +    if (useCursor_ && i == currentSel_) {
-+        const int radius = ScaleForDC(hDC, 4);
-+        FillRoundRect(hDC, box, radius, theme.hilite);
-+        const int barW = (std::max)(2, ScaleForDC(hDC, 3));
-+        const int barH = itemHeight_ / 2;
-+        RECT bar = { box.left, box.top + (itemHeight_ - barH) / 2, box.left + barW, box.top + (itemHeight_ + barH) / 2 };
-+        FillRoundRect(hDC, bar, barW / 2, theme.accent);
++        if (style.hiliteFill)
++            FillRoundRect(hDC, box, ScaleForDC(hDC, style.radius), theme.hilite);
++        if (style.hiliteBar && style.barWidth > 0) {
++            const int barW = (std::max)(1, ScaleForDC(hDC, style.barWidth));
++            const int barH = (std::max)(1, itemHeight_ * style.barHeightPct / 100);
++            RECT bar = { box.left, box.top + (itemHeight_ - barH) / 2, box.left + barW, box.top + (itemHeight_ + barH) / 2 };
++            FillRoundRect(hDC, bar, barW / 2, theme.accent);
++        }
      }
 -
 -    // paint the candidate string
@@ -260,10 +264,10 @@ index 2ea3635..c13b69c 100644
  
  }
 diff --git a/src/DrawUtils.cpp b/src/DrawUtils.cpp
-index 44c77b1..c7b1f2b 100644
+index 44c77b1..c6974c9 100644
 --- a/src/DrawUtils.cpp
 +++ b/src/DrawUtils.cpp
-@@ -58,4 +58,93 @@ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int s
+@@ -58,4 +58,71 @@ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int s
      BitBlt(dc, x, y, w, h, memdc, srcx, srcy, SRCCOPY);
      SelectObject(memdc, oldobj);
      DeleteDC(memdc);
@@ -282,55 +286,33 @@ index 44c77b1..c7b1f2b 100644
 +    return def;
 +}
 +
-+static int g_themeMode = 0;
-+static COLORREF g_accent = RGB(39, 145, 101);  // #279165
-+
-+void SetImeThemeOverride(int mode, COLORREF accent) {
-+    g_themeMode = mode;
-+    g_accent = accent;
++ImeStyle& GetImeStyle() {
++    static ImeStyle style;
++    return style;
 +}
 +
-+static COLORREF MixColor(COLORREF a, COLORREF b, int percentA) {
-+    auto mix = [percentA](int x, int y) { return (x * percentA + y * (100 - percentA)) / 100; };
-+    return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
++bool ImeIsDark() {
++    const int mode = GetImeStyle().themeMode;
++    if (mode == 1)
++        return false;
++    if (mode == 2)
++        return true;
++    return ReadUserDword(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
++                         L"AppsUseLightTheme", 1) == 0;
++}
++
++const ImePalette& CurrentImePalette() {
++    return ImeIsDark() ? GetImeStyle().dark : GetImeStyle().light;
 +}
 +
 +ImeTheme CurrentImeTheme() {
-+    ImeTheme t;
-+    if (g_themeMode == 1)
-+        t.dark = false;
-+    else if (g_themeMode == 2)
-+        t.dark = true;
-+    else
-+        t.dark = ReadUserDword(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-+                               L"AppsUseLightTheme", 1) == 0;
-+    if (t.dark) {
-+        t.bg = RGB(43, 43, 43);
-+        t.border = RGB(70, 70, 70);
-+        t.text = RGB(255, 255, 255);
-+        t.subtext = RGB(160, 160, 160);
-+        t.accent = MixColor(g_accent, RGB(255, 255, 255), 80);  // 暗底上亮一點
-+        t.hilite = MixColor(g_accent, t.bg, 25);  // 主題色 25% 疊在背景上
-+    }
-+    else {
-+        t.bg = RGB(249, 249, 249);
-+        t.border = RGB(220, 220, 220);
-+        t.text = RGB(26, 26, 26);
-+        t.subtext = RGB(128, 128, 128);
-+        t.accent = g_accent;
-+        t.hilite = MixColor(g_accent, t.bg, 14);  // 主題色 14% 疊在背景上
-+    }
-+    return t;
-+}
-+
-+COLORREF CompositionBackground() {
-+    ImeTheme t = CurrentImeTheme();
-+    return t.dark ? MixColor(g_accent, RGB(30, 30, 30), 40) : MixColor(g_accent, RGB(255, 255, 255), 22);
++    const ImePalette& p = CurrentImePalette();
++    return ImeTheme{ ImeIsDark(), p.bg, p.border, p.text, p.subtext, p.hilite, p.accent };
 +}
 +
 +bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme) {
 +    const DWORD DWMWA_WINDOW_CORNER_PREFERENCE_ = 33, DWMWA_BORDER_COLOR_ = 34;
-+    int corner = 3;  // DWMWCP_ROUNDSMALL
++    int corner = GetImeStyle().corner;  // DWMWCP_DEFAULT / DONOTROUND / ROUND / ROUNDSMALL
 +    if (FAILED(::DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE_, &corner, sizeof(corner))))
 +        return false;
 +    COLORREF border = theme.border;
@@ -360,23 +342,56 @@ index 44c77b1..c7b1f2b 100644
 +    ::DeleteObject(brush);
 +}
 diff --git a/src/DrawUtils.h b/src/DrawUtils.h
-index 703f18f..7b7d610 100644
+index 703f18f..be3af63 100644
 --- a/src/DrawUtils.h
 +++ b/src/DrawUtils.h
-@@ -27,4 +27,19 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
+@@ -27,4 +27,52 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
  void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
  void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
  
-+// finite-monkime：Windows 11 風格的候選／訊息視窗
++// finite-monkime：Windows 11 風格的候選／訊息視窗。外觀全部是參數（ImeStyle），由後端的 customizeUI.candStyle 設定，
++// 改外觀不用重新編譯。這裡的預設值只用在後端送來之前。
++const long IME_COLOR_NONE = -1;  // 組字區的顏色：不指定（用程式自己的）
++
++struct ImePalette {
++    COLORREF bg, border, text, subtext, hilite, accent;
++    // 組字區（程式畫的；IME_COLOR_NONE 表示不指定）：還沒確認的字、目前分段
++    long compBg, compText, compLine, targetBg, targetText, targetLine;
++};
++
++struct ImeStyle {
++    int themeMode = 0;  // 0 跟系統、1 淺色、2 深色
++    ImePalette light = { RGB(249, 249, 249), RGB(220, 220, 220), RGB(26, 26, 26), RGB(128, 128, 128),
++                         RGB(219, 234, 228), RGB(39, 145, 101),
++                         (long)RGB(207, 230, 221), IME_COLOR_NONE, IME_COLOR_NONE,
++                         (long)RGB(39, 145, 101), (long)RGB(255, 255, 255), IME_COLOR_NONE };
++    ImePalette dark = { RGB(43, 43, 43), RGB(70, 70, 70), RGB(255, 255, 255), RGB(160, 160, 160),
++                        RGB(42, 68, 57), RGB(82, 167, 131),
++                        (long)RGB(33, 76, 58), IME_COLOR_NONE, IME_COLOR_NONE,
++                        (long)RGB(39, 145, 101), (long)RGB(255, 255, 255), IME_COLOR_NONE };
++    // 候選視窗（96 DPI 的像素，會隨螢幕縮放）
++    int margin = 4, padX = 10, padY = 4, rowSpacing = 2, colSpacing = 2, selKeyGap = 8;
++    int radius = 4;  // 反白的圓角
++    bool hiliteFill = true;  // 反白：淡色底
++    bool hiliteBar = true;  // 反白：左側主題色細條
++    int barWidth = 3, barHeightPct = 50;
++    int corner = 3;  // 視窗圓角（Win11 DWM）：0 系統預設、1 不圓、2 圓、3 小圓
++    int windowGap = 4;  // 候選視窗和文字的間距
++    int msgPadX = 10, msgPadY = 5;  // 訊息視窗
++    // 組字區的線：TF_DA_LINESTYLE（0 無、1 實線、2 點、3 虛線、4 波浪）
++    int compLineStyle = 0, targetLineStyle = 0;
++    bool compLineBold = false, targetLineBold = false;
++};
++
 +struct ImeTheme {
 +    bool dark;
 +    COLORREF bg, border, text, subtext, hilite, accent;
 +};
-+ImeTheme CurrentImeTheme();  // 跟著設定（或系統）的深淺色，主題色預設 #279165
-+// 後端的 customizeUI 設定：mode 0 跟系統、1 淺色、2 深色；accent 為 COLORREF
-+void SetImeThemeOverride(int mode, COLORREF accent);
-+// 組字區還沒確認的字的底色：主題色疊在（推測的）程式背景上，看起來像半透明的主題色
-+COLORREF CompositionBackground();
++
++ImeStyle& GetImeStyle();
++bool ImeIsDark();  // 依 themeMode 或系統設定
++const ImePalette& CurrentImePalette();
++ImeTheme CurrentImeTheme();
 +bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme);  // DWM 圓角與邊框色；不支援（Win10）時回傳 false
 +int ScaleForDC(HDC dc, int value);  // 以 96 DPI 為準換算
 +void FillRoundRect(HDC dc, const RECT& rc, int radius, COLORREF color);
@@ -401,7 +416,7 @@ index 51d9f5c..0bc25a1 100644
          return displayAttrInfos_.empty() ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_.front());
      }
 diff --git a/src/MessageWindow.cpp b/src/MessageWindow.cpp
-index 581f89f..459079f 100644
+index 581f89f..911924d 100644
 --- a/src/MessageWindow.cpp
 +++ b/src/MessageWindow.cpp
 @@ -42,8 +42,12 @@ void MessageWindow::recalculateSize() {
@@ -410,7 +425,7 @@ index 581f89f..459079f 100644
  
 +    // finite-monkime：內距跟著螢幕縮放
 +    HDC sdc = GetDC(hwnd_);
-+    const int padX = ScaleForDC(sdc, 10), padY = ScaleForDC(sdc, 5);
++    const int padX = ScaleForDC(sdc, GetImeStyle().msgPadX), padY = ScaleForDC(sdc, GetImeStyle().msgPadY);
 +    ReleaseDC(hwnd_, sdc);
      SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0,
 -        size.cx + margin_ * 2, size.cy + margin_ * 2, SWP_NOACTIVATE|SWP_NOMOVE);

@@ -30,6 +30,18 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 | show_reading | true | 顯示實際打的注音／英文 |
 | ctrl_punct | true | Ctrl+按鍵輸入標點 |
 | sel_keys | "123456789" | 選字鍵 |
+| style | {} | 外觀細節（需要 finite-monkime 版 DLL），見下面 |
+
+**style**：DLL 的外觀全部是參數，改了存檔就套用，不用重新編譯。只要寫想改的鍵，其他照預設（預設由主題色推出）。
+完整的鍵與目前的值在同資料夾的 `settings.reference.json`（每次啟動重寫）：
+- `light`／`dark`：各自的顏色。`bg` `border` `text` `subtext` `hilite`（反白底）`accent`；
+  組字區（程式自己畫的）`compBg` `compText` `compLine`（還沒確認的字）、`targetBg` `targetText` `targetLine`（目前分段），
+  可以是 `null`（用程式自己的顏色）
+- 間距（96 DPI 像素）：`margin` `padX` `padY` `rowSpacing` `colSpacing` `selKeyGap` `windowGap` `msgPadX` `msgPadY`
+- 反白：`radius` `hiliteFill` `hiliteBar` `barWidth` `barHeightPct`；視窗圓角 `corner`（0 系統、1 不圓、2 圓、3 小圓）
+- 組字區的線：`compLineStyle` `targetLineStyle`（0 無、1 實線、2 點、3 虛線、4 波浪）、`compLineBold` `targetLineBold`
+
+例：`"style": {"radius": 6, "hiliteBar": false, "light": {"compBg": null, "compLine": "#279165"}, "compLineStyle": 1}`
 
 移除：`uv run python scripts/install_pime.py --uninstall`（使用者資料保留在 `%APPDATA%\finite-monkime`）。
 更新 PIME 後要重跑安裝腳本（PIME 安裝程式會覆蓋 `backends.json`）。

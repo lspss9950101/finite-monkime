@@ -246,7 +246,8 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
   - 組字區：還沒確認的字用淡主題色底（主題色混程式背景，像半透明；細底線不明顯）；`compositionHighlight: [起, 迄]` 把目前分段標成主題色底、白字。
     試過粗底線：常被候選視窗蓋住、也會被程式覆寫（Claude Code 等會自己重畫）；底色最醒目，代價是有些程式塗滿整個行高。
     候選視窗和文字之間留 4px（隨 DPI）間距
-  - `customizeUI` 多認 `candAccentColor`（"#rrggbb"）、`candTheme`（system/light/dark）
+  - 外觀全部參數化：`customizeUI.candStyle`（DLL 的 ImeStyle：深淺兩套顏色、間距、圓角、反白樣式、組字區的底色與線）。
+    預設值由後端從主題色推出（settings.py 的 default_style），使用者在 settings.json 的 style 覆蓋；改外觀不用重新編譯
   - CMake 加 `/utf-8`（中文註解；MSVC 預設照系統字碼頁讀，Big5 會把註解後一行吃掉）與 `PIME_DLL_ONLY`（不編 Rust 啟動器）
   - 官方 DLL 也能用：多的欄位會被忽略，只是外觀維持原樣
 - 待實測：放開 Alt 會不會叫出選單列；各程式（Chrome、Office、VS Code、UWP）的組字與候選視窗位置

@@ -11,8 +11,11 @@
 | show_reading | true | 候選沒開時顯示實際打的注音／英文 |
 | ctrl_punct | true | Ctrl+按鍵輸入標點 |
 | sel_keys | "123456789" | 選字鍵 |
+| style | {} | 外觀細節（覆蓋預設值）：間距、圓角、反白樣式、各種顏色。完整的鍵與目前的值見同資料夾的
+|  |  | settings.reference.json（每次啟動重寫）；例：{"radius": 6, "light": {"compBg": "#e0f0e8"}} |
 
-外觀（主題色、深淺色）需要 finite-monkime 版的 PIME DLL（scripts/build_pime_dll.py）；官方 DLL 只認字型與字級。
+外觀（主題色、深淺色、style）需要 finite-monkime 版的 PIME DLL（scripts/build_pime_dll.py）；官方 DLL 只認字型與字級。
+顏色是 "#rrggbb"；組字區的顏色（comp*、target*）可以是 null，表示用程式自己的顏色。
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 log = logging.getLogger("monkime.pime")
@@ -40,19 +43,75 @@ class Settings:
     # PIME 每次顯示訊息都會重建視窗（會閃），候選視窗則是同一個視窗只換內容
     show_reading: bool = True
     ctrl_punct: bool = True  # Ctrl+按鍵輸入標點（會蓋過程式的 Ctrl+, Ctrl+[ 等快捷鍵）
+    style: dict = field(default_factory=dict)  # 外觀細節的覆蓋值（見 default_style）
     # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24（不開放設定）
     pick_key: int = VK_MENU
     version: int = 0  # 每次從檔案套用新設定就加一；service 用來判斷要不要重送外觀
 
+    def full_style(self) -> dict:
+        """預設外觀（由主題色推出）再套上使用者的 style。"""
+        return merge(default_style(self.accent_color, self.theme), self.style)
+
     def ui(self) -> dict:
-        """送給 PIME 的 customizeUI（candAccentColor、candTheme 只有 finite-monkime 版 DLL 認得）。"""
+        """送給 PIME 的 customizeUI（candStyle 只有 finite-monkime 版 DLL 認得，官方 DLL 會忽略）。"""
         return {
             "candFontName": self.font, "candFontSize": self.font_size, "candPerRow": 1,
-            "candAccentColor": self.accent_color, "candTheme": self.theme,
+            "candStyle": self.full_style(),
         }
 
 
-USER_KEYS = ("font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "sel_keys")
+def _rgb(hex_color: str) -> tuple[int, int, int]:
+    v = int(hex_color[1:], 16)
+    return (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF
+
+
+def _hex(rgb: tuple[int, int, int]) -> str:
+    return "#%02x%02x%02x" % rgb
+
+
+def mix(a: str, b: str, percent_a: int) -> str:
+    """a 佔 percent_a%% 疊在 b 上（像半透明的 a）。"""
+    return _hex(tuple((x * percent_a + y * (100 - percent_a)) // 100 for x, y in zip(_rgb(a), _rgb(b))))
+
+
+def default_style(accent: str, theme: str = "system") -> dict:
+    """候選視窗與組字區的完整外觀參數（DLL 的 ImeStyle，見 frontend/pime/patches）。"""
+    light_bg, dark_bg = "#f9f9f9", "#2b2b2b"
+    return {
+        "theme": theme,
+        "light": {
+            "bg": light_bg, "border": "#dcdcdc", "text": "#1a1a1a", "subtext": "#808080",
+            "hilite": mix(accent, light_bg, 14), "accent": accent,
+            # 組字區（程式自己畫；null = 用程式的顏色）：還沒確認的字是淡主題色底，目前分段是主題色底白字
+            "compBg": mix(accent, "#ffffff", 22), "compText": None, "compLine": None,
+            "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
+        },
+        "dark": {
+            "bg": dark_bg, "border": "#464646", "text": "#ffffff", "subtext": "#a0a0a0",
+            "hilite": mix(accent, dark_bg, 25), "accent": mix(accent, "#ffffff", 80),
+            "compBg": mix(accent, "#1e1e1e", 40), "compText": None, "compLine": None,
+            "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
+        },
+        # 候選視窗（96 DPI 的像素，會隨螢幕縮放）
+        "margin": 4, "padX": 10, "padY": 4, "rowSpacing": 2, "colSpacing": 2, "selKeyGap": 8,
+        "radius": 4,  # 反白的圓角
+        "hiliteFill": True, "hiliteBar": True, "barWidth": 3, "barHeightPct": 50,  # 反白：淡色底、左側細條
+        "corner": 3,  # 視窗圓角：0 系統預設、1 不圓、2 圓、3 小圓（Windows 11）
+        "windowGap": 4,  # 候選視窗和文字的間距
+        "msgPadX": 10, "msgPadY": 5,
+        # 組字區的線：0 無、1 實線、2 點、3 虛線、4 波浪
+        "compLineStyle": 0, "compLineBold": False, "targetLineStyle": 0, "targetLineBold": False,
+    }
+
+
+def merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+USER_KEYS = ("font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "sel_keys", "style")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -67,6 +126,8 @@ def _valid(key: str, value: object) -> bool:
         return value in ("system", "light", "dark")
     if key in ("show_reading", "ctrl_punct"):
         return isinstance(value, bool)
+    if key == "style":
+        return isinstance(value, dict)
     if key == "sel_keys":
         return isinstance(value, str) and 1 <= len(value) <= 10 and len(set(value)) == len(value)
     return False
@@ -114,10 +175,20 @@ class SettingsFile:
             log.warning("設定檔讀取失敗（%s），沿用目前的設定：%s", self.path, e)
             return False
         skipped = apply(self.settings, data)
+        self.write_reference()
         if skipped:
             log.warning("設定檔裡這些值不認得或格式不對，已略過：%s", ", ".join(skipped))
         log.info("套用設定檔 %s", self.path)
         return True
+
+    def write_reference(self) -> None:
+        """settings.reference.json：目前完整的外觀參數（可以複製想改的鍵到 settings.json 的 style）。"""
+        try:
+            ref = self.path.with_name("settings.reference.json")
+            ref.write_text(json.dumps({"style": self.settings.full_style()}, ensure_ascii=False, indent=2) + "\n",
+                           encoding="utf-8")
+        except OSError as e:
+            log.warning("參考設定檔寫入失敗：%s", e)
 
     def write_defaults(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
