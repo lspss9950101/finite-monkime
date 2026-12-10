@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import threading
+import time
 from collections.abc import Callable
 from ctypes import wintypes
 
@@ -65,6 +66,11 @@ class AltHook:
         self.should_intercept = should_intercept
         self.describe = describe  # 診斷用：攔截判斷的依據（寫進記錄）
         self.holding = False
+        self._seen_any = False
+        self.last_event = 0.0  # 攔截最後一次收到按鍵的時間（time.monotonic）
+        self._started = 0.0
+        self._thread_id = 0
+        self.restarts = 0
         self._proc = HOOKPROC(self._callback)  # 要留著參照，不然會被回收
         self._thread: threading.Thread | None = None
         user32 = ctypes.windll.user32
@@ -75,11 +81,32 @@ class AltHook:
         self._hook = None
 
     def start(self) -> None:
+        self._started = time.monotonic()
         self._thread = threading.Thread(target=self._run, name="alt-hook", daemon=True)
         self._thread.start()
 
+    def check_alive(self) -> None:
+        """輸入法剛收到一個按鍵時呼叫：低階攔截一定比程式先看到按鍵，所以攔截如果好一陣子沒收到事件，
+        就是被 Windows 拿掉了（回呼逾時會被靜默移除，例如 Python 正忙著轉換），重新裝一次。"""
+        now = time.monotonic()
+        # 系統管理員身分的程式，攔截本來就收不到它的按鍵：最多每 30 秒重裝一次，不要一直重裝
+        if now - max(self.last_event, self._started) < 2.0 or now - self._started < 30.0 and self.restarts:
+            return
+        self.restarts += 1
+        log.warning("鍵盤攔截好像被 Windows 移除了（%.1f 秒沒收到按鍵），重新安裝（第 %d 次）",
+                    now - max(self.last_event, self._started), self.restarts)
+        user32 = ctypes.windll.user32
+        if self._hook:
+            user32.UnhookWindowsHookEx(self._hook)
+            self._hook = None
+        if self._thread_id:
+            user32.PostThreadMessageW(self._thread_id, 0x0012, 0, 0)  # WM_QUIT
+        self.holding = False
+        self.start()
+
     def _run(self) -> None:
         user32 = ctypes.windll.user32
+        self._thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
         self._hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, None, 0)
         if not self._hook:
             log.error("裝不上鍵盤攔截（%d），按住 Alt 選字不能用", ctypes.GetLastError())
@@ -93,9 +120,16 @@ class AltHook:
     def _callback(self, code: int, wparam: int, lparam: int) -> int:
         try:
             if code == 0:
+                self.last_event = time.monotonic()
                 kb = KBDLLHOOKSTRUCT.from_address(lparam)
-                if not kb.flags & LLKHF_INJECTED and self._handle(kb.vkCode, wparam):
-                    return 1  # 吃掉
+                if not self._seen_any:
+                    self._seen_any = True
+                    log.info("鍵盤攔截：收到第一個按鍵事件")
+                vk = kb.vkCode
+                # 回呼要很快：只有 Alt 與選字中的 Tab 需要判斷，其他直接放行
+                if (vk in ALT_KEYS or (self.holding and vk == VK_TAB)) and not kb.flags & LLKHF_INJECTED:
+                    if self._handle(vk, wparam):
+                        return 1  # 吃掉
         except Exception:
             log.exception("鍵盤攔截出錯")
         return ctypes.windll.user32.CallNextHookEx(None, code, wparam, lparam)
