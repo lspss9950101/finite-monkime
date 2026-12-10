@@ -105,6 +105,10 @@ class UserModel:
 
     # ---- 評分（engine.Scorer）----
 
+    def knows(self, word: str) -> bool:
+        """使用者有沒有用過這個詞（引擎截斷同音詞時，學過的一律保留）。"""
+        return word in self.uni.data and bool(self.uni.data[word])
+
     def _effective(self, table: Decayed, key: object) -> float:
         apps, scopes = table.by_app(key, self.clock, self.decay)
         if not apps:

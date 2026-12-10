@@ -91,7 +91,9 @@ class Report:
             )
 
 
-def load_cases(path: Path, d: Dictionary, with_tones: bool) -> tuple[list[Case], list[str]]:
+def load_cases(
+    path: Path, d: Dictionary, with_tones: bool, separators: bool = True, abbrev: bool = False
+) -> tuple[list[Case], list[str]]:
     cases, skipped = [], []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -102,7 +104,7 @@ def load_cases(path: Path, d: Dictionary, with_tones: bool) -> tuple[list[Case],
             continue
         sentence = line.strip()
         try:
-            cases.append(Case(sentence, sentence_to_keys(sentence, d, with_tones)))
+            cases.append(Case(sentence, sentence_to_keys(sentence, d, with_tones, separators, abbrev)))
         except ReverseLookupError as e:
             skipped.append(f"{sentence}  ({e})")
     return cases, skipped
@@ -142,6 +144,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-tone", action="store_true", help="反查按鍵時省略所有聲調")
     parser.add_argument("--latency", action="store_true", help="逐鍵量延遲（每個前綴都轉換一次）")
     parser.add_argument("--errors", action="store_true", help="列出轉錯的句子")
+    parser.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
+    parser.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
     args = parser.parse_args(argv)
 
     t0 = time.perf_counter()
@@ -156,11 +160,13 @@ def main(argv: list[str] | None = None) -> None:
             "⚠ 找不到英文詞頻表 data/english/words.tsv，只用種子詞表；"
             "執行 uv run scripts/build_english.py 產生，否則數字無法與基準比較"
         )
-    print(f"模式：{'省略聲調' if args.no_tone else '完整聲調'}")
+    print(f"模式：{'簡拼' if args.abbrev else '省略聲調' if args.no_tone else '完整聲調'}")
     engine = Engine(d, en)
 
     for path in args.corpus:
-        cases, skipped = load_cases(path, d, with_tones=not args.no_tone)
+        cases, skipped = load_cases(
+            path, d, with_tones=not args.no_tone, separators=not args.no_separator, abbrev=args.abbrev
+        )
         for s in skipped:
             print(f"略過：{s}")
         report = run(engine, cases, args.latency, args.errors)

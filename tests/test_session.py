@@ -197,3 +197,30 @@ def test_spacing_habit_per_app(engine):
     assert typed(engine, "YT g;4", user).text == "YT上"
     user.set_scope("docs")
     assert typed(engine, "YT g;4", user).text == "YT 上"
+
+
+# ---- 簡拼與學過的詞不被截斷 ----
+
+
+def test_abbrev_basic(engine):
+    # ㄐㄊ -> 今天（2 字以上的詞才查）
+    assert any(s.text == "今天" for s in engine.abbrev_edges("rw", cap=None)[0])
+    assert engine.abbrev_edges("r", cap=None)[0] == []
+
+
+def test_learned_word_survives_cap(engine):
+    """學過的詞即使在同音詞裡排名很後面，也要能進解碼（否則學了也沒用）。"""
+    user = UserModel()
+    keys = "rw"
+    cands = engine.abbrev_edges(keys, cap=None)[0]
+    rare = cands[-1].text  # 排最後的
+    assert rare not in [s.text for s in engine.abbrev_edges(keys)[0]]
+    for _ in range(3):
+        s = typed(engine, keys, user)
+        s.constraints = [Constraint(0, 2, rare)]
+        s.manual = {(0, 2)}
+        s._changed()
+        s.commit()
+    # 沒學過時不會出現在整句候選；學過後至少要進得了解碼（能不能勝出是學習強度的問題）
+    assert rare not in [c.text for c in engine.convert(keys, n=50)]
+    assert rare in [c.text for c in engine.convert(keys, n=50, scorer=user)]

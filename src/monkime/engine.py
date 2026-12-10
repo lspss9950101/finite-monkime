@@ -3,6 +3,7 @@
 Lattice 以「按鍵位置」為節點（0..len(keys)），邊有：
 - zh：一段按鍵 -> 一個或多個音節 -> 詞庫裡的詞
 - en：一整段連續英文字母（前後都不是字母）-> 英文詞；保留使用者打的大小寫
+- abbrev：簡拼，每個按鍵是一個音節的第一個注音符號（rw = ㄐㄊ -> 今天），只查 2 字以上的詞
 - space：沒被當成一聲的空白，原樣輸出一個空白
 - raw：單一按鍵原樣輸出，成本很高，保證一定有路徑
 """
@@ -26,7 +27,7 @@ class Segment:
     start: int  # 按鍵位置（含）
     end: int  # 按鍵位置（不含）
     text: str
-    kind: str  # "zh" | "en" | "space" | "raw"
+    kind: str  # "zh" | "abbrev" | "en" | "space" | "raw"
     reading: tuple[str, ...] = ()  # 使用者實際打的音節（未打聲調的不帶聲調符號）
     cost: float = 0.0
 
@@ -69,6 +70,13 @@ class EngineConfig:
     en_oov_per_char: float = 2.0
     en_upper_base: float = 4.0  # 含大寫字母（按了 Shift）的片段，幾乎一定是英文
     space_cost: float = 1.0  # 空白原樣輸出
+    # 英文後直接接中文、不打空白時，在一段字母中切開的懲罰（見 english_edges）
+    en_split_case: float = 0.5  # 大寫轉小寫（YT｜g）
+    en_split_known: float = 3.0  # 前半段是已知英文詞
+    en_split_upper_oov: float = 5.0  # 前半段含大寫但不在詞表
+    # 簡拼
+    abbrev: bool = True
+    abbrev_penalty: float = 3.0  # 每個簡拼音節的懲罰
 
 
 class Engine:
@@ -166,11 +174,56 @@ class Engine:
         out: list[Segment] = []
         for segs in by_end.values():
             segs.sort(key=lambda s: s.cost)
-            out.extend(segs if cap is None else segs[:cap])
+            out.extend(_cap(segs, cap, extra))
+        return out
+
+    def _en_cost(self, word: str) -> float:
+        cfg = self.config
+        known = self.english.cost(word)
+        if any(c.isupper() for c in word):
+            # 大寫字母不是注音鍵，沒有中文能跟它競爭；只需比 raw 便宜
+            return cfg.en_upper_base if known is None else min(known, cfg.en_upper_base)
+        if known is not None:
+            return known
+        return cfg.en_oov_base + cfg.en_oov_per_char * len(word)
+
+    def abbrev_edges(self, keys: str, cap: int | None = -1, extra: object | None = None) -> list[list[Segment]]:
+        """簡拼：連續 2–6 個注音符號鍵，每鍵當成一個音節的開頭，查詞。cap 同 word_edges。"""
+        from .dictionary import MAX_ABBREV_LEN
+
+        out: list[list[Segment]] = [[] for _ in range(len(keys))]
+        if not self.config.abbrev:
+            return out
+        d = self.dict
+        if cap == -1:
+            cap = self.config.max_words_per_span
+        penalty = self.config.abbrev_penalty
+        n = len(keys)
+        for i in range(n):
+            symbols = []
+            for j in range(i, min(n, i + MAX_ABBREV_LEN)):
+                sym = KEY_TO_SYMBOL.get(keys[j])
+                if sym is None:
+                    break
+                symbols.append(sym)
+                if len(symbols) < 2:
+                    continue
+                segs = [
+                    Segment(i, j + 1, word, "abbrev", bases, d.cost(freq) + penalty * len(bases))
+                    for word, bases, freq in d.by_initials.get(tuple(symbols), ())
+                ]
+                out[i].extend(_cap(segs, cap, extra))
         return out
 
     def english_edges(self, keys: str) -> list[list[Segment]]:
-        """每段前後都不是字母的連續英文字母，產生一條英文邊。"""
+        """英文邊：一段連續字母（左邊不是字母）的整段，以及可以接中文的前半段。
+
+        英文後面直接接中文不打空白時（YT上 = YTg;4），字母會連在一起；允許在段內切開：
+        - 大寫轉小寫、前半段全大寫（YT｜g）：幾乎確定，懲罰很小
+        - 前半段是已知英文詞（YouTube｜g）：中等懲罰
+        - 前半段含大寫但不在詞表（Gsync｜u）：較大懲罰
+        全小寫且不在詞表的前半段不切（會和省略聲調的中文混淆）。後半段能不能轉成中文由 lattice 決定。
+        """
         cfg = self.config
         out: list[list[Segment]] = [[] for _ in range(len(keys))]
         n = len(keys)
@@ -183,15 +236,18 @@ class Engine:
             while j < n and _is_letter(keys[j]):
                 j += 1
             word = keys[i:j]
-            known = self.english.cost(word)
-            if any(c.isupper() for c in word):
-                # 大寫字母不是注音鍵，沒有中文能跟它競爭；只需比 raw 便宜
-                cost = cfg.en_upper_base if known is None else min(known, cfg.en_upper_base)
-            elif known is not None:
-                cost = known
-            else:
-                cost = cfg.en_oov_base + cfg.en_oov_per_char * len(word)
-            out[i].append(Segment(i, j, word, "en", (), cost + cfg.en_penalty))
+            out[i].append(Segment(i, j, word, "en", (), self._en_cost(word) + cfg.en_penalty))
+            for k in range(i + 1, j):
+                prefix = keys[i:k]
+                if keys[k - 1].isupper() and keys[k].islower() and prefix.isupper():
+                    split = cfg.en_split_case
+                elif prefix in self.english:
+                    split = cfg.en_split_known
+                elif any(c.isupper() for c in prefix):
+                    split = cfg.en_split_upper_oov
+                else:
+                    continue
+                out[i].append(Segment(i, k, prefix, "en", (), self._en_cost(prefix) + cfg.en_penalty + split))
             i = j
         return out
 
@@ -216,6 +272,7 @@ class Engine:
         syl = self.syllable_edges(keys)
         segs = self._words_from(keys, syl, start, None, scorer)
         segs += [s for s in self.english_edges(keys)[start]]
+        segs += self.abbrev_edges(keys, cap=None, extra=scorer)[start]
         segs += self._extra_edges(keys, start)
         if end is not None:
             segs = [s for s in segs if s.end == end]
@@ -249,6 +306,7 @@ class Engine:
             return [Candidate("", 0.0, [])]
         edges = self.word_edges(keys, extra=scorer)
         en_edges = self.english_edges(keys)
+        ab_edges = self.abbrev_edges(keys, extra=scorer)
         beam = max(self.config.beam, n)
         size = len(keys)
 
@@ -275,12 +333,12 @@ class Engine:
             current = sorted(hyps[pos].items(), key=lambda kv: kv[1][0])[:beam]
             if pos in forced:
                 c = forced[pos]
-                pool = (*uncapped[pos], *en_edges[pos], *self._extra_edges(keys, pos))
+                pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *self._extra_edges(keys, pos))
                 out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
                 if not out and c.text is not None:
                     out = [Segment(c.start, c.end, c.text, "user", (), 0.0)]
             else:
-                out = [s for s in (*edges[pos], *en_edges[pos], *self._extra_edges(keys, pos))
+                out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *self._extra_edges(keys, pos))
                        if not any(c.start < s.end < c.end for c in constraints)
                        and not any(s.start < c.start < s.end for c in constraints)]
             for seg in out:
@@ -304,6 +362,17 @@ class Engine:
             segs.reverse()
             results.append(Candidate(text, cost, segs))
         return results
+
+
+def _cap(segs: list[Segment], cap: int | None, extra: object | None) -> list[Segment]:
+    """同一段只留成本最低的 cap 個（segs 已依成本排序）；使用者學過的詞一律保留，
+    否則排名靠後的學過的詞永遠進不了解碼，學了也沒用。"""
+    if cap is None or len(segs) <= cap:
+        return segs
+    knows = getattr(extra, "knows", None)
+    if knows is None:
+        return segs[:cap]
+    return segs[:cap] + [s for s in segs[cap:] if knows(s.text)]
 
 
 def _is_letter(ch: str) -> bool:
