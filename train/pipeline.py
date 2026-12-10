@@ -10,13 +10,14 @@
     english     英文詞頻表 data/english/words.tsv（wordfreq）
     charfreq    中文單字頻率 data/chinese/char_freq.tsv（wordfreq）
     wiki        維基 -> 台灣繁體句子 user_data/wiki/sentences.txt（HF wikimedia/wikipedia）
+    newwords    新詞發現 data/chinese/wiki_words.tsv（詞庫沒有的詞，例如 賽季、聲優）
     bigram      詞 bigram data/chinese/bigram.tsv
     data        模擬打字 + 引擎前 K 名候選 user_data/rerank/
     teacher     老師評分 user_data/rerank_teacher/
     student     訓練學生 train/out/student.pt
     export      ONNX train/out/reranker*.onnx
 
-要帶回開發機的檔案：data/chinese/bigram.tsv、train/out/reranker.int8.onnx、train/out/vocab.json
+要帶回開發機的檔案：data/chinese/wiki_words.tsv、data/chinese/bigram.tsv、train/out/reranker.int8.onnx、train/out/vocab.json
 兩台機器請用同一個 commit（候選由引擎產生，引擎版本要一致）。
 """
 
@@ -49,6 +50,8 @@ def steps(args) -> list[tuple[str, list[str], Path, object]]:
          done_if(ROOT / "data/chinese/char_freq.tsv")),
         ("wiki", [UV, "run", "scripts/build_wiki_corpus.py", "--jobs", j], ROOT,
          done_if(ROOT / "user_data/wiki/sentences.txt")),
+        ("newwords", [py, "scripts/build_new_words.py", "--jobs", j, "--max-chars", str(args.newword_chars)], ROOT,
+         done_if(ROOT / "data/chinese/wiki_words.tsv")),
         ("bigram", [py, "scripts/build_bigram.py", "--jobs", j, "--max-chars", str(args.bigram_chars)], ROOT,
          done_if(ROOT / "data/chinese/bigram.tsv")),
         ("data", [py, "scripts/build_rerank_data.py", "--jobs", j, "--examples", str(args.examples)], ROOT,
@@ -70,12 +73,13 @@ def _all_scored() -> bool:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    names = [s[0] for s in steps(argparse.Namespace(jobs=1, bigram_chars=0, examples=0, teacher="", teacher_batch=0,
+    names = [s[0] for s in steps(argparse.Namespace(jobs=1, newword_chars=0, bigram_chars=0, examples=0, teacher="", teacher_batch=0,
                                                     eight_bit=False, epochs=0))]
     ap.add_argument("--from", dest="start", choices=names)
     ap.add_argument("--only", choices=names)
     ap.add_argument("--force", action="store_true", help="即使輸出已存在也重跑")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    ap.add_argument("--newword-chars", type=int, default=300_000_000)
     ap.add_argument("--bigram-chars", type=int, default=400_000_000)
     ap.add_argument("--examples", type=int, default=2_000_000)
     ap.add_argument("--teacher", default="Qwen/Qwen2.5-7B")
@@ -102,7 +106,7 @@ def main() -> None:
         if r.returncode != 0:
             sys.exit(f"{name} 失敗（exit {r.returncode}）")
         print(f"== {name}：完成，{(time.perf_counter() - t0) / 60:.1f} 分鐘", flush=True)
-    print("\n要帶回開發機：data/chinese/bigram.tsv、train/out/reranker.int8.onnx、train/out/vocab.json")
+    print("\n要帶回開發機：data/chinese/wiki_words.tsv、data/chinese/bigram.tsv、train/out/reranker.int8.onnx、train/out/vocab.json")
 
 
 if __name__ == "__main__":

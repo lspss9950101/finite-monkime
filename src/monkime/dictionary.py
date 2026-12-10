@@ -12,6 +12,9 @@ from .bopomofo import BOPOMOFO_SYMBOLS, TONE_MARKS, parse_syllable
 DEFAULT_TSI = Path(__file__).resolve().parents[2] / "data" / "chewing" / "tsi.csv"
 # 單字頻率（scripts/build_zh_freq.py 產生，CC-BY-SA，不進版控）；沒有時只用 libchewing 的數值
 DEFAULT_CHAR_FREQ = Path(__file__).resolve().parents[2] / "data" / "chinese" / "char_freq.tsv"
+# 從維基發現的新詞（scripts/build_new_words.py 產生，CC-BY-SA，不進版控）；沒有時不加
+DEFAULT_WIKI_WORDS = Path(__file__).resolve().parents[2] / "data" / "chinese" / "wiki_words.tsv"
+WIKI_WORD_SCALE = 0.25  # 新詞頻率再乘上的比例（維基偏重專有名詞）
 CHAR_FREQ_WEIGHT = 0.3  # 同音同調單字重新分配頻率時，外部頻率佔的比重（論壇語料調出來的）
 
 Bases = tuple[str, ...]
@@ -37,7 +40,8 @@ class Dictionary:
     - by_initials：每個音節的第一個符號序列 -> [(詞, bases, 頻率)]，給簡拼用（2–6 字的詞，各組依頻率排序、最多留 MAX_ABBREV_PER_KEY 個）
     """
 
-    def __init__(self, entries: list[tuple[str, Bases, Tones, int]]):
+    def __init__(self, entries: list[tuple[str, Bases, Tones, int]], norm_words: int | None = None):
+        """norm_words：只用前 N 筆計算總量（之後追加的新詞不改變其他詞的成本）。"""
         self.by_bases: dict[Bases, list[Entry]] = defaultdict(list)
         self.prefixes: set[Bases] = set()
         self.syllables: set[str] = set()
@@ -70,7 +74,14 @@ class Dictionary:
         }
         # 平滑：頻率 0 的詞也給一點機率
         self.smoothing = 0.5
-        self.log_total = math.log(sum(word_freq.values()) + self.smoothing * len(word_freq))
+        if norm_words is not None:
+            # 追加的新詞不能墊高總量：否則每個詞都變貴，等於多一份「段數懲罰」，偏向少切
+            base: dict[str, int] = {}
+            for word, _, _, freq in entries[:norm_words]:
+                base[word] = max(freq, base.get(word, 0))
+            self.log_total = math.log(sum(base.values()) + self.smoothing * len(base))
+        else:
+            self.log_total = math.log(sum(word_freq.values()) + self.smoothing * len(word_freq))
 
     def cost(self, freq: int) -> float:
         """unigram 成本 = -log P(word)。"""
@@ -80,6 +91,9 @@ class Dictionary:
     def load(
         cls, path: str | Path = DEFAULT_TSI, char_freq: str | Path | None = DEFAULT_CHAR_FREQ,
         char_weight: float = CHAR_FREQ_WEIGHT,
+        wiki_words: str | Path | None = DEFAULT_WIKI_WORDS,
+        wiki_min_count: int = 0,
+        wiki_scale: float = WIKI_WORD_SCALE,
     ) -> Dictionary:
         entries: list[tuple[str, Bases, Tones, int]] = []
         with open(path, encoding="utf-8") as f:
@@ -100,9 +114,31 @@ class Dictionary:
                 bases = tuple(s[0] for s in syls)  # type: ignore[index]
                 tones = tuple(s[1] for s in syls)  # type: ignore[index]
                 entries.append((word, bases, tones, int(freq_s)))
+        n_base = len(entries)
+        if wiki_words is not None and Path(wiki_words).exists():
+            entries.extend(_load_wiki_words(wiki_words, {e[0] for e in entries}, wiki_min_count, wiki_scale))
         if char_freq is not None and Path(char_freq).exists() and char_weight > 0:
             entries = _reweight_chars(entries, _load_char_freq(char_freq), char_weight)
-        return cls(entries)
+        return cls(entries, norm_words=n_base)
+
+
+def _load_wiki_words(
+    path: str | Path, known: set[str], min_count: int, scale: float = 1.0
+) -> list[tuple[str, Bases, Tones, int]]:
+    """新詞表：詞、讀音（空白分隔）、頻率、維基次數…；詞庫已有的詞略過。"""
+    out = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            continue
+        parts = line.split("	")
+        word, reading, freq = parts[0], parts[1], max(1, round(int(parts[2]) * scale))
+        if word in known or (min_count and int(parts[3]) < min_count):
+            continue
+        syls = [parse_syllable(r) for r in reading.split(" ")]
+        if len(syls) != len(word) or any(x is None for x in syls):
+            continue
+        out.append((word, tuple(x[0] for x in syls), tuple(x[1] for x in syls), freq))  # type: ignore[index]
+    return out
 
 
 def _load_char_freq(path: str | Path) -> dict[str, float]:
