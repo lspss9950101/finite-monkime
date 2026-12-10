@@ -276,3 +276,28 @@ def test_typo_habit_roundtrip(engine, tmp_path):
     user.save(tmp_path / "u.json")
     loaded = UserModel.load(tmp_path / "u.json")
     assert loaded.adjust(None, seg) == pytest.approx(user.adjust(None, seg))
+
+
+
+
+def test_retype_learns_typo_habit(engine):
+    user = UserModel()
+    _, seg = _typo_seg(engine, "rp wu0 ", "今天")  # 之後打錯時要校正成的分段
+    assert user._typo_bonus(seg) == 0.0
+    s = typed(engine, "rp", user)  # ㄐㄣ：漏打 ㄧ
+    s.backspace()  # 發現了，刪掉 ㄣ
+    for k in "up wu0 ":
+        s.type(k)
+    assert s.commit() == "今天"
+    assert user._typo_bonus(seg) > 0  # 學到「今天」會漏打 ㄧ
+
+
+def test_retype_different_word_learns_nothing(engine):
+    user = UserModel()
+    s = typed(engine, "ji3", user)  # 我
+    for _ in range(3):
+        s.backspace()
+    for k in "rup wu0 ":
+        s.type(k)
+    s.commit()
+    assert not user.typo_pat.data and not user.typo_word.data

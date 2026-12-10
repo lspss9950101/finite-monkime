@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
 from .engine import Candidate, Constraint, Engine, Segment
@@ -50,6 +50,9 @@ class Session:
     constraints: list[Constraint] = field(default_factory=list)
     manual: set[tuple[int, int]] = field(default_factory=set)  # 手選過的 (start, end)
     rejected: list[tuple[str | None, Segment]] = field(default_factory=list)
+    # 每段連續退格前的按鍵（打錯 -> 退格 -> 打對：送出時從這裡學打錯習慣）
+    retyped_from: list[str] = field(default_factory=list)
+    _backspacing: bool = False
     cursor: int = 0  # 目前分段的起點（按鍵位置）
     candidates: list[Segment] | None = None
     highlight: int = 0
@@ -109,6 +112,7 @@ class Session:
     # ---- 輸入 ----
 
     def type(self, key: str) -> None:
+        self._backspacing = False
         self.keys += key
         self.cursor = len(self.keys) - 1
         self._changed()
@@ -116,6 +120,9 @@ class Session:
     def backspace(self) -> None:
         if not self.keys:
             return
+        if not self._backspacing:
+            self._backspacing = True
+            self.retyped_from = [*self.retyped_from[-4:], self.keys]
         self.keys = self.keys[:-1]
         n = len(self.keys)
         self.constraints = [c for c in self.constraints if c.end <= n]
@@ -263,7 +270,10 @@ class Session:
         # 先依「送出前」的習慣決定輸出，再學習
         record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context)
         if self.user is not None:
-            self.user.observe_commit(segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys)
+            self.user.observe_commit(
+                segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
+                retyped=self._retyped_typos(segs),
+            )
             if learn_phrase:
                 zh = [s for s in segs if s.kind == "zh"]
                 if zh and len(zh) == len([s for s in segs if s.kind not in ("space",)]):
@@ -274,7 +284,33 @@ class Session:
         self.prev_context = last_word
         return record.text
 
+    def _retyped_typos(self, segs: list[Segment]) -> list[Segment]:
+        """打錯 -> 退格 -> 打對：找出退格前打錯的是哪個詞、哪種錯。
+
+        退格前的按鍵若能用打錯校正轉出最後送出的詞（或它的開頭，因為使用者可能打到一半就發現），
+        就是一筆打錯習慣的證據。改變主意換了別的詞時，校正轉不出來，不會學到東西。
+        """
+        found: list[Segment] = []
+        for old in self.retyped_from:
+            p = 0
+            while p < min(len(old), len(self.keys)) and old[p] == self.keys[p]:
+                p += 1
+            if p == len(old):
+                continue  # 退格後打回一樣的：沒有打錯
+            for seg in segs:
+                if seg.kind != "zh" or seg.typo or not (seg.start <= p < seg.end):
+                    continue
+                cands = self.engine.span_candidates(old, seg.start)
+                match = [c for c in cands if c.typo and c.kind == "zh" and seg.text.startswith(c.text)]
+                if match:
+                    best = max(match, key=lambda c: (len(c.text), -c.cost))
+                    found.append(replace(best, text=seg.text))
+                break
+        return found
+
     def reset(self) -> None:
+        self.retyped_from = []
+        self._backspacing = False
         self.keys = ""
         self.constraints = []
         self.manual = set()
