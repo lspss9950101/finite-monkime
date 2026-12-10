@@ -10,6 +10,9 @@ from pathlib import Path
 from .bopomofo import BOPOMOFO_SYMBOLS, TONE_MARKS, parse_syllable
 
 DEFAULT_TSI = Path(__file__).resolve().parents[2] / "data" / "chewing" / "tsi.csv"
+# 單字頻率（scripts/build_zh_freq.py 產生，CC-BY-SA，不進版控）；沒有時只用 libchewing 的數值
+DEFAULT_CHAR_FREQ = Path(__file__).resolve().parents[2] / "data" / "chinese" / "char_freq.tsv"
+CHAR_FREQ_WEIGHT = 0.3  # 同音同調單字重新分配頻率時，外部頻率佔的比重（論壇語料調出來的）
 
 Bases = tuple[str, ...]
 MAX_ABBREV_LEN = 6
@@ -72,7 +75,10 @@ class Dictionary:
         return self.log_total - math.log(freq + self.smoothing)
 
     @classmethod
-    def load(cls, path: str | Path = DEFAULT_TSI) -> Dictionary:
+    def load(
+        cls, path: str | Path = DEFAULT_TSI, char_freq: str | Path | None = DEFAULT_CHAR_FREQ,
+        char_weight: float = CHAR_FREQ_WEIGHT,
+    ) -> Dictionary:
         entries: list[tuple[str, Bases, Tones, int]] = []
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -92,4 +98,44 @@ class Dictionary:
                 bases = tuple(s[0] for s in syls)  # type: ignore[index]
                 tones = tuple(s[1] for s in syls)  # type: ignore[index]
                 entries.append((word, bases, tones, int(freq_s)))
+        if char_freq is not None and Path(char_freq).exists() and char_weight > 0:
+            entries = _reweight_chars(entries, _load_char_freq(char_freq), char_weight)
         return cls(entries)
+
+
+def _load_char_freq(path: str | Path) -> dict[str, float]:
+    out = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.startswith("#") or "	" not in line:
+            continue
+        ch, f = line.split("	")
+        out[ch] = float(f)
+    return out
+
+
+def _reweight_chars(
+    entries: list[tuple[str, Bases, Tones, int]], char_freq: dict[str, float], weight: float
+) -> list[tuple[str, Bases, Tones, int]]:
+    """同音同調的單字之間重新分配頻率：總量維持 libchewing 的，比例混合外部頻率。
+
+    libchewing 的單字頻率是人工排序值，常常整組相同；外部頻率打破並列並修正排序。
+    總量不變，所以單字與詞之間的相對成本（影響斷詞）不受影響。
+    """
+    groups: dict[tuple[Bases, Tones], list[int]] = defaultdict(list)
+    for i, (word, bases, tones, _) in enumerate(entries):
+        if len(word) == 1:
+            groups[(bases, tones)].append(i)
+    out = list(entries)
+    for idx in groups.values():
+        if len(idx) < 2:
+            continue
+        cw = [entries[i][3] for i in idx]
+        ext = [char_freq.get(entries[i][0], 0.0) for i in idx]
+        total_cw, total_ext = sum(cw), sum(ext)
+        if total_cw <= 0 or total_ext <= 0:
+            continue
+        for i, c, e in zip(idx, cw, ext):
+            share = weight * e / total_ext + (1 - weight) * c / total_cw
+            word, bases, tones, _ = entries[i]
+            out[i] = (word, bases, tones, round(total_cw * share))
+    return out
