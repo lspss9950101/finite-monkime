@@ -233,6 +233,7 @@ class SimOptions:
     noise: float = 0.0  # 每個音節隨機打錯的機率
     habits: int = 0  # 每位使用者固定的錯誤習慣數（見 typo.Typist）
     typo: bool = True  # 引擎打錯校正
+    lm: bool = True  # 通用語言模型（有 data/chinese/bigram.tsv 時）
 
 
 def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
@@ -243,6 +244,7 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     model = UserModel(opts.config) if opts.learn else None
     typist = Typist(opts.noise, opts.habits, seed=user) if (opts.noise or opts.habits) else None
     engine.config.typo = opts.typo
+    engine.lm = _LM if opts.lm else None
     engine._memo_keys = None
     session = Session(engine, model)
     seq = []
@@ -264,8 +266,14 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
 _WORKER: tuple[Engine, Dictionary] | None = None
 
 
+_LM = None
+
+
 def _worker_init() -> None:
-    global _WORKER
+    global _WORKER, _LM
+    from .lm import BigramLM
+
+    _LM = BigramLM.load()
     d = Dictionary.load()
     _WORKER = (Engine(d, EnglishLexicon.load()), d)
 
@@ -324,6 +332,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--noise", type=float, default=0.0, help="每個音節隨機打錯的機率")
     ap.add_argument("--habits", type=int, default=0, help="每位使用者固定的錯誤習慣數")
     ap.add_argument("--no-typo", action="store_true", help="關閉引擎的打錯校正")
+    ap.add_argument("--no-lm", action="store_true", help="不用通用語言模型")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="平行行程數")
     args = ap.parse_args(argv)
 
@@ -338,7 +347,8 @@ def main(argv: list[str] | None = None) -> None:
     per_user = args.per_user or (1000 if args.quick else 0)
     print(f"{args.split}：{len(users)} 人" + (f"，每人最多 {per_user} 句" if per_user else "") + "；" + "、".join(n for n, _ in runs))
     opts = [
-        SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo)
+        SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
+                   not args.no_lm)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)

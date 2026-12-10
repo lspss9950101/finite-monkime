@@ -153,6 +153,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
     parser.add_argument("--noise", type=float, default=0.0, help="每個音節打錯的機率（模擬打錯）")
     parser.add_argument("--no-typo", action="store_true", help="關閉打錯校正")
+    parser.add_argument("--no-lm", action="store_true", help="不用通用語言模型（data/chinese/bigram.tsv）")
     args = parser.parse_args(argv)
 
     t0 = time.perf_counter()
@@ -170,7 +171,12 @@ def main(argv: list[str] | None = None) -> None:
     print(f"模式：{'簡拼' if args.abbrev else '省略聲調' if args.no_tone else '完整聲調'}")
     from .engine import EngineConfig
 
-    engine = Engine(d, en, EngineConfig(typo=not args.no_typo))
+    from .lm import BigramLM
+
+    lm = None if args.no_lm else BigramLM.load()
+    if lm is None and not args.no_lm:
+        print("（沒有 data/chinese/bigram.tsv，不用通用語言模型）")
+    engine = Engine(d, en, EngineConfig(typo=not args.no_typo), lm=lm)
 
     for path in args.corpus:
         cases, skipped = load_cases(
