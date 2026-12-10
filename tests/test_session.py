@@ -414,3 +414,11 @@ def test_typing_after_selected_last_segment_does_not_extend_it(engine):
     before = [(c.start, c.end, c.text) for c in s.constraints]
     s.type("c")
     assert [(c.start, c.end, c.text) for c in s.constraints] == before
+
+
+def test_raw_keys_last_on_first_page(engine):
+    s = _typed(engine, "1.")  # 會被當成 ㄅㄡ
+    s.open_candidates()
+    assert s.candidates[8].text == "1."
+    s.select(8)
+    assert s.text == "1."
