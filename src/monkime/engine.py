@@ -60,6 +60,14 @@ class Scorer(Protocol):
     def adjust(self, prev: str | None, seg: Segment) -> float: ...
 
 
+# 句尾標點與常接在它前面的語尾字（內建先驗；使用者模型另外學個人的搭配）。
+# 標點在詞後面才出現，所以把加分放在標點這一段，等於「後面接了 ？ 就回頭偏好 嗎」
+PUNCT_FINALS = {
+    "？": set("嗎呢麼么啥誰哪何"),
+    "！": set("啊呀啦喔耶哇唷囉呦"),
+}
+
+
 @dataclass(slots=True)
 class EngineConfig:
     toneless_penalty: float = 2.0  # 每個沒打聲調的音節的懲罰（評測調出來的值）
@@ -73,6 +81,7 @@ class EngineConfig:
     en_upper_base: float = 4.0  # 含大寫字母（按了 Shift）的片段，幾乎一定是英文
     space_cost: float = 1.0  # 空白原樣輸出
     literal_cost: float = 1.0  # 非 ASCII 字元（全形標點等）原樣輸出：不會是注音或英文
+    punct_final_bonus: float = 1.5  # 句尾標點前面是對應的語尾字（嗎？、啊！）
     en_hyphen_cost: float = 0.5  # 英文複合詞（top-down）每個連字號
     # 英文後直接接中文、不打空白時，在一段字母中切開的懲罰（見 english_edges）
     en_split_case: float = 0.5  # 大寫轉小寫（YT｜g）
@@ -393,6 +402,12 @@ class Engine:
 
     # ---- 解碼 ----
 
+    def _punct_bonus(self, prev: str | None, seg: Segment) -> float:
+        finals = PUNCT_FINALS.get(seg.text)
+        if finals is None or not prev or prev[-1] not in finals:
+            return 0.0
+        return self.config.punct_final_bonus
+
     def convert(
         self,
         keys: str,
@@ -452,14 +467,14 @@ class Engine:
                 target = hyps[seg.end]
                 for text, (cost, chain) in current:
                     new_cost = cost + seg.cost
-                    if scorer is not None or lm is not None:
+                    if scorer is not None or lm is not None or seg.text in PUNCT_FINALS:
                         p = chain[0].text if chain else prev
                         ak = (p, seg.text, seg.kind, seg.typo)
                         adj = adjust_memo.get(ak)
                         if adj is None:
                             adj = (scorer.adjust(p, seg) if scorer is not None else 0.0) + (
                                 lm.adjust(p, seg) if lm is not None else 0.0
-                            )
+                            ) - self._punct_bonus(p, seg)
                             adjust_memo[ak] = adj
                         new_cost += adj
                     new_text = text + seg.text

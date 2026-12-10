@@ -25,6 +25,11 @@ from .spacing import SpacingPolicy, find_boundaries
 _SKIP_KINDS = {"space", "raw"}
 
 
+def is_punct(seg: Segment) -> bool:
+    """全形標點（原樣輸出的單一非 ASCII 符號）。"""
+    return seg.kind == "raw" and len(seg.text) == 1 and ord(seg.text) > 127 and not seg.text.isalnum()
+
+
 @dataclass(slots=True)
 class LearnConfig:
     half_life: float = 3000.0  # 送出次數
@@ -158,6 +163,10 @@ class UserModel:
 
     def adjust(self, prev: str | None, seg: Segment) -> float:
         if seg.kind in _SKIP_KINDS:
+            if prev is not None and is_punct(seg):  # 標點只看前面接的詞（例：常打「嗎？」）
+                b = self.bi.data.get((prev, seg.text))
+                if b:
+                    return -self.config.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
             return 0.0
         t = seg.text
         typo = self._typo_bonus(seg) if seg.typo else 0.0
@@ -240,6 +249,9 @@ class UserModel:
         chars = 0
         for i, seg in enumerate(segments):
             if seg.kind in _SKIP_KINDS:
+                if prev is not None and is_punct(seg):
+                    self._add(self.bi, (prev, seg.text), cfg.accept_weight)
+                prev = None if seg.kind == "space" else prev
                 continue
             w = cfg.manual_weight if i in manual else cfg.accept_weight
             if seg.typo:
