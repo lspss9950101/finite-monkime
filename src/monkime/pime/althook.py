@@ -28,6 +28,9 @@ WH_KEYBOARD_LL = 13
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
 LLKHF_INJECTED = 0x10
 KEYEVENTF_KEYUP = 0x2
+# 自己送出的按鍵帶這個標記（dwExtraInfo）。不能用 LLKHF_INJECTED 判斷：
+# 遠端桌面、AutoHotkey 等送來的按鍵也有 INJECTED，會把使用者真的按的 Alt 一起跳過
+OWN_MARK = 0x4D4B4D45  # "MKME"
 INPUT_KEYBOARD = 1
 
 LRESULT = ctypes.c_ssize_t
@@ -57,7 +60,7 @@ class INPUT(ctypes.Structure):
 
 
 def send_key(vk: int, up: bool = False) -> None:
-    inp = INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=KEYBDINPUT(vk, 0, KEYEVENTF_KEYUP if up else 0, 0, 0)))
+    inp = INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=KEYBDINPUT(vk, 0, KEYEVENTF_KEYUP if up else 0, 0, OWN_MARK)))
     ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
 
 
@@ -127,7 +130,9 @@ class AltHook:
                     log.info("鍵盤攔截：收到第一個按鍵事件")
                 vk = kb.vkCode
                 # 回呼要很快：只有 Alt 與選字中的 Tab 需要判斷，其他直接放行
-                if (vk in ALT_KEYS or (self.holding and vk == VK_TAB)) and not kb.flags & LLKHF_INJECTED:
+                if (vk in ALT_KEYS or (self.holding and vk == VK_TAB)) and kb.dwExtraInfo != OWN_MARK:
+                    if vk in ALT_KEYS and wparam in (WM_KEYDOWN, WM_SYSKEYDOWN) and not self.holding:
+                        log.info("攔截看到 Alt（旗標 %#x）", kb.flags)
                     if self._handle(vk, wparam):
                         return 1  # 吃掉
         except Exception:
