@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+# 使用者學習資料（個人隱私，不進版控）
+user_data/
+*.userdb.json
+.vs/
+x64/
+Debug/
+Release/
