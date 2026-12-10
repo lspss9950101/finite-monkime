@@ -365,6 +365,7 @@ def _typed(engine, keys):
 def test_caret_moves_by_syllable_and_replaces_wrong_syllable(engine):
     s = _typed(engine, "ji3ru0 ")  # 我間：第二個字打錯了，想打「我們」
     assert s.units() == [0, 3, 7]
+    assert [(g.start, g.end) for g in s.segments()] == [(0, 3), (3, 7)]
     s.caret_left()
     assert s.caret_pos() == 3
     s.caret_right()
@@ -378,14 +379,14 @@ def test_caret_moves_by_syllable_and_replaces_wrong_syllable(engine):
 
 
 def test_backspace_in_middle_deletes_whole_syllable(engine):
-    s = _typed(engine, "su3cl3ji3")  # 你好我
-    assert s.units() == [0, 3, 6, 9] or len(s.units()) >= 3
+    s = _typed(engine, "su3cl3ji3")  # 你好我（「你好」是一個詞）
+    assert s.units() == [0, 3, 6, 9]
+    assert [(g.start, g.end) for g in s.segments()] == [(0, 6), (6, 9)]
     s.caret_home()
-    s.caret_right()
-    s.caret_right()
-    at = s.caret_pos()
-    s.backspace()  # 刪掉插入點前面的音節「好」
-    assert s.keys == "su3ji3" and s.caret_pos() == at - 3
+    s.caret_right()  # 方向鍵一次跳一個詞：跳過「你好」
+    assert s.caret_pos() == 6
+    s.backspace()  # 退格一次刪一個音節：刪掉「好」
+    assert s.keys == "su3ji3" and s.caret_pos() == 3
     s.delete_forward()  # 刪掉後面的「我」
     assert s.keys == "su3"
     s.caret_end()

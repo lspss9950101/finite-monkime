@@ -32,6 +32,7 @@ from ..session import Session
 from . import winctx
 from .althook import VK_F24, AltHook
 from .service import MonkimeService
+from .modes import ModeMemory
 from .settings import Settings, SettingsFile
 
 log = logging.getLogger("monkime.pime")
@@ -124,6 +125,7 @@ class Server:
         self.focus: MonkimeService | None = None  # 最後處理按鍵的 client
         self.hook: AltHook | None = None
         self.settings_file: SettingsFile | None = None
+        self.modes = ModeMemory()  # main() 換成有存檔的
         self.focus_hwnd = 0  # 當時的前景視窗
 
     def _new_service(self) -> MonkimeService:
@@ -134,6 +136,7 @@ class Server:
             icon_dir=self.icon_dir,
             app_lookup=winctx.foreground_app,
             on_commit=sh.mark_dirty,
+            modes=self.modes,
         )
 
     def composing_in_foreground(self) -> bool:
@@ -225,6 +228,7 @@ def main() -> None:
         settings = Settings()
         server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
         server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
+        server.modes = ModeMemory(data_dir() / "app_modes.json")
         server.settings_file.refresh(force=True)
         if sys.platform == "win32":
             # TSF 不送 Alt：組字中把 Alt 換成 F24 送給輸入法（見 althook.py）

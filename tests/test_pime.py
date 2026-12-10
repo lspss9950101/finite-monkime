@@ -338,3 +338,24 @@ def test_highlight_always_marks_current_segment_and_caret_follows(svc):
     assert r["compositionCursor"] < len(r["compositionString"])
     _, r = press(svc, ev(VK_END))
     assert r["compositionCursor"] == len(r["compositionString"])
+
+
+def test_mode_remembered_per_app(engine, tmp_path):
+    from monkime.pime.modes import ModeMemory
+
+    modes = ModeMemory(tmp_path / "app_modes.json")
+    app = ["windowsterminal.exe"]
+
+    def new():
+        svc = MonkimeService(Session(engine, UserModel()), app_lookup=lambda: app[0], modes=modes)
+        svc.handle({"method": "onActivate", "isKeyboardOpen": True})
+        return svc
+
+    svc = new()
+    assert not svc.english
+    svc.handle({"method": "onCommand", "id": 1, "type": 0})  # 在終端機切到英數
+    assert svc.english
+    assert ModeMemory(tmp_path / "app_modes.json").get("windowsterminal.exe") is True  # 有存檔
+    assert new().english  # 下次在終端機從英數開始
+    app[0] = "discord.exe"
+    assert not new().english  # 別的程式不受影響

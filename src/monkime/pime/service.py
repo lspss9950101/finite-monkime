@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render
+from .modes import ModeMemory
 from .settings import Settings
 from .keys import (
     VK_BACK,
@@ -81,12 +82,14 @@ class MonkimeService:
         icon_dir: str = "",
         app_lookup: Callable[[], str] | None = None,
         on_commit: Callable[[], None] | None = None,
+        modes: ModeMemory | None = None,
     ):
         self.s = session
         self.cfg = settings or Settings()
         self.icon_dir = icon_dir
         self.app_lookup = app_lookup
         self.on_commit = on_commit
+        self.modes = modes
         self.english = False
         self.page = 0
         self._shift_tap = False
@@ -144,6 +147,10 @@ class MonkimeService:
         self._reply["customizeUI"] = {**self.cfg.ui(), "candUseCursor": True}
         self._ui_version = self.cfg.version
         self._window = ""
+        if self.modes is not None and self.app_lookup is not None and not self.composing:
+            remembered = self.modes.get(self.app_lookup())  # 這個程式上次用的模式
+            if remembered is not None:
+                self.english = remembered
         if self.icon_dir:
             self._reply["addButton"] = [{
                 "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,
@@ -347,6 +354,8 @@ class MonkimeService:
         if self.composing:
             self._commit()
         self.english = not self.english
+        if self.modes is not None and self.app_lookup is not None:
+            self.modes.set(self.app_lookup(), self.english)
         if notify:
             self._message("英數" if self.english else "中文", 1)
         if self.icon_dir:
