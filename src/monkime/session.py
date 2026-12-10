@@ -289,9 +289,14 @@ class Session:
         seg = self.current_segment()
         if seg is None:
             return
-        self.candidates = self.engine.span_candidates(
+        cands = self.engine.span_candidates(
             self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg)
         )
+        # 照打的英數（如「1.」被當成 ㄅㄡ 時）放在第一頁最後一個（Tab 也可以直接換）
+        raw = self.keys[seg.start : seg.end]
+        if raw.strip() and all(c.text != raw for c in cands):
+            cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
+        self.candidates = cands
         self.highlight = 0
 
     def close_candidates(self) -> None:
