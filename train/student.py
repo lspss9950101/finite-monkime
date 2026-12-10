@@ -66,20 +66,41 @@ def build_sequence(vocab: Vocab, ctx: str, cand: str, max_len: int = MAX_LEN) ->
     return ids, mask
 
 
+class Attention(nn.Module):
+    """多頭自注意力。參數名稱與 nn.MultiheadAttention 相同（in_proj_weight、in_proj_bias、out_proj），
+    舊的權重可以直接載入；但不把 batch、長度寫死在形狀裡，匯出 ONNX 後可以吃任意長度。"""
+
+    def __init__(self, d_model: int, n_heads: int, dropout: float):
+        super().__init__()
+        self.n_heads = n_heads
+        self.in_proj_weight = nn.Parameter(torch.empty(3 * d_model, d_model))
+        self.in_proj_bias = nn.Parameter(torch.zeros(3 * d_model))
+        self.out_proj = nn.Linear(d_model, d_model)
+        self.dropout = dropout
+        nn.init.xavier_uniform_(self.in_proj_weight)
+
+    def forward(self, x: torch.Tensor, causal: torch.Tensor) -> torch.Tensor:
+        q, k, v = F.linear(x, self.in_proj_weight, self.in_proj_bias).chunk(3, dim=-1)
+        dh = q.shape[-1] // self.n_heads
+        q, k, v = (t.unflatten(-1, (self.n_heads, dh)).transpose(1, 2) for t in (q, k, v))  # (B, H, T, dh)
+        a = F.scaled_dot_product_attention(
+            q, k, v, attn_mask=causal, dropout_p=self.dropout if self.training else 0.0
+        )
+        return self.out_proj(a.transpose(1, 2).flatten(-2))
+
+
 class Block(nn.Module):
     def __init__(self, cfg: StudentConfig):
         super().__init__()
         self.ln1 = nn.LayerNorm(cfg.d_model)
-        self.attn = nn.MultiheadAttention(cfg.d_model, cfg.n_heads, dropout=cfg.dropout, batch_first=True)
+        self.attn = Attention(cfg.d_model, cfg.n_heads, cfg.dropout)
         self.ln2 = nn.LayerNorm(cfg.d_model)
         self.ff = nn.Sequential(
             nn.Linear(cfg.d_model, cfg.d_ff), nn.GELU(), nn.Linear(cfg.d_ff, cfg.d_model), nn.Dropout(cfg.dropout)
         )
 
     def forward(self, x: torch.Tensor, causal: torch.Tensor) -> torch.Tensor:
-        h = self.ln1(x)
-        a, _ = self.attn(h, h, h, attn_mask=causal, need_weights=False)
-        x = x + a
+        x = x + self.attn(self.ln1(x), causal)
         return x + self.ff(self.ln2(x))
 
 
@@ -105,7 +126,7 @@ class Student(nn.Module):
         t = ids.shape[1]
         pos = torch.arange(t, device=ids.device)
         x = self.drop(self.tok(ids) + self.pos(pos))
-        causal = torch.triu(torch.full((t, t), float("-inf"), device=ids.device), diagonal=1)
+        causal = torch.triu(torch.full((t, t), float("-inf"), device=ids.device, dtype=x.dtype), diagonal=1)
         for b in self.blocks:
             x = b(x, causal)
         return self.ln(x) @ self.tok.weight.T  # 輸出層與輸入 embedding 共用

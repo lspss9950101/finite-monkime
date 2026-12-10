@@ -121,9 +121,9 @@ def run(engine: Engine, cases: list[Case], latency: bool = False, show_errors: b
         if latency:
             for k in range(1, len(case.keys) + 1):
                 t0 = time.perf_counter()
-                engine.convert(case.keys[:k], n=1)
+                engine.convert(case.keys[:k], n=1, context="")
                 report.latencies_ms.append((time.perf_counter() - t0) * 1000)
-        best = engine.convert(case.keys, n=1)[0]
+        best = engine.convert(case.keys, n=1, context="")[0]
         ref, hyp = normalize(case.sentence), normalize(best.text)
         report.sentences += 1
         report.sentence_correct += hyp == ref
@@ -154,6 +154,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--noise", type=float, default=0.0, help="每個音節打錯的機率（模擬打錯）")
     parser.add_argument("--no-typo", action="store_true", help="關閉打錯校正")
     parser.add_argument("--no-lm", action="store_true", help="不用通用語言模型（data/chinese/bigram.tsv）")
+    parser.add_argument("--no-rerank", action="store_true", help="不用候選重排模型（data/reranker/）")
     args = parser.parse_args(argv)
 
     t0 = time.perf_counter()
@@ -176,7 +177,12 @@ def main(argv: list[str] | None = None) -> None:
     lm = None if args.no_lm else BigramLM.load()
     if lm is None and not args.no_lm:
         print("（沒有 data/chinese/bigram.tsv，不用通用語言模型）")
-    engine = Engine(d, en, EngineConfig(typo=not args.no_typo), lm=lm)
+    from .rerank import Reranker
+
+    rr = None if args.no_rerank else Reranker.load()
+    if rr is not None:
+        print("（使用候選重排模型 data/reranker/）")
+    engine = Engine(d, en, EngineConfig(typo=not args.no_typo), lm=lm, reranker=rr)
 
     for path in args.corpus:
         cases, skipped = load_cases(

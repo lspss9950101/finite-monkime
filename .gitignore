@@ -20,3 +20,5 @@ data/chinese/char_freq.tsv
 data/chinese/bigram.tsv
 # 維基新詞表（CC-BY-SA 4.0，由 scripts/build_new_words.py 產生，不進版控）
 data/chinese/wiki_words.tsv
+# 候選重排模型（由 train/ 在 GPU 機器上訓練，以維基訓練；不進版控）
+data/reranker/

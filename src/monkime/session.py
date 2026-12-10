@@ -59,6 +59,7 @@ class Session:
     highlight: int = 0
     picking: bool = False
     prev_context: str | None = None  # 組字區前面的最後一個詞（上一次送出的結尾或游標前文字）
+    context_text: str = ""  # 組字區前面已送出的文字（最後 64 字），給重排模型當前文
     last_commit: Committed | None = None
     _best: Candidate | None = None
 
@@ -68,7 +69,8 @@ class Session:
     def best(self) -> Candidate:
         if self._best is None:
             self._best = self.engine.convert(
-                self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context
+                self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context,
+                context=self.context_text,
             )[0]
         return self._best
 
@@ -283,6 +285,7 @@ class Session:
         self.last_commit = record
         self.reset()
         self.prev_context = last_word
+        self.context_text = (self.context_text + record.text)[-64:]
         return record.text
 
     def predict_next(self, n: int = 5) -> list[str]:

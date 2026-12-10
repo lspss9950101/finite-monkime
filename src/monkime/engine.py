@@ -94,9 +94,11 @@ class Engine:
         english: EnglishLexicon | None = None,
         config: EngineConfig | None = None,
         lm: Scorer | None = None,
+        reranker: object | None = None,
     ):
         self.dict = dictionary
         self.lm = lm  # 通用語言模型（lm.BigramLM），在使用者模型之外另外加減分
+        self.reranker = reranker  # 候選重排（rerank.Reranker），依前文重排前幾名整句候選
         self.english = english if english is not None else EnglishLexicon({})
         self.config = config or EngineConfig()
         from .typo import TypoTable
@@ -398,10 +400,12 @@ class Engine:
         constraints: list[Constraint] | tuple[Constraint, ...] = (),
         scorer: Scorer | None = None,
         prev: str | None = None,
+        context: str | None = None,
     ) -> list[Candidate]:
         """回傳最多 n 個整句候選（依成本低到高，文字不重複）。
 
         constraints：已確定的分段；scorer：使用者模型等加減分；prev：組字區之前的最後一個詞（上下文）。
+        context：組字區之前已送出的文字；有重排模型時用來重排前幾名候選。
         """
         if not keys:
             return [Candidate("", 0.0, [])]
@@ -463,7 +467,9 @@ class Engine:
                     if old is None or new_cost < old[0]:
                         target[new_text] = (new_cost, (seg, chain))
 
-        final = sorted(hyps[size].items(), key=lambda kv: kv[1][0])[:n]
+        rr = self.reranker if context is not None else None
+        k = max(n, rr.top_k) if rr is not None else n  # type: ignore[attr-defined]
+        final = sorted(hyps[size].items(), key=lambda kv: kv[1][0])[:k]
         results = []
         for text, (cost, chain) in final:
             segs: list[Segment] = []
@@ -472,6 +478,8 @@ class Engine:
                 chain = chain[1]
             segs.reverse()
             results.append(Candidate(text, cost, segs))
+        if rr is not None:
+            results = rr.rerank(context, results)[:n]  # type: ignore[attr-defined]
         return results
 
 
