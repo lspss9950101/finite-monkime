@@ -54,7 +54,8 @@ class Session:
     # 每段連續退格前的按鍵（打錯 -> 退格 -> 打對：送出時從這裡學打錯習慣）
     retyped_from: list[str] = field(default_factory=list)
     _backspacing: bool = False
-    cursor: int = 0  # 目前分段的起點（按鍵位置）
+    cursor: int = 0  # 目前分段裡的某個按鍵位置（決定哪一段是「目前分段」）
+    caret: int | None = None  # 插入點（按鍵位置，落在音節邊界）；None 表示在最後面
     candidates: list[Segment] | None = None
     highlight: int = 0
     picking: bool = False
@@ -94,6 +95,44 @@ class Session:
         segs = self.segments()
         return segs[self.cursor_index()] if segs else None
 
+    def caret_pos(self) -> int:
+        return len(self.keys) if self.caret is None else min(self.caret, len(self.keys))
+
+    def units(self) -> list[int]:
+        """插入點可以停的位置：分段邊界，以及中文分段裡每個音節的邊界（由小到大，含 0 與結尾）。"""
+        bounds = {0, len(self.keys)}
+        for seg in self.segments():
+            bounds.update((seg.start, seg.end))
+            if seg.kind != "zh" or len(seg.reading) < 2:
+                continue
+            pos, inner = seg.start, []
+            for syl in seg.reading:  # 照實際打的音節切按鍵：音節的符號數，後面接聲調鍵就一起算
+                pos += sum(1 for ch in syl if ch not in "ˉˊˇˋ˙")
+                if pos < seg.end and self.keys[pos] in KEY_TO_TONE:
+                    pos += 1
+                inner.append(pos)
+            if pos == seg.end:  # 對不起來（理論上不會）就只用分段邊界
+                bounds.update(inner)
+        return sorted(bounds)
+
+    def caret_text_pos(self) -> int:
+        """插入點在組字文字裡的位置（字元）。"""
+        caret = self.caret_pos()
+        segs = self.segments()
+        policy = self.user.spacing_policy() if self.user is not None else SpacingPolicy()
+        done = [s for s in segs if s.end <= caret]
+        pos = len(render(done, self.keys, policy))
+        inside = next((s for s in segs if s.start < caret < s.end), None)
+        if inside is not None and inside.kind == "zh":  # 中文分段一個音節一個字
+            if len(done) < len(segs) and done and render(segs[: len(done) + 1], self.keys, policy)[pos:pos + 1] == " ":
+                pos += 1
+            pos += sum(1 for u in self.units() if inside.start < u <= caret)
+        return min(pos, len(self.text))
+
+    def _set_caret(self, pos: int) -> None:
+        self.caret = None if pos >= len(self.keys) else pos
+        self.cursor = max(pos - 1, 0)  # 目前分段：插入點前面那個字所在的分段
+
     def view(self) -> View:
         return View(self.text, self.segments(), self.cursor_index(), self.candidates, self.highlight, self.picking)
 
@@ -116,22 +155,76 @@ class Session:
 
     def type(self, key: str) -> None:
         self._backspacing = False
-        self.keys += key
-        self.cursor = len(self.keys) - 1
+        at = self.caret_pos()
+        self.keys = self.keys[:at] + key + self.keys[at:]
+        self._shift(at, at, len(key))
+        self._set_caret(at + len(key))
         self._changed()
 
+    def _shift(self, start: int, end: int, delta: int) -> None:
+        """按鍵 [start, end) 換成 end-start+delta 個鍵（插入時 start == end）：之後的約束跟著移，被碰到的丟掉。
+
+        插入點剛好在約束的結尾：約束不變（新鍵在它後面）；剛好在開頭：整段往後移。
+        """
+        def keep(a: int, b: int) -> bool:
+            return b <= start or a >= end
+
+        def move(a: int, b: int) -> tuple[int, int]:
+            return (a + delta, b + delta) if a >= end else (a, b)
+
+        self.constraints = [
+            replace(c, start=move(c.start, c.end)[0], end=move(c.start, c.end)[1])
+            for c in self.constraints if keep(c.start, c.end)
+        ]
+        self.manual = {move(a, b) for a, b in self.manual if keep(a, b)}
+
     def backspace(self) -> None:
+        """在最後面：刪一個鍵（打到一半的音節可以一鍵一鍵改）；在中間：刪掉插入點前面的整個音節。"""
         if not self.keys:
             return
         if not self._backspacing:
             self._backspacing = True
             self.retyped_from = [*self.retyped_from[-4:], self.keys]
-        self.keys = self.keys[:-1]
-        n = len(self.keys)
-        self.constraints = [c for c in self.constraints if c.end <= n]
-        self.manual = {m for m in self.manual if m[1] <= n}
-        self.cursor = min(self.cursor, max(n - 1, 0))
+        at = self.caret_pos()
+        if at == 0:
+            return
+        start = at - 1 if self.caret is None else max(u for u in self.units() if u < at)
+        self._delete(start, at)
+
+    def delete_forward(self) -> None:
+        """Delete：刪掉插入點後面的音節。"""
+        at = self.caret_pos()
+        if at >= len(self.keys):
+            return
+        self._delete(at, min(u for u in self.units() if u > at))
+
+    def _delete(self, start: int, end: int) -> None:
+        self.keys = self.keys[:start] + self.keys[end:]
+        self._shift(start, end, start - end)
+        self._set_caret(start)
         self._changed()
+
+    def caret_left(self) -> None:
+        at = self.caret_pos()
+        before = [u for u in self.units() if u < at]
+        if before:
+            self._set_caret(before[-1])
+            self.candidates = None
+
+    def caret_right(self) -> None:
+        at = self.caret_pos()
+        after = [u for u in self.units() if u > at]
+        if after:
+            self._set_caret(after[0])
+            self.candidates = None
+
+    def caret_home(self) -> None:
+        self._set_caret(0)
+        self.candidates = None
+
+    def caret_end(self) -> None:
+        self._set_caret(len(self.keys))
+        self.candidates = None
 
     # ---- 分段移動與斷詞 ----
 
@@ -218,6 +311,8 @@ class Session:
         self.manual = {m for m in self.manual if m[1] <= chosen.start or m[0] >= chosen.end}
         self.manual.add((chosen.start, chosen.end))
         self.cursor = chosen.start
+        if self.caret is not None:  # 插入點移到選好的那段後面（還是同一段被選著）
+            self._set_caret(chosen.end)
         self._changed()
 
     def toggle_raw(self) -> None:
@@ -338,6 +433,7 @@ class Session:
         self.manual = set()
         self.rejected = []
         self.cursor = 0
+        self.caret = None
         self._changed()
 
     def cancel(self) -> None:
