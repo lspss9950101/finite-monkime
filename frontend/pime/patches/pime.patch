@@ -1,0 +1,120 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index acdc04f..3ee5ee4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -8,6 +8,11 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+ 
+ project(PIME)
+ 
++# finite-monkime：原始碼是 UTF-8（有中文註解），MSVC 預設照系統字碼頁讀
++if(MSVC)
++    add_compile_options(/utf-8)
++endif()
++
+ # load current number from file
+ file(READ "version.txt" PIME_VERSION)
+ # we use semantic versioning: <major>.<minor>.<patch>[-<some suffix>]
+@@ -31,7 +36,8 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/libIME2)
+ add_subdirectory(${PROJECT_SOURCE_DIR}/PIMETextService)
+ 
+ # only build the following components for 32-bit x86 platform
+-if("${CMAKE_SIZEOF_VOID_P}" EQUAL "4")
++option(PIME_DLL_ONLY "只編 PIMETextService.dll（不編 Rust 的啟動器）" OFF)
++if("${CMAKE_SIZEOF_VOID_P}" EQUAL "4" AND NOT PIME_DLL_ONLY)
+     include(FetchContent)
+ 
+     FetchContent_Declare(
+@@ -42,7 +48,7 @@ if("${CMAKE_SIZEOF_VOID_P}" EQUAL "4")
+     FetchContent_MakeAvailable(Corrosion)
+ 
+     add_subdirectory(${PROJECT_SOURCE_DIR}/PIMELauncher)
+-endif("${CMAKE_SIZEOF_VOID_P}" EQUAL "4")
++endif()
+ 
+ include(CTest)
+ 
+diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
+index 8b4e4a7..f3f8356 100644
+--- a/PIMETextService/PIMEClient.cpp
++++ b/PIMETextService/PIMEClient.cpp
+@@ -25,6 +25,8 @@
+ #include <nlohmann/json.hpp>
+ 
+ #include "PIMETextService.h"
++#include "libIME2/src/DrawUtils.h"
++#include "libIME2/src/DisplayAttributeInfo.h"
+ #include <VersionHelpers.h> // Provided by Windows SDK >= 8.1
+ #include <algorithm>
+ #include <cctype>
+@@ -119,6 +121,28 @@ void Client::updateUI(json& data) {
+ 			textService_->setCandUseCursor(value.get<bool>());
+ 		}
+ 	}
++	// finite-monkime：主題色（"#rrggbb"）與深淺色（"system" / "light" / "dark"）
++	auto accentIt = data.find("candAccentColor");
++	auto themeIt = data.find("candTheme");
++	if (accentIt != data.end() || themeIt != data.end()) {
++		static COLORREF accent = RGB(39, 145, 101);
++		static int mode = 0;
++		if (accentIt != data.end() && accentIt->is_string()) {
++			std::string hex = accentIt->get<std::string>();
++			if (hex.size() == 7 && hex[0] == '#') {
++				unsigned long v = strtoul(hex.c_str() + 1, nullptr, 16);
++				accent = RGB((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
++			}
++		}
++		if (themeIt != data.end() && themeIt->is_string()) {
++			std::string t = themeIt->get<std::string>();
++			mode = t == "light" ? 1 : t == "dark" ? 2 : 0;
++		}
++		::SetImeThemeOverride(mode, accent);
++		// 選字中範圍的底色也跟著主題色
++		if (auto* target = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->targetAttrib()))
++			target->setBackgroundColor(accent);
++	}
+ }
+ 
+ void Client::updateSelectionKeys(json& msg) {
+@@ -226,6 +250,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+ 			textService_->setCompositionCursor(session, fixedCursorPos);
+ 		}
+ 	}
++	// finite-monkime：選字中的範圍 [start, end)（字元位置，同 compositionCursor）
++	auto& highlightVal = msg["compositionHighlight"];
++	if (!emptyComposition && highlightVal.is_array() && highlightVal.size() == 2
++		&& highlightVal[0].is_number_integer() && highlightVal[1].is_number_integer()
++		&& textService_->isComposing()) {
++		if (!hasCompositionString)
++			compositionString = textService_->compositionString(session);
++		const int start = compositionCursorToUtf16Position(compositionString, highlightVal[0].get<int>());
++		const int end = compositionCursorToUtf16Position(compositionString, highlightVal[1].get<int>());
++		textService_->setCompositionHighlight(session, start, end);
++	}
+ 	if (endComposition) {
+ 		textService_->endComposition(session->context());
+ 	}
+diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
+index 3e09587..05eba80 100644
+--- a/PIMETextService/PIMEImeModule.cpp
++++ b/PIMETextService/PIMEImeModule.cpp
+@@ -44,10 +44,19 @@ const GUID g_textServiceClsid =
+ static const GUID g_inputDisplayAttributeGuid = 
+ { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
+ 
++// finite-monkime：選字中的範圍（主題色底、白字）
++static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
++
+ static std::vector<Ime::ComPtr<Ime::DisplayAttributeInfo>> createDisplayAttrInfos() {
+     auto inputAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_inputDisplayAttributeGuid);
+     inputAttrib->setLineStyle(TF_LS_DOT);
+-	return {std::move(inputAttrib)};
++    auto targetAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_targetDisplayAttributeGuid);
++    targetAttrib->setTextColor(RGB(255, 255, 255));
++    targetAttrib->setBackgroundColor(RGB(39, 145, 101));  // #279165
++    targetAttrib->setLineStyle(TF_LS_NONE);
++    targetAttrib->setAttrInfo(TF_ATTR_TARGET_CONVERTED);
++    targetAttrib->setDescription(L"Target");
++	return {std::move(inputAttrib), std::move(targetAttrib)};
+ }
+ 
+ }

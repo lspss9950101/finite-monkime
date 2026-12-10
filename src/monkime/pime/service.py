@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render
+from .settings import Settings
 from .keys import (
     VK_BACK,
     VK_CAPITAL,
@@ -68,19 +69,6 @@ PUNCT = {
 
 
 @dataclass
-class Settings:
-    sel_keys: str = "123456789"
-    cand_font_name: str = "Microsoft JhengHei UI"
-    cand_font_size: int = 16
-    # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24
-    pick_key: int = VK_MENU
-    # 候選沒開時，在候選視窗顯示實際打的注音／英文（原始輸入）。用候選視窗而不是訊息視窗：
-    # PIME 每次顯示訊息都會重建視窗（會閃），候選視窗則是同一個視窗只換內容
-    show_reading: bool = True
-    ctrl_punct: bool = True  # Ctrl+按鍵輸入標點（會蓋過程式的 Ctrl+, Ctrl+[ 等快捷鍵）
-
-
-@dataclass
 class _Reply:
     data: dict = field(default_factory=dict)
 
@@ -104,6 +92,7 @@ class MonkimeService:
         self._shift_tap = False
         self._just_committed = False
         self._window = ""  # 候選視窗目前的用途："" 沒開、"reading" 原始輸入、"cands" 選字
+        self._ui_version = -1  # 已經送給 PIME 的外觀設定版本（設定檔改了就重送）
         self._reading = ""  # 候選視窗顯示中的原始輸入
         self._reply: dict = {}
 
@@ -150,10 +139,9 @@ class MonkimeService:
 
     def on_activate(self) -> None:
         self._reply["setSelKeys"] = self.cfg.sel_keys
-        self._reply["customizeUI"] = {
-            "candFontName": self.cfg.cand_font_name, "candFontSize": self.cfg.cand_font_size,
-            "candPerRow": 1, "candUseCursor": True,
-        }
+        self._reply["customizeUI"] = {**self.cfg.ui(), "candUseCursor": True}
+        self._ui_version = self.cfg.version
+        self._window = ""
         if self.icon_dir:
             self._reply["addButton"] = [{
                 "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,
@@ -383,6 +371,10 @@ class MonkimeService:
 
     def _update(self, ret: bool) -> bool:
         s = self.s
+        if self._ui_version != self.cfg.version:  # 設定檔改了：重送外觀，候選視窗也重新設定一次
+            self._reply["customizeUI"] = {**self.cfg.ui(), **self._reply.get("customizeUI", {})}
+            self._ui_version = self.cfg.version
+            self._window = ""
         if not s.keys:
             self._reply["compositionString"] = ""
             self._reply["compositionCursor"] = 0
@@ -392,9 +384,14 @@ class MonkimeService:
         text = s.text
         segs = s.segments()
         policy = s.user.spacing_policy() if s.user is not None else SpacingPolicy()
-        cursor = len(render(segs[: s.cursor_index() + 1], s.keys, policy)) if segs else len(text)
+        idx = s.cursor_index()
+        cursor = len(render(segs[: idx + 1], s.keys, policy)) if segs else len(text)
         self._reply["compositionString"] = text
         self._reply["compositionCursor"] = min(cursor, len(text))
+        # 選字中的範圍（主題色底，需要 finite-monkime 版的 PIME DLL）：候選開著、或游標移到前面的分段時
+        if segs and (s.candidates or idx < len(segs) - 1):
+            start = len(render(segs[:idx], s.keys, policy))
+            self._reply["compositionHighlight"] = [min(start, len(text)), min(cursor, len(text))]
         if s.candidates:
             if self._window != "cands":
                 self._window_mode(self.cfg.sel_keys, cursor=True)
@@ -418,4 +415,4 @@ class MonkimeService:
 
     def _window_mode(self, sel_keys: str, cursor: bool) -> None:
         self._reply["setSelKeys"] = sel_keys
-        self._reply["customizeUI"] = {"candUseCursor": cursor}
+        self._reply.setdefault("customizeUI", {})["candUseCursor"] = cursor

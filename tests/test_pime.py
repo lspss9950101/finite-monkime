@@ -203,7 +203,7 @@ def test_server_survives_bad_request(engine, tmp_path):
 def test_reading_shows_typed_bopomofo_and_english(svc):
     _, r = press(svc, char_ev("j"))
     assert r["candidateList"] == ["ㄨ"] and r["showCandidates"] is True
-    assert r["setSelKeys"] == " " and r["customizeUI"] == {"candUseCursor": False}
+    assert r["setSelKeys"] == " " and r["customizeUI"]["candUseCursor"] is False
     r = type_keys(svc, "i3ap")
     assert r["candidateList"] == ["ㄨㄛˇ ㄇㄣ"] and "setSelKeys" not in r
     press(svc, ev(VK_ESCAPE))
@@ -214,7 +214,7 @@ def test_reading_shows_typed_bopomofo_and_english(svc):
 def test_reading_and_candidates_share_window(svc):
     type_keys(svc, "ji3ap")
     _, r = press(svc, ev(VK_DOWN))  # 改成選字：換選字鍵、反白
-    assert r["setSelKeys"] == "123456789" and r["customizeUI"] == {"candUseCursor": True}
+    assert r["setSelKeys"] == "123456789" and r["customizeUI"]["candUseCursor"] is True
     assert len(r["candidateList"]) >= 2
     _, r = press(svc, ev(VK_ESCAPE))  # 回到原始輸入
     assert r["candidateList"] == ["ㄨㄛˇ ㄇㄣ"] and r["setSelKeys"] == " "
@@ -268,3 +268,49 @@ def test_ctrl_punctuation_off_in_english_and_setting(svc):
         assert press(svc, ev(0xBC, down=(VK_CONTROL,)))[0] is False
     finally:
         svc.cfg.ctrl_punct = True
+
+
+def test_composition_highlight_marks_selecting_segment(svc):
+    r = type_keys(svc, "ji3ap")
+    assert "compositionHighlight" not in r  # 一般打字不標
+    _, r = press(svc, ev(VK_DOWN))
+    assert r["compositionHighlight"] == [0, 2]  # 「我們」整段在選字
+    press(svc, ev(VK_ESCAPE))
+    r = type_keys(svc, "ru8")  # 我們家
+    _, r = press(svc, ev(VK_LEFT))  # 移到前一段
+    start, end = r["compositionHighlight"]
+    assert 0 <= start < end <= len(r["compositionString"]) and end < len(r["compositionString"])
+
+
+def test_settings_file_applies_and_validates(tmp_path):
+    import json as _json
+
+    from monkime.pime.settings import Settings, SettingsFile
+
+    st = Settings()
+    f = SettingsFile(tmp_path / "settings.json", st)
+    assert f.refresh(force=True)  # 沒有檔案：寫入預設值並套用
+    assert _json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["accent_color"] == "#279165"
+    (tmp_path / "settings.json").write_text(
+        _json.dumps({"font_size": 14, "accent_color": "#123abc", "theme": "dark", "sel_keys": "asdf", "bad": 1,
+                     "show_reading": "yes"}), encoding="utf-8")
+    import os
+
+    os.utime(tmp_path / "settings.json", (1, 1))  # 讓 mtime 一定不同
+    assert f.refresh(force=True)
+    assert (st.font_size, st.accent_color, st.theme, st.sel_keys) == (14, "#123abc", "dark", "asdf")
+    assert st.show_reading is True  # 格式不對：用預設
+    assert st.ui()["candAccentColor"] == "#123abc" and st.ui()["candTheme"] == "dark"
+
+
+def test_settings_change_resends_ui(engine):
+    from monkime.pime.settings import Settings
+
+    st = Settings()
+    svc = MonkimeService(Session(engine, UserModel()), settings=st)
+    svc.handle({"method": "onActivate", "isKeyboardOpen": True})
+    r = type_keys(svc, "ji3")
+    assert "candAccentColor" not in r.get("customizeUI", {})
+    st.accent_color, st.version = "#000000", st.version + 1
+    _, r = press(svc, char_ev("a"))
+    assert r["customizeUI"]["candAccentColor"] == "#000000" and r["setSelKeys"] == " "

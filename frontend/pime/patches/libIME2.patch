@@ -1,0 +1,492 @@
+diff --git a/src/CandidateWindow.cpp b/src/CandidateWindow.cpp
+index db2898c..88eccf6 100644
+--- a/src/CandidateWindow.cpp
++++ b/src/CandidateWindow.cpp
+@@ -189,119 +189,83 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp , LPARAM lp) {
+ }
+ 
+ void CandidateWindow::onPaint(WPARAM wp, LPARAM lp) {
+-    // TODO: check isImmersive_, and draw the window differently
+-    // in Windows 8 app immersive mode to follow windows 8 UX guidelines
++    // finite-monkime：先畫在記憶體裡再一次貼上（不閃），Windows 11 風格
+     PAINTSTRUCT ps;
+     BeginPaint(hwnd_, &ps);
+-    HDC hDC = ps.hdc;
+-    HFONT oldFont;
+     RECT rc;
+-
+-    oldFont = (HFONT)SelectObject(hDC, font_);
+-
+-    GetClientRect(hwnd_,&rc);
+-    SetTextColor(hDC, GetSysColor(COLOR_WINDOWTEXT));
+-    SetBkColor(hDC, GetSysColor(COLOR_WINDOW));
+-
+-    // paint window background and border
+-    // draw a flat black border in Windows 8 app immersive mode
+-    // draw a 3d border in desktop mode
+-    if(isImmersive()) {
+-        HPEN pen = ::CreatePen(PS_SOLID, 3, RGB(0, 0, 0));
+-        HGDIOBJ oldPen = ::SelectObject(hDC, pen);
+-        ::Rectangle(hDC, rc.left, rc.top, rc.right, rc.bottom);
+-        ::SelectObject(hDC, oldPen);
+-        ::DeleteObject(pen);
+-    }
+-    else {
+-        // draw a 3d border in desktop mode
+-        ::FillSolidRect(ps.hdc, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, GetSysColor(COLOR_WINDOW));
+-        ::Draw3DBorder(hDC, &rc, GetSysColor(COLOR_3DFACE), 0);
++    GetClientRect(hwnd_, &rc);
++    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
++    HDC mem = ::CreateCompatibleDC(ps.hdc);
++    HBITMAP bmp = ::CreateCompatibleBitmap(ps.hdc, w, h);
++    HGDIOBJ oldBmp = ::SelectObject(mem, bmp);
++
++    ImeTheme theme = CurrentImeTheme();
++    modernFrame_ = ApplyModernFrame(hwnd_, theme);
++    ::FillSolidRect(mem, 0, 0, w, h, theme.bg);
++    if (!modernFrame_)
++        DrawFlatBorder(mem, rc, theme.border);
++
++    HGDIOBJ oldFont = ::SelectObject(mem, font_);
++    ::SetBkMode(mem, TRANSPARENT);
++    for (int i = 0, n = items_.size(); i < n; ++i) {
++        RECT item;
++        itemRect(i, item);
++        paintItem(mem, i, item.left, item.top);
+     }
++    ::SelectObject(mem, oldFont);
+ 
+-    // paint items
+-    int col = 0;
+-    int x = margin_, y = margin_;
+-    for(int i = 0, n = items_.size(); i < n; ++i) {
+-        paintItem(hDC, i, x, y);
+-        ++col; // go to next column
+-        if(col >= candPerRow_) {
+-            col = 0;
+-            x = margin_;
+-            y += itemHeight_ + rowSpacing_;
+-        }
+-        else {
+-            x += colSpacing_ + selKeyWidth_ + textWidth_;
+-        }
+-    }
+-    SelectObject(hDC, oldFont);
++    ::BitBlt(ps.hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
++    ::SelectObject(mem, oldBmp);
++    ::DeleteObject(bmp);
++    ::DeleteDC(mem);
+     EndPaint(hwnd_, &ps);
+ }
+ 
+ void CandidateWindow::recalculateSize() {
+-    if(items_.empty()) {
+-        resize(margin_ * 2, margin_ * 2);
+-    }
+-
+     HDC hDC = ::GetWindowDC(hwnd());
+-    int height = 0;
+-    int width = 0;
++    // 間距跟著螢幕縮放（字型大小已經是）
++    margin_ = ScaleForDC(hDC, 4);
++    padX_ = ScaleForDC(hDC, 10);
++    padY_ = ScaleForDC(hDC, 4);
++    rowSpacing_ = ScaleForDC(hDC, 2);
++    colSpacing_ = ScaleForDC(hDC, 2);
+     selKeyWidth_ = 0;
+     textWidth_ = 0;
+     itemHeight_ = 0;
+ 
+     HGDIOBJ oldFont = ::SelectObject(hDC, font_);
+-    vector<wstring>::const_iterator it;
+-    for(int i = 0, n = items_.size(); i < n; ++i) {
+-        SIZE selKeySize = { 0 };
+-        int lineHeight = 0;
+-        // the selection key string
+-        if (!selKeys_.empty()) {
+-            wchar_t selKey[] = L"?. ";
+-            selKey[0] = (static_cast<size_t>(i) < selKeys_.size()) ? selKeys_[i] : L' ';
+-            ::GetTextExtentPoint32W(hDC, selKey, 3, &selKeySize);
+-            if(selKeySize.cx > selKeyWidth_)
+-                selKeyWidth_ = selKeySize.cx;
+-        }
+-
+-        // the candidate string
+-        SIZE candidateSize;
+-        wstring& item = items_.at(i);
+-        ::GetTextExtentPoint32W(hDC, item.c_str(), item.length(), &candidateSize);
+-        if(candidateSize.cx > textWidth_)
+-            textWidth_ = candidateSize.cx;
+-        int itemHeight = max(candidateSize.cy, selKeySize.cy);
+-        if(itemHeight > itemHeight_)
+-            itemHeight_ = itemHeight;
++    // 選字鍵只畫字（不畫「1. 」的點）；全部是空白時（只是顯示文字）不留選字鍵欄
++    bool hasSelKey = false;
++    for (size_t i = 0; i < items_.size() && i < selKeys_.size(); ++i) {
++        if (selKeys_[i] != L' ')
++            hasSelKey = true;
++    }
++    if (hasSelKey) {
++        SIZE keySize = { 0 };
++        ::GetTextExtentPoint32W(hDC, L"8", 1, &keySize);
++        selKeyWidth_ = keySize.cx + ScaleForDC(hDC, 8);
++    }
++    int textHeight = 0;
++    for (const auto& item : items_) {
++        SIZE size = { 0 };
++        ::GetTextExtentPoint32W(hDC, item.c_str(), item.length(), &size);
++        textWidth_ = (std::max)(textWidth_, (int)size.cx);
++        textHeight = (std::max)(textHeight, (int)size.cy);
+     }
+     ::SelectObject(hDC, oldFont);
+     ::ReleaseDC(hwnd(), hDC);
+ 
+-    if(items_.empty()) {
++    if (items_.empty()) {
+         resize(0, 0);
+         return;
+     }
+-    int safeCandPerRow = candPerRow_ > 0 ? candPerRow_ : 1;
+-
+-    if(items_.size() <= (size_t)safeCandPerRow) {
+-        width = items_.size() * (selKeyWidth_ + textWidth_);
+-        if (items_.size() > 1) {
+-            width += colSpacing_ * (items_.size() - 1);
+-        }
+-        width += margin_ * 2;
+-        height = itemHeight_ + margin_ * 2;
+-    }
+-    else {
+-        width = safeCandPerRow * (selKeyWidth_ + textWidth_);
+-        if (safeCandPerRow > 1) {
+-            width += colSpacing_ * (safeCandPerRow - 1);
+-        }
+-        width += margin_ * 2;
+-        int rowCount = items_.size() / safeCandPerRow;
+-        if(items_.size() % safeCandPerRow)
+-            ++rowCount;
+-        height = itemHeight_ * rowCount + rowSpacing_ * (rowCount - 1) + margin_ * 2;
+-    }
++    itemHeight_ = textHeight + padY_ * 2;
++    const int itemWidth = selKeyWidth_ + textWidth_ + padX_ * 2;
++    const int perRow = candPerRow_ > 0 ? candPerRow_ : 1;
++    const int cols = (std::min)((int)items_.size(), perRow);
++    const int rows = ((int)items_.size() + perRow - 1) / perRow;
++    const int width = cols * itemWidth + (cols - 1) * colSpacing_ + margin_ * 2;
++    const int height = rows * itemHeight_ + (rows - 1) * rowSpacing_ + margin_ * 2;
+     resize(width, height);
+ }
+ 
+@@ -375,42 +339,37 @@ void CandidateWindow::setUseCursor(bool use) {
+ }
+ 
+ void CandidateWindow::paintItem(HDC hDC, int i,  int x, int y) {
+-    RECT textRect = {x, y, 0, y + itemHeight_};
+-    if (!selKeys_.empty() && selKeyWidth_ > 0) {
+-        wchar_t selKey[] = L"?. ";
+-        selKey[0] = (static_cast<size_t>(i) < selKeys_.size()) ? selKeys_[i] : L' ';
+-        textRect.right = textRect.left + selKeyWidth_;
+-        // FIXME: make the color of strings configurable.
+-        COLORREF selKeyColor = RGB(0, 0, 255);
+-        COLORREF oldColor = ::SetTextColor(hDC, selKeyColor);
+-        // paint the selection key
+-        ::ExtTextOut(hDC, textRect.left, textRect.top, ETO_OPAQUE, &textRect, selKey, 3, NULL);
+-        ::SetTextColor(hDC, oldColor); // restore text color
+-        textRect.left += selKeyWidth_;
++    // finite-monkime：反白是淡色圓角底加左側強調色細條；選字鍵是灰色的字
++    ImeTheme theme = CurrentImeTheme();
++    RECT box = { x, y, x + selKeyWidth_ + textWidth_ + padX_ * 2, y + itemHeight_ };
++    if (useCursor_ && i == currentSel_) {
++        const int radius = ScaleForDC(hDC, 4);
++        FillRoundRect(hDC, box, radius, theme.hilite);
++        const int barW = (std::max)(2, ScaleForDC(hDC, 3));
++        const int barH = itemHeight_ / 2;
++        RECT bar = { box.left, box.top + (itemHeight_ - barH) / 2, box.left + barW, box.top + (itemHeight_ + barH) / 2 };
++        FillRoundRect(hDC, bar, barW / 2, theme.accent);
+     }
+-
+-    // paint the candidate string
+-    wstring& item = items_.at(i);
+-    textRect.right = textRect.left + textWidth_;
+-    // paint the candidate string
+-    ::ExtTextOut(hDC, textRect.left, textRect.top, ETO_OPAQUE, &textRect, item.c_str(), item.length(), NULL);
+-
+-    if(useCursor_ && i == currentSel_) { // invert the selected item
+-        int left = textRect.left; // - selKeyWidth_;
+-        int top = textRect.top;
+-        int width = textRect.right - left;
+-        int height = itemHeight_;
+-        ::BitBlt(hDC, left, top, width, itemHeight_, hDC, left, top, NOTSRCCOPY);
++    int tx = box.left + padX_;
++    const int ty = box.top + padY_;
++    if (selKeyWidth_ > 0 && static_cast<size_t>(i) < selKeys_.size() && selKeys_[i] != L' ') {
++        ::SetTextColor(hDC, theme.subtext);
++        ::TextOutW(hDC, tx, ty, &selKeys_[i], 1);
+     }
++    tx += selKeyWidth_;
++    wstring& item = items_.at(i);
++    ::SetTextColor(hDC, theme.text);
++    ::TextOutW(hDC, tx, ty, item.c_str(), item.length());
+ }
+ 
+ void CandidateWindow::itemRect(int i, RECT& rect) {
+     const int candPerRow = (std::max)(1, candPerRow_);
+-    int row = i / candPerRow;
+-    int col = i % candPerRow;
+-    rect.left = margin_ + col * (selKeyWidth_ + textWidth_ + colSpacing_);
++    const int row = i / candPerRow;
++    const int col = i % candPerRow;
++    const int itemWidth = selKeyWidth_ + textWidth_ + padX_ * 2;
++    rect.left = margin_ + col * (itemWidth + colSpacing_);
+     rect.top = margin_ + row * (itemHeight_ + rowSpacing_);
+-    rect.right = rect.left + (selKeyWidth_ + textWidth_);
++    rect.right = rect.left + itemWidth;
+     rect.bottom = rect.top + itemHeight_;
+ }
+ 
+diff --git a/src/CandidateWindow.h b/src/CandidateWindow.h
+index 2ea3635..c13b69c 100644
+--- a/src/CandidateWindow.h
++++ b/src/CandidateWindow.h
+@@ -123,6 +123,10 @@ private:
+     int currentSel_;
+     bool hasResult_;
+     bool useCursor_;
++    // finite-monkime：Windows 11 風格
++    int padX_ = 0;  // 每個候選左右的內距
++    int padY_ = 0;  // 每個候選上下的內距
++    bool modernFrame_ = false;  // DWM 畫圓角與邊框（Win11）；否則自己畫邊框
+ };
+ 
+ }
+diff --git a/src/DrawUtils.cpp b/src/DrawUtils.cpp
+index 44c77b1..0d6b039 100644
+--- a/src/DrawUtils.cpp
++++ b/src/DrawUtils.cpp
+@@ -58,4 +58,88 @@ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int s
+     BitBlt(dc, x, y, w, h, memdc, srcx, srcy, SRCCOPY);
+     SelectObject(memdc, oldobj);
+     DeleteDC(memdc);
+-}
+\ No newline at end of file
++}
++
++// ---- finite-monkime：Windows 11 風格 ----
++#include <dwmapi.h>
++#pragma comment(lib, "dwmapi.lib")
++
++static DWORD ReadUserDword(const wchar_t* path, const wchar_t* name, DWORD def) {
++    DWORD value = 0, size = sizeof(value);
++    if (::RegGetValueW(HKEY_CURRENT_USER, path, name, RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS)
++        return value;
++    return def;
++}
++
++static int g_themeMode = 0;
++static COLORREF g_accent = RGB(39, 145, 101);  // #279165
++
++void SetImeThemeOverride(int mode, COLORREF accent) {
++    g_themeMode = mode;
++    g_accent = accent;
++}
++
++static COLORREF MixColor(COLORREF a, COLORREF b, int percentA) {
++    auto mix = [percentA](int x, int y) { return (x * percentA + y * (100 - percentA)) / 100; };
++    return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
++}
++
++ImeTheme CurrentImeTheme() {
++    ImeTheme t;
++    if (g_themeMode == 1)
++        t.dark = false;
++    else if (g_themeMode == 2)
++        t.dark = true;
++    else
++        t.dark = ReadUserDword(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
++                               L"AppsUseLightTheme", 1) == 0;
++    if (t.dark) {
++        t.bg = RGB(43, 43, 43);
++        t.border = RGB(70, 70, 70);
++        t.text = RGB(255, 255, 255);
++        t.subtext = RGB(160, 160, 160);
++        t.accent = MixColor(g_accent, RGB(255, 255, 255), 80);  // 暗底上亮一點
++        t.hilite = MixColor(g_accent, t.bg, 25);  // 主題色 25% 疊在背景上
++    }
++    else {
++        t.bg = RGB(249, 249, 249);
++        t.border = RGB(220, 220, 220);
++        t.text = RGB(26, 26, 26);
++        t.subtext = RGB(128, 128, 128);
++        t.accent = g_accent;
++        t.hilite = MixColor(g_accent, t.bg, 14);  // 主題色 14% 疊在背景上
++    }
++    return t;
++}
++
++bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme) {
++    const DWORD DWMWA_WINDOW_CORNER_PREFERENCE_ = 33, DWMWA_BORDER_COLOR_ = 34;
++    int corner = 3;  // DWMWCP_ROUNDSMALL
++    if (FAILED(::DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE_, &corner, sizeof(corner))))
++        return false;
++    COLORREF border = theme.border;
++    ::DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR_, &border, sizeof(border));
++    return true;
++}
++
++int ScaleForDC(HDC dc, int value) {
++    return ::MulDiv(value, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
++}
++
++void FillRoundRect(HDC dc, const RECT& rc, int radius, COLORREF color) {
++    HBRUSH brush = ::CreateSolidBrush(color);
++    HPEN pen = ::CreatePen(PS_SOLID, 1, color);
++    HGDIOBJ oldBrush = ::SelectObject(dc, brush);
++    HGDIOBJ oldPen = ::SelectObject(dc, pen);
++    ::RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, radius * 2, radius * 2);
++    ::SelectObject(dc, oldBrush);
++    ::SelectObject(dc, oldPen);
++    ::DeleteObject(brush);
++    ::DeleteObject(pen);
++}
++
++void DrawFlatBorder(HDC dc, const RECT& rc, COLORREF color) {
++    HBRUSH brush = ::CreateSolidBrush(color);
++    ::FrameRect(dc, &rc, brush);
++    ::DeleteObject(brush);
++}
+diff --git a/src/DrawUtils.h b/src/DrawUtils.h
+index 703f18f..8ed9cd8 100644
+--- a/src/DrawUtils.h
++++ b/src/DrawUtils.h
+@@ -27,4 +27,17 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
+ void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
+ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
+ 
++// finite-monkime：Windows 11 風格的候選／訊息視窗
++struct ImeTheme {
++    bool dark;
++    COLORREF bg, border, text, subtext, hilite, accent;
++};
++ImeTheme CurrentImeTheme();  // 跟著設定（或系統）的深淺色，主題色預設 #279165
++// 後端的 customizeUI 設定：mode 0 跟系統、1 淺色、2 深色；accent 為 COLORREF
++void SetImeThemeOverride(int mode, COLORREF accent);
++bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme);  // DWM 圓角與邊框色；不支援（Win10）時回傳 false
++int ScaleForDC(HDC dc, int value);  // 以 96 DPI 為準換算
++void FillRoundRect(HDC dc, const RECT& rc, int radius, COLORREF color);
++void DrawFlatBorder(HDC dc, const RECT& rc, COLORREF color);
++
+ #endif
+\ No newline at end of file
+diff --git a/src/ImeModule.h b/src/ImeModule.h
+index 51d9f5c..0bc25a1 100644
+--- a/src/ImeModule.h
++++ b/src/ImeModule.h
+@@ -85,6 +85,11 @@ public:
+ 
+     bool registerDisplayAttributeInfos();
+ 
++    // finite-monkime：第二個顯示屬性是選字中的範圍（沒有時為 nullptr）
++    const DisplayAttributeInfo* targetAttrib() const {
++        return displayAttrInfos_.size() < 2 ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_[1]);
++    }
++
+     const DisplayAttributeInfo* inputAttrib() const {
+         return displayAttrInfos_.empty() ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_.front());
+     }
+diff --git a/src/MessageWindow.cpp b/src/MessageWindow.cpp
+index 581f89f..459079f 100644
+--- a/src/MessageWindow.cpp
++++ b/src/MessageWindow.cpp
+@@ -42,8 +42,12 @@ void MessageWindow::recalculateSize() {
+     SelectObject(dc, old_font);
+     ReleaseDC(hwnd_, dc);
+ 
++    // finite-monkime：內距跟著螢幕縮放
++    HDC sdc = GetDC(hwnd_);
++    const int padX = ScaleForDC(sdc, 10), padY = ScaleForDC(sdc, 5);
++    ReleaseDC(hwnd_, sdc);
+     SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0,
+-        size.cx + margin_ * 2, size.cy + margin_ * 2, SWP_NOACTIVATE|SWP_NOMOVE);
++        size.cx + padX * 2, size.cy + padY * 2, SWP_NOACTIVATE|SWP_NOMOVE);
+ }
+ 
+ void MessageWindow::setText(std::wstring text) {
+@@ -82,22 +86,13 @@ void MessageWindow::onPaint(PAINTSTRUCT& ps) {
+     HFONT oldFont = (HFONT)SelectObject(hDC, font_);
+ 
+     SetBkMode(hDC, TRANSPARENT);
+-    if(isImmersive()) {
+-        SetTextColor(hDC, GetSysColor(COLOR_WINDOWTEXT));
+-        SetBkColor(hDC, GetSysColor(COLOR_WINDOW));
+-        HPEN pen = ::CreatePen(PS_SOLID, 3, RGB(0, 0, 0));
+-        HGDIOBJ oldPen = ::SelectObject(hDC, pen);
+-        ::Rectangle(hDC, rc.left, rc.top, rc.right, rc.bottom);
+-        ::SelectObject(hDC, oldPen);
+-        ::DeleteObject(pen);
+-    }
+-    else {
+-        SetTextColor(hDC, GetSysColor(COLOR_INFOTEXT));
+-        SetBkColor(hDC, GetSysColor(COLOR_INFOBK));
+-        // draw a 3d border in desktop mode
+-        ::FillSolidRect(hDC, &rc, ::GetSysColor(COLOR_INFOBK));
+-        ::Draw3DBorder(hDC, &rc, GetSysColor(COLOR_3DFACE), 0);
+-    }
++    // finite-monkime：Windows 11 風格（同候選視窗）
++    ImeTheme theme = CurrentImeTheme();
++    const bool modern = ApplyModernFrame(hwnd_, theme);
++    ::FillSolidRect(hDC, &rc, theme.bg);
++    if (!modern)
++        DrawFlatBorder(hDC, rc, theme.border);
++    SetTextColor(hDC, theme.text);
+ 
+     SIZE size;
+     GetTextExtentPoint32W(hDC, text_.c_str(), len, &size);
+diff --git a/src/TextService.cpp b/src/TextService.cpp
+index f27ba61..67b780b 100644
+--- a/src/TextService.cpp
++++ b/src/TextService.cpp
+@@ -300,6 +300,31 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
+     }
+ }
+ 
++// finite-monkime：組字字串 [start, end) 套上選字中的顯示屬性（setCompositionString 之後呼叫）
++void TextService::setCompositionHighlight(EditSession* session, int start, int end) const {
++    const DisplayAttributeInfo* target = module_->targetAttrib();
++    if (!composition_ || !target || start >= end)
++        return;
++    TfEditCookie cookie = session->editCookie();
++    ComPtr<ITfRange> compositionRange;
++    if (composition_->GetRange(&compositionRange) != S_OK)
++        return;
++    ComPtr<ITfRange> range;
++    if (compositionRange->Clone(&range) != S_OK)
++        return;
++    LONG moved = 0;
++    range->Collapse(cookie, TF_ANCHOR_START);
++    range->ShiftEnd(cookie, (LONG)end, &moved, NULL);
++    range->ShiftStart(cookie, (LONG)start, &moved, NULL);
++    ComPtr<ITfProperty> dispAttrProp;
++    if (session->context()->GetProperty(GUID_PROP_ATTRIBUTE, &dispAttrProp) == S_OK) {
++        VARIANT val;
++        val.vt = VT_I4;
++        val.lVal = target->atom();
++        dispAttrProp->SetValue(cookie, range, &val);
++    }
++}
++
+ // set cursor position in the composition area
+ // 0 means the start pos of composition string
+ void TextService::setCompositionCursor(EditSession* session, int pos) const {
+diff --git a/src/TextService.h b/src/TextService.h
+index 8247817..959e1af 100644
+--- a/src/TextService.h
++++ b/src/TextService.h
+@@ -142,6 +142,8 @@ public:
+     std::wstring compositionString(EditSession* session) const;
+     void setCompositionString(EditSession* session, const wchar_t* str, int len) const;
+     void setCompositionCursor(EditSession* session, int pos) const;
++    // finite-monkime：組字字串 [start, end)（UTF-16 位置）套上選字中的顯示屬性
++    void setCompositionHighlight(EditSession* session, int start, int end) const;
+ 
+     // compartment handling
+     ComPtr<ITfCompartment> globalCompartment(const GUID& key) const;
