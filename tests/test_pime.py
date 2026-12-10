@@ -313,7 +313,8 @@ def test_settings_file_applies_and_validates(tmp_path):
     assert f.refresh(force=True)
     assert (st.font_size, st.accent_color, st.theme, st.sel_keys) == (14, "#123abc", "dark", "asdf")
     assert st.show_reading is True  # 格式不對：用預設
-    assert st.ui()["candAccentColor"] == "#123abc" and st.ui()["candTheme"] == "dark"
+    sty = st.ui()["candStyle"]
+    assert sty["light"]["accent"] == "#123abc" and sty["theme"] == "dark"
 
 
 def test_settings_change_resends_ui(engine):
@@ -323,10 +324,10 @@ def test_settings_change_resends_ui(engine):
     svc = MonkimeService(Session(engine, UserModel()), settings=st)
     svc.handle({"method": "onActivate", "isKeyboardOpen": True})
     r = type_keys(svc, "ji3")
-    assert "candAccentColor" not in r.get("customizeUI", {})
+    assert "candStyle" not in r.get("customizeUI", {})
     st.accent_color, st.version = "#000000", st.version + 1
     _, r = press(svc, char_ev("a"))
-    assert r["customizeUI"]["candAccentColor"] == "#000000" and r["setSelKeys"] == " "
+    assert r["customizeUI"]["candStyle"]["light"]["accent"] == "#000000" and r["setSelKeys"] == " "
 
 
 def test_mode_button_sends_no_session_dependent_reply(svc):
@@ -369,3 +370,20 @@ def test_mode_remembered_per_app(engine, tmp_path):
     assert new().english  # 下次在終端機從英數開始
     app[0] = "discord.exe"
     assert not new().english  # 別的程式不受影響
+
+
+def test_style_overrides_merge_into_defaults(tmp_path):
+    import json as _json
+
+    from monkime.pime.settings import Settings, SettingsFile
+
+    st = Settings()
+    f = SettingsFile(tmp_path / "settings.json", st)
+    (tmp_path / "settings.json").write_text(
+        _json.dumps({"style": {"radius": 8, "light": {"compBg": None}}}), encoding="utf-8")
+    assert f.refresh(force=True)
+    sty = st.ui()["candStyle"]
+    assert sty["radius"] == 8 and sty["light"]["compBg"] is None
+    assert sty["light"]["targetBg"] == "#279165" and sty["padX"] == 10  # 其他維持預設
+    ref = _json.loads((tmp_path / "settings.reference.json").read_text(encoding="utf-8"))
+    assert ref["style"]["radius"] == 8
