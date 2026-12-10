@@ -34,7 +34,7 @@ index acdc04f..3ee5ee4 100644
  include(CTest)
  
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..1a5c085 100644
+index 8b4e4a7..9163ca4 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,6 +25,8 @@
@@ -72,7 +72,7 @@ index 8b4e4a7..1a5c085 100644
 +		if (auto* input = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->inputAttrib()))
 +			input->setLineColor(accent);
 +		if (auto* target = const_cast<Ime::DisplayAttributeInfo*>(textService_->imeModule()->targetAttrib()))
-+			target->setLineColor(accent);
++			target->setBackgroundColor(accent);
 +	}
  }
  
@@ -111,14 +111,14 @@ index 8b4e4a7..1a5c085 100644
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..7dfe6ab 100644
+index 3e09587..af1ca2d 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -44,10 +44,21 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
-+// finite-monkime：選字中的範圍（主題色粗底線）。不用背景色：很多程式（如 Windows Terminal）會把整個行高塗滿
++// finite-monkime：目前分段（主題色底、白字）。底線常被候選視窗蓋住或被程式覆寫，底色最醒目（有些程式會塗滿整個行高）
 +static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
 +
  static std::vector<Ime::ComPtr<Ime::DisplayAttributeInfo>> createDisplayAttrInfos() {
@@ -129,12 +129,30 @@ index 3e09587..7dfe6ab 100644
 +    inputAttrib->setLineStyle(TF_LS_SOLID);
 +    inputAttrib->setLineColor(RGB(39, 145, 101));  // #279165，customizeUI 的 candAccentColor 可改
 +    auto targetAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_targetDisplayAttributeGuid);
-+    targetAttrib->setLineStyle(TF_LS_SOLID);
-+    targetAttrib->setLineBold(true);
-+    targetAttrib->setLineColor(RGB(39, 145, 101));  // #279165
++    targetAttrib->setTextColor(RGB(255, 255, 255));
++    targetAttrib->setBackgroundColor(RGB(39, 145, 101));  // #279165
++    targetAttrib->setLineStyle(TF_LS_NONE);
 +    targetAttrib->setAttrInfo(TF_ATTR_TARGET_CONVERTED);
 +    targetAttrib->setDescription(L"Target");
 +	return {std::move(inputAttrib), std::move(targetAttrib)};
  }
  
+ }
+diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
+index 4ac7637..9531667 100644
+--- a/PIMETextService/PIMETextService.cpp
++++ b/PIMETextService/PIMETextService.cpp
+@@ -279,8 +279,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+         RECT textRect;
+         // get the position of composition area from TSF
+         if (selectionRect(session, &textRect)) {
+-            // FIXME: where should we put the candidate window?
+-            candidateWindow_->move(textRect.left, textRect.bottom);
++            // finite-monkime：和文字之間留一點間距，不要壓到組字的底線
++            HDC dc = ::GetDC(NULL);
++            const int gap = ::MulDiv(4, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
++            ::ReleaseDC(NULL, dc);
++            candidateWindow_->move(textRect.left, textRect.bottom + gap);
+         }
+     }
  }
