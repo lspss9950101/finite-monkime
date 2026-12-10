@@ -1,0 +1,298 @@
+"""使用者學習：分層（全域 -> 程式 -> 情境）的 unigram／bigram／負回饋，與使用者新詞。
+
+計數都存在最細的一層：(程式, 情境)。全域與程式層是加總，所以一筆觀察只寫一次。
+
+**一個習慣屬於哪一層**由資料決定：比較「這個詞在各程式的分布」與「使用者在各程式的
+打字量分布」。若某詞集中在程式 B（遠超 B 的打字量比例）且證據夠多，就視為 B 專屬：
+在其他程式時，B 的計數只打折算入。分布與打字量相近 -> 全域習慣，各程式都算。
+
+時間衰減以「送出次數」當時鐘，半衰期可調；衰減是查詢時才算（lazy），不需要定期掃描。
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from .dictionary import Entry
+from .engine import Segment
+from .spacing import SpacingPolicy, find_boundaries
+
+# 不學習的分段種類
+_SKIP_KINDS = {"space", "raw"}
+
+
+@dataclass(slots=True)
+class LearnConfig:
+    half_life: float = 3000.0  # 送出次數
+    manual_weight: float = 3.0  # 使用者親自選的
+    accept_weight: float = 0.3  # 自動結果被直接接受
+    reject_weight: float = 2.0  # 自動結果被改掉
+    uni_scale: float = 1.2  # 加分 = scale * log(1 + 有效計數)
+    bi_scale: float = 2.0
+    neg_bi_scale: float = 2.5  # 在同一個前文下被拒絕
+    neg_uni_scale: float = 0.8  # 不分前文，較弱
+    ctx_weight: float = 1.0  # 同一情境（視窗標題）的計數額外再算幾倍
+    spec_evidence: float = 5.0  # 判斷程式專屬需要的證據量（越大越保守）
+    new_word_min: int = 2  # 連續手選的單字組合出現幾次升級為新詞
+    new_word_freq: int = 50  # 新詞在詞庫成本上相當的頻率
+    # 中英交界的空白習慣（見 spacing.py）
+    spacing_auto_evidence: float = 5.0  # 自動補空白至少要觀察到幾次自由交界
+    spacing_auto_ratio: float = 0.85  # 自由交界有打空白的比例超過這個才自動補
+
+
+Scope = tuple[str, str]  # (程式, 情境)
+
+
+class Decayed:
+    """會隨時鐘衰減的計數表：key -> {scope -> (值, 上次更新時鐘)}。"""
+
+    def __init__(self) -> None:
+        self.data: dict[object, dict[Scope, list[float]]] = defaultdict(dict)
+
+    def add(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> None:
+        cell = self.data[key].get(scope)
+        if cell is None:
+            self.data[key][scope] = [amount, clock]
+        else:
+            cell[0] = cell[0] * decay ** (clock - cell[1]) + amount
+            cell[1] = clock
+            if cell[0] <= 1e-6:
+                del self.data[key][scope]
+
+    def by_app(self, key: object, clock: float, decay: float) -> tuple[dict[str, float], dict[Scope, float]]:
+        apps: dict[str, float] = defaultdict(float)
+        scopes: dict[Scope, float] = {}
+        for scope, (v, t) in self.data.get(key, {}).items():
+            val = v * decay ** (clock - t)
+            apps[scope[0]] += val
+            scopes[scope] = val
+        return apps, scopes
+
+    def remove(self, predicate) -> None:
+        for k in [k for k in self.data if predicate(k)]:
+            del self.data[k]
+
+
+class UserModel:
+    """實作 engine.Scorer；另外提供使用者新詞（lexicon）。"""
+
+    def __init__(self, config: LearnConfig | None = None):
+        self.config = config or LearnConfig()
+        self.clock = 0.0
+        self.decay = 0.5 ** (1.0 / self.config.half_life)
+        self.uni = Decayed()
+        self.bi = Decayed()
+        self.neg_uni = Decayed()
+        self.neg_bi = Decayed()
+        self.volume = Decayed()  # key = "" ，scope -> 打字量
+        self.spacing = Decayed()  # key = "spaced" | "tight"：自由中英交界有沒有打空白
+        # 使用者新詞：bases -> [Entry]；prefixes 給引擎剪枝
+        self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
+        self.prefixes: set[tuple[str, ...]] = set()
+        self._candidate_words: dict[tuple[str, tuple[str, ...]], int] = defaultdict(int)
+        self.scope: Scope = ("", "")
+        self._journal: list[tuple] | None = None
+        self._last_journal: list[tuple] = []
+
+    # ---- 情境 ----
+
+    def set_scope(self, app: str = "", context: str = "") -> None:
+        self.scope = (app, context)
+
+    # ---- 評分（engine.Scorer）----
+
+    def _effective(self, table: Decayed, key: object) -> float:
+        apps, scopes = table.by_app(key, self.clock, self.decay)
+        if not apps:
+            return 0.0
+        app, _ = self.scope
+        total = sum(apps.values())
+        here = apps.get(app, 0.0)
+        others = total - here
+        if others > 0:
+            others *= 1.0 - self._specificity(apps, total, app)
+        return here + others + self.config.ctx_weight * scopes.get(self.scope, 0.0)
+
+    def _specificity(self, apps: dict[str, float], total: float, current_app: str) -> float:
+        """這個項目有多「專屬於別的程式」：0 = 全域習慣，1 = 完全專屬於別的程式。"""
+        top_app = max(apps, key=apps.get)  # type: ignore[arg-type]
+        if top_app == current_app:
+            return 0.0
+        vol_apps, _ = self.volume.by_app("", self.clock, self.decay)
+        vol_total = sum(vol_apps.values())
+        if vol_total <= 0:
+            return 0.0
+        p_top = apps[top_app] / total
+        v_top = vol_apps.get(top_app, 0.0) / vol_total
+        if v_top >= 1.0:
+            return 0.0
+        concentration = max(0.0, (p_top - v_top) / (1.0 - v_top))
+        evidence = total / (total + self.config.spec_evidence)
+        return concentration * evidence
+
+    def adjust(self, prev: str | None, seg: Segment) -> float:
+        if seg.kind in _SKIP_KINDS:
+            return 0.0
+        cfg = self.config
+        bonus = cfg.uni_scale * math.log1p(self._effective(self.uni, seg.text))
+        if prev is not None:
+            bonus += cfg.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
+            bonus -= cfg.neg_bi_scale * math.log1p(self._effective(self.neg_bi, (prev, seg.text)))
+        bonus -= cfg.neg_uni_scale * math.log1p(self._effective(self.neg_uni, seg.text))
+        return -bonus
+
+    def spacing_policy(self) -> SpacingPolicy:
+        """依目前範圍的空白習慣決定輸出方式。沒有資料時：必要分隔照打的輸出、不自動補。"""
+        spaced = self._effective(self.spacing, "spaced")
+        tight = self._effective(self.spacing, "tight")
+        ratio = (spaced + 1.0) / (spaced + tight + 2.0)  # 先驗：一半一半
+        cfg = self.config
+        return SpacingPolicy(
+            keep_required=ratio >= 0.5,
+            auto_insert=spaced + tight >= cfg.spacing_auto_evidence and ratio >= cfg.spacing_auto_ratio,
+        )
+
+    # ---- 學習 ----
+
+    def _add(self, table: Decayed, key: object, amount: float) -> None:
+        table.add(key, self.scope, amount, self.clock, self.decay)
+        if self._journal is not None:
+            self._journal.append((table, key, self.scope, amount, self.clock))
+
+    def observe_commit(
+        self,
+        segments: list[Segment],
+        manual: set[int] | frozenset[int] = frozenset(),
+        rejected: list[tuple[str | None, Segment]] = (),  # type: ignore[assignment]
+        prev: str | None = None,
+        keys: str | None = None,
+    ) -> None:
+        """一次送出。manual：使用者親自選過的分段索引；rejected：被改掉的 (前文, 自動分段)。
+
+        keys 有給時，另外從自由中英交界學空白習慣。
+        """
+        cfg = self.config
+        self.clock += 1
+        self._journal = []
+        chars = 0
+        for i, seg in enumerate(segments):
+            if seg.kind in _SKIP_KINDS:
+                continue
+            w = cfg.manual_weight if i in manual else cfg.accept_weight
+            self._add(self.uni, seg.text, w)
+            if prev is not None:
+                self._add(self.bi, (prev, seg.text), w)
+            prev = seg.text
+            chars += len(seg.text)
+        for p, seg in rejected:
+            self._add(self.neg_uni, seg.text, cfg.reject_weight)
+            if p is not None:
+                self._add(self.neg_bi, (p, seg.text), cfg.reject_weight)
+        self._add(self.volume, "", float(max(chars, 1)))
+        if keys is not None:
+            for b in find_boundaries(segments, keys):
+                if not b.required:
+                    self._add(self.spacing, "spaced" if b.space is not None else "tight", 1.0)
+        self._learn_new_words(segments, manual)
+        self._last_journal, self._journal = self._journal, None
+
+    def _learn_new_words(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
+        """連續手選的單字（中文）組成的片段，出現 new_word_min 次就升級為使用者詞。"""
+        run: list[Segment] = []
+        for i, seg in enumerate([*segments, None]):  # type: ignore[list-item]
+            if seg is not None and i in manual and seg.kind == "zh" and len(seg.text) == 1:
+                run.append(seg)
+                continue
+            if len(run) >= 2:
+                word = "".join(s.text for s in run)
+                reading = tuple(r for s in run for r in s.reading)
+                self._candidate_words[(word, reading)] += 1
+                if self._candidate_words[(word, reading)] >= self.config.new_word_min:
+                    self.add_word(word, reading)
+            run = []
+
+    def add_word(self, word: str, reading: tuple[str, ...]) -> None:
+        """加入使用者詞（Ctrl+Enter 或自動新詞）。reading 是注音音節，可不帶聲調。"""
+        from .bopomofo import parse_syllable
+
+        syls = [parse_syllable(r) for r in reading]
+        if len(syls) != len(word) or any(s is None for s in syls):
+            return
+        bases = tuple(s[0] for s in syls)  # type: ignore[index]
+        # 分段的讀音分不出「一聲」與「沒打聲調」，使用者詞一律允許任何聲調（0 = 萬用）
+        tones = (0,) * len(bases)
+        entries = self.words[bases]
+        if any(e.word == word for e in entries):
+            return
+        entries.append(Entry(word, tones, self.config.new_word_freq))
+        for i in range(1, len(bases) + 1):
+            self.prefixes.add(bases[:i])
+
+    # ---- 遺忘與撤銷 ----
+
+    def forget(self, word: str) -> None:
+        """忘記學到的詞：計數、搭配、使用者詞全部移除。"""
+        self.uni.remove(lambda k: k == word)
+        self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
+        for bases in list(self.words):
+            self.words[bases] = [e for e in self.words[bases] if e.word != word]
+            if not self.words[bases]:
+                del self.words[bases]
+        self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
+
+    def undo_last_commit(self) -> None:
+        """撤銷上一次送出的學習（Ctrl+Backspace）。使用者新詞的升級不撤銷。"""
+        for table, key, scope, amount, clock in reversed(self._last_journal):
+            table.add(key, scope, -amount * self.decay ** (self.clock - clock), self.clock, self.decay)
+        self._last_journal = []
+
+    # ---- 存檔 ----
+
+    def to_json(self) -> dict:
+        def dump(t: Decayed) -> list:
+            return [[_enc(k), [[s[0], s[1], v[0], v[1]] for s, v in scopes.items()]] for k, scopes in t.data.items()]
+
+        return {
+            "version": 1,
+            "config": asdict(self.config),
+            "clock": self.clock,
+            "tables": {n: dump(getattr(self, n)) for n in ("uni", "bi", "neg_uni", "neg_bi", "volume", "spacing")},
+            "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
+            "candidate_words": [[w, list(r), c] for (w, r), c in self._candidate_words.items()],
+        }
+
+    @classmethod
+    def from_json(cls, data: dict) -> UserModel:
+        m = cls(LearnConfig(**data["config"]))
+        m.clock = data["clock"]
+        for name, rows in data["tables"].items():
+            t: Decayed = getattr(m, name)
+            for k, scopes in rows:
+                for app, ctx, v, clock in scopes:
+                    t.data[_dec(k)][(app, ctx)] = [v, clock]
+        for bases, word, tones, freq in data["words"]:
+            m.words[tuple(bases)].append(Entry(word, tuple(tones), freq))
+            for i in range(1, len(bases) + 1):
+                m.prefixes.add(tuple(bases[:i]))
+        for w, r, c in data["candidate_words"]:
+            m._candidate_words[(w, tuple(r))] = c
+        return m
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(json.dumps(self.to_json(), ensure_ascii=False), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: str | Path) -> UserModel:
+        return cls.from_json(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def _enc(k: object) -> object:
+    return list(k) if isinstance(k, tuple) else k
+
+
+def _dec(k: object) -> object:
+    return tuple(k) if isinstance(k, list) else k

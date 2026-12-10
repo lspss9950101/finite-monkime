@@ -1,0 +1,199 @@
+import pytest
+
+from monkime import Dictionary, Engine, EnglishLexicon
+from monkime.engine import Constraint
+from monkime.learning import UserModel
+from monkime.session import Session
+
+
+@pytest.fixture(scope="module")
+def engine() -> Engine:
+    return Engine(Dictionary.load(), EnglishLexicon.load())
+
+
+def typed(engine, keys, user=None) -> Session:
+    s = Session(engine, user)
+    for k in keys:
+        s.type(k)
+    return s
+
+
+KEYS_JIADIAN = "5k4ru8 2u042k7"  # 這家店的 -> 預設轉成「這家電的」
+
+
+def test_constraint_forces_text(engine):
+    assert engine.convert(KEYS_JIADIAN)[0].text == "這家電的"
+    # 把 ㄉㄧㄢˋ 固定成「店」
+    c = Constraint(7, 11, "店")
+    assert engine.convert(KEYS_JIADIAN, constraints=[c])[0].text == "這家店的"
+
+
+def test_shrink_then_select(engine):
+    s = typed(engine, KEYS_JIADIAN)
+    s.cursor = 3  # 「家電」
+    assert s.current_segment().text == "家電"
+    s.shrink()
+    assert s.current_segment().end == 7  # 縮成單一音節 ㄐㄧㄚ
+    s.cursor_right()
+    s.open_candidates()
+    idx = next(i for i, c in enumerate(s.candidates) if c.text == "店")
+    s.select(idx)
+    assert [(x.start, x.end) for x in s.segments()] == [(0, 3), (3, 7), (7, 11), (11, 14)]
+    assert s.best.text.endswith("店的")
+
+
+def test_select_records_rejected(engine):
+    s = typed(engine, "su3")
+    assert s.best.text == "你"
+    s.open_candidates()
+    idx = next(i for i, c in enumerate(s.candidates) if c.text != "你")
+    s.select(idx)
+    assert [seg.text for _, seg in s.rejected] == ["你"]
+
+
+def test_pick_quasimode(engine):
+    s = typed(engine, "su3")
+    s.pick_begin()
+    assert s.picking and s.candidates
+    s.pick_commit()  # 沒移動 = 取消
+    assert not s.picking and s.candidates is None
+    s.pick_begin()
+    s.pick_move(1)
+    second = s.candidates[1].text
+    s.pick_commit()
+    assert s.best.text == second
+
+
+def test_toggle_raw(engine):
+    s = typed(engine, "su3")
+    s.toggle_raw()
+    assert s.best.text == "su3"
+    s.toggle_raw()
+    assert s.best.text == "你"
+
+
+def test_learning_fixes_repeated_error(engine):
+    user = UserModel()
+    s = typed(engine, KEYS_JIADIAN, user)
+    assert s.best.text == "這家電的"
+    s.constraints = [Constraint(3, 7, "家"), Constraint(7, 11, "店")]
+    s.manual = {(3, 7), (7, 11)}
+    s._changed()
+    assert s.commit() == "這家店的"
+    s2 = typed(engine, KEYS_JIADIAN, user)
+    assert s2.best.text == "這家店的"
+
+
+def test_undo_commit_reverts_learning(engine):
+    user = UserModel()
+    s = typed(engine, KEYS_JIADIAN, user)
+    s.constraints = [Constraint(3, 7, "家"), Constraint(7, 11, "店")]
+    s.manual = {(3, 7), (7, 11)}
+    s._changed()
+    s.commit()
+    assert s.undo_commit() == "這家店的"
+    s.prev_context = None
+    assert typed(engine, KEYS_JIADIAN, user).best.text == "這家電的"
+
+
+def test_new_word_from_manual_singles(engine):
+    user = UserModel()
+    keys = "rup wu0 "  # 今天
+    for _ in range(2):
+        s = typed(engine, keys, user)
+        s.constraints = [Constraint(0, 4, "金"), Constraint(4, 8, "天")]
+        s.manual = {(0, 4), (4, 8)}
+        s._changed()
+        s.commit()
+    assert any(e.word == "金天" for es in user.words.values() for e in es)
+    assert any(c.text == "金天" for c in engine.span_candidates(keys, 0, 8, scorer=user))
+    assert typed(engine, keys, user).best.text == "金天"
+
+
+def test_forget(engine):
+    user = UserModel()
+    user.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
+    assert typed(engine, "rup wu0 ", user).engine.span_candidates("rup wu0 ", 0, 8, scorer=user)
+    user.forget("金天")
+    assert not any(c.text == "金天" for c in engine.span_candidates("rup wu0 ", 0, 8, scorer=user))
+
+
+def test_app_specific_habit():
+    """只在程式 B 大量出現的詞，在程式 A 只打折算入；全域習慣則各程式都算。"""
+    from monkime.engine import Segment
+
+    user = UserModel()
+    seg = Segment(0, 1, "龍", "zh")
+    other = Segment(0, 1, "的", "zh")
+    for _ in range(30):  # A、B 打字量相同
+        user.set_scope("A")
+        user.observe_commit([other], {0})
+        user.set_scope("B")
+        user.observe_commit([seg], {0})
+        user.observe_commit([other], {0})
+    user.set_scope("B")
+    in_b = user.adjust(None, seg)
+    user.set_scope("A")
+    in_a = user.adjust(None, seg)
+    general_in_a = user.adjust(None, other)
+    assert in_b < in_a  # 在 B 加分較多（成本較低）
+    assert general_in_a < in_a  # 「的」是全域習慣，在 A 也充分加分
+
+
+def test_user_model_roundtrip(tmp_path):
+    from monkime.engine import Segment
+
+    user = UserModel()
+    user.set_scope("app", "ctx")
+    user.observe_commit([Segment(0, 1, "店", "zh", ("ㄉㄧㄢˋ",))], {0}, prev="家")
+    user.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
+    f = tmp_path / "u.json"
+    user.save(f)
+    back = UserModel.load(f)
+    back.set_scope("app", "ctx")
+    seg = Segment(0, 1, "店", "zh")
+    assert back.adjust("家", seg) == pytest.approx(user.adjust("家", seg))
+    assert back.words.keys() == user.words.keys()
+
+
+# ---- 中英交界空白 ----
+
+
+def test_boundary_required_vs_free(engine):
+    from monkime.spacing import find_boundaries
+
+    keys = "YT g;4"  # YT上：空白兩側都是字母，必要分隔
+    segs = engine.convert(keys)[0].segments
+    assert [b.required for b in find_boundaries(segs, keys)] == [True]
+    keys = "2k7 meeting"  # 的 meeting：聲調鍵後的空白是自由選擇
+    segs = engine.convert(keys)[0].segments
+    assert [b.required for b in find_boundaries(segs, keys)] == [False]
+
+
+def test_learn_no_space_habit(engine):
+    user = UserModel()
+    assert typed(engine, "YT g;4", user).text == "YT 上"  # 沒資料：照打的輸出
+    for _ in range(3):
+        typed(engine, "2k7meeting", user).commit()  # 自由交界都不加空白
+    assert typed(engine, "YT g;4", user).text == "YT上"
+
+
+def test_learn_space_habit_auto_insert(engine):
+    user = UserModel()
+    assert typed(engine, "2k7meeting", user).text == "的meeting"
+    for _ in range(6):
+        typed(engine, "2k7 meeting", user).commit()  # 自由交界都加空白
+    assert typed(engine, "2k7meeting", user).text == "的 meeting"
+
+
+def test_spacing_habit_per_app(engine):
+    user = UserModel()
+    for _ in range(10):
+        user.set_scope("chat")
+        typed(engine, "2k7meeting", user).commit()
+        user.set_scope("docs")
+        typed(engine, "2k7 meeting", user).commit()
+    user.set_scope("chat")
+    assert typed(engine, "YT g;4", user).text == "YT上"
+    user.set_scope("docs")
+    assert typed(engine, "YT g;4", user).text == "YT 上"

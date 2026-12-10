@@ -1,0 +1,307 @@
+"""模擬使用者：依序重播語料，錯了就用 action 修正，送出後讓模型學習。
+
+評測方式是「先預測、再學習」（prequential）：每一句都先用當下的模型轉換、計分，
+修正並送出後才學。所以模型永遠是在預測沒看過的句子；真實使用者重複打同樣的話是
+正常行為，重複句子算進去是公平的。
+
+用法：
+    uv run python -m monkime.simulate [--split sim|holdout] [--users N] [--per-user K] [--no-learn]
+
+語料：user_data/corpus/bahamut/（scripts/build_bahamut_corpus.py 產生）。
+users/<代號>.tsv 每行 `看板<TAB>串<TAB>片段`：看板當「程式」、串當「情境」，模擬分層學習。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .dictionary import Dictionary
+from .engine import Engine, Segment
+from .english import EnglishLexicon
+from .learning import LearnConfig, UserModel
+from .reverse import ReverseLookupError, sentence_to_units
+from .session import PAGE_SIZE, Session
+
+CORPUS = Path(__file__).resolve().parents[2] / "user_data" / "corpus" / "bahamut"
+
+
+@dataclass
+class SentenceResult:
+    first_correct: bool
+    final_correct: bool
+    char_errors: int
+    chars: int
+    keys: int
+    actions: int
+    gave_up: bool
+    space_boundaries: int = 0  # 中英交界數（只算最後修正正確的句子）
+    space_match: int = 0  # 其中空白與原文一致的
+
+
+def _ref_spans(units: list[tuple[str, str]]) -> tuple[dict[int, int], dict[tuple[int, int], str]]:
+    """單位邊界：start -> 該單位的 end；以及任一 [start, end)（對齊單位邊界）的正解文字。"""
+    bounds = []
+    pos = 0
+    for text, keys in units:
+        bounds.append((pos, pos + len(keys), text))
+        pos += len(keys)
+    unit_end = {s: e for s, e, _ in bounds}
+    ref: dict[tuple[int, int], str] = {}
+    for i, (s, _, _) in enumerate(bounds):
+        acc = ""
+        for _, e, t in bounds[i:]:
+            acc += t
+            ref[(s, e)] = acc
+    return unit_end, ref
+
+
+def _first_wrong(segs: list[Segment], ref: dict[tuple[int, int], str]) -> int | None:
+    for i, s in enumerate(segs):
+        if ref.get((s.start, s.end)) != s.text:
+            return i
+    return None
+
+
+def _space_pattern(text: str) -> list[bool]:
+    """去掉空白後，每個中英交界在原文中有沒有空白（依交界出現順序）。"""
+    out = []
+    prev_ch, gap = "", False
+    for ch in text:
+        if ch == " ":
+            gap = True
+            continue
+        if prev_ch and _script(prev_ch) and _script(ch) and _script(prev_ch) != _script(ch):
+            out.append(gap)
+        prev_ch, gap = ch, False
+    return out
+
+
+def _script(ch: str) -> str | None:
+    if ch.isascii() and ch.isalpha():
+        return "en"
+    if "\u4e00" <= ch <= "\u9fff":
+        return "zh"
+    return None
+
+
+def _edit_distance(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]]) -> SentenceResult:
+    keys = "".join(k for _, k in units)
+    for k in keys:
+        session.type(k)
+    unit_end, ref = _ref_spans(units)
+    first = session.best.text
+    norm_ref = sentence.replace(" ", "")
+    actions = 0
+    gave_up = False
+
+    for _ in range(2 * len(units) + 4):
+        segs = session.segments()
+        i = _first_wrong(segs, ref)
+        if i is None:
+            break
+        seg = segs[i]
+        actions += abs(session.cursor_index() - i)  # ← / → 移過去
+        session.cursor = seg.start
+        if seg.start not in unit_end:  # 前面的分段已對，這裡不會發生；保險起見
+            gave_up = True
+            break
+        # 正解可以落在哪些長度：從 seg.start 起、對齊單位邊界的每個終點，優先長的
+        options = sorted((e for (s, e) in ref if s == seg.start), reverse=True)
+        cands_all = session.engine.span_candidates(session.keys, seg.start, scorer=session.user)
+        available = {(c.end, c.text) for c in cands_all}
+        target_end = next((e for e in options if (e, ref[(seg.start, e)]) in available), None)
+        if target_end is None:
+            gave_up = True
+            break
+        if target_end != seg.end:
+            # Shift+← / Shift+→：每一下移到相鄰的可能終點（音節／詞邊界）
+            ends = session._boundaries_after(seg.start)
+            lo, hi = sorted((seg.end, target_end))
+            actions += max(1, sum(1 for e in ends if lo < e <= hi))
+            session._resize(target_end)
+            session.cursor = seg.start
+        session.open_candidates()
+        actions += 1  # ↓ 打開
+        want = ref[(seg.start, target_end)]
+        idx = next((j for j, c in enumerate(session.candidates or []) if c.end == target_end and c.text == want), None)
+        if idx is None:
+            gave_up = True
+            session.close_candidates()
+            break
+        actions += idx // PAGE_SIZE + 1  # 翻頁 + 選
+        session.select(idx)
+
+    final = session.text  # 依空白習慣輸出的文字
+    session.commit()
+    return SentenceResult(
+        first_correct=first.replace(" ", "") == norm_ref,
+        final_correct=final.replace(" ", "") == norm_ref,
+        char_errors=min(_edit_distance(norm_ref, first.replace(" ", "")), len(norm_ref)),
+        chars=len(norm_ref),
+        keys=len(keys),
+        actions=actions,
+        gave_up=gave_up,
+        **_space_score(sentence, final),
+    )
+
+
+def _space_score(ref: str, hyp: str) -> dict:
+    if ref.replace(" ", "") != hyp.replace(" ", ""):
+        return {}
+    r, h = _space_pattern(ref), _space_pattern(hyp)
+    return {"space_boundaries": len(r), "space_match": sum(a == b for a, b in zip(r, h))}
+
+
+@dataclass
+class Totals:
+    sentences: int = 0
+    first_correct: int = 0
+    final_correct: int = 0
+    char_errors: int = 0
+    chars: int = 0
+    keys: int = 0
+    actions: int = 0
+    gave_up: int = 0
+    space_boundaries: int = 0
+    space_match: int = 0
+    curve: list[list[bool]] = field(default_factory=list)  # 每個使用者的 first_correct 序列
+
+    def add(self, r: SentenceResult) -> None:
+        self.sentences += 1
+        self.first_correct += r.first_correct
+        self.final_correct += r.final_correct
+        self.char_errors += r.char_errors
+        self.chars += r.chars
+        self.keys += r.keys
+        self.actions += r.actions
+        self.gave_up += r.gave_up
+        self.space_boundaries += r.space_boundaries
+        self.space_match += r.space_match
+
+    def summary(self) -> dict:
+        s, c = max(self.sentences, 1), max(self.chars, 1)
+        return {
+            "sentences": self.sentences,
+            "first_choice_sentence_acc": self.first_correct / s,
+            "first_choice_char_acc": 1 - self.char_errors / c,
+            "actions_per_sentence": self.actions / s,
+            "keys_per_char": self.keys / c,
+            "keys_plus_actions_per_char": (self.keys + self.actions) / c,
+            "final_correct": self.final_correct / s,
+            "gave_up": self.gave_up,
+            "space_match": self.space_match / max(self.space_boundaries, 1),
+            "space_boundaries": self.space_boundaries,
+        }
+
+    def curve_deciles(self) -> list[float]:
+        """把每個使用者的序列切成 10 段，各段首選正確率（跨使用者平均）。"""
+        buckets: list[list[float]] = [[] for _ in range(10)]
+        for seq in self.curve:
+            n = len(seq)
+            if n < 10:
+                continue
+            for b in range(10):
+                part = seq[b * n // 10 : (b + 1) * n // 10]
+                buckets[b].append(sum(part) / len(part))
+        return [statistics.mean(b) if b else float("nan") for b in buckets]
+
+
+def run_users(
+    engine: Engine,
+    d: Dictionary,
+    users: list[str],
+    learn: bool,
+    per_user: int,
+    config: LearnConfig | None = None,
+    verbose: bool = True,
+) -> Totals:
+    totals = Totals()
+    for u in users:
+        lines = (CORPUS / "users" / f"{u}.tsv").read_text(encoding="utf-8").splitlines()
+        if per_user:
+            lines = lines[:per_user]
+        model = UserModel(config) if learn else None
+        session = Session(engine, model)
+        seq = []
+        t0 = time.perf_counter()
+        for line in lines:
+            board, thread, text = line.split("\t", 2)
+            try:
+                units = sentence_to_units(text, d)
+            except ReverseLookupError:
+                continue
+            if model is not None:
+                model.set_scope(board, thread)
+            r = simulate_sentence(session, text, units)
+            totals.add(r)
+            seq.append(r.first_correct)
+        totals.curve.append(seq)
+        if verbose:
+            acc = sum(seq) / max(len(seq), 1)
+            print(f"  {u}: {len(seq)} 句，首選正確 {acc:.1%}（{time.perf_counter() - t0:.0f} 秒）", flush=True)
+    return totals
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description="模擬使用者評測（學習曲線）")
+    ap.add_argument("--split", choices=["sim", "holdout"], default="sim")
+    ap.add_argument("--users", type=int, default=0, help="只跑前 N 位（0 = 全部）")
+    ap.add_argument("--per-user", type=int, default=0, help="每位只跑前 K 句（0 = 全部）")
+    ap.add_argument("--no-learn", action="store_true", help="關閉學習（基準）")
+    ap.add_argument("--compare", action="store_true", help="同時跑關閉學習的基準並比較")
+    ap.add_argument("--json", type=Path, help="把結果存成 JSON")
+    args = ap.parse_args(argv)
+
+    manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
+    users = [x["user"] for x in manifest[args.split]]
+    if args.users:
+        users = users[: args.users]
+    d = Dictionary.load()
+    engine = Engine(d, EnglishLexicon.load())
+
+    runs = [("學習", True)] if not args.no_learn else [("不學習", False)]
+    if args.compare and not args.no_learn:
+        runs.insert(0, ("不學習", False))
+    results = {}
+    for name, learn in runs:
+        print(f"── {name}（{args.split}，{len(users)} 人）")
+        t = run_users(engine, d, users, learn, args.per_user)
+        results[name] = {**t.summary(), "curve": t.curve_deciles()}
+
+    print()
+    keys = ["sentences", "first_choice_sentence_acc", "first_choice_char_acc", "actions_per_sentence",
+            "keys_per_char", "keys_plus_actions_per_char", "final_correct", "gave_up",
+            "space_boundaries", "space_match"]
+    labels = ["句數", "整句首選正確率", "字正確率", "每句修正動作", "每字按鍵", "每字按鍵＋修正", "修正後正確", "放棄修正",
+              "中英交界數", "中英空白符合率"]
+    print(f"{'':16}" + "".join(f"{n:>12}" for n in results))
+    for k, lab in zip(keys, labels):
+        row = "".join(
+            f"{v[k]:>12.1%}" if isinstance(v[k], float) and k.endswith(("acc", "correct", "match")) else
+            f"{v[k]:>12.2f}" if isinstance(v[k], float) else f"{v[k]:>12}"
+            for v in results.values()
+        )
+        print(f"{lab:16}{row}")
+    for name, v in results.items():
+        print(f"學習曲線（{name}，十等分首選正確率）：" + " ".join(f"{x:.0%}" for x in v["curve"]))
+    if args.json:
+        args.json.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
