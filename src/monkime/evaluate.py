@@ -4,22 +4,32 @@
     uv run python -m monkime.evaluate [語料檔 ...] [--no-tone] [--latency] [--errors]
 
 語料格式：一行一句，# 開頭為註解。也可以寫 `句子<TAB>按鍵` 直接指定按鍵。
+句中的英文字母與空白照打；中文部分用詞庫反查成大千按鍵。
+
+比對時忽略空白（空白只影響排版），另外單獨計算「語言切換正確率」：
+輸出的英文詞序列與正解完全相同的句子比例（只算含英文或輸出了英文的句子）。
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import statistics
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .bopomofo import keys_to_display
 from .dictionary import Dictionary
 from .engine import Engine
+from .english import DEFAULT_FILES as DEFAULT_ENGLISH_FILES
+from .english import EnglishLexicon
 from .reverse import ReverseLookupError, sentence_to_keys
 
-DEFAULT_CORPUS = Path(__file__).resolve().parents[2] / "eval" / "sentences.txt"
+EVAL_DIR = Path(__file__).resolve().parents[2] / "eval"
+DEFAULT_CORPORA = [EVAL_DIR / "sentences.txt", EVAL_DIR / "mixed.txt"]
+
+_EN_WORD = re.compile(r"[A-Za-z]+")
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -32,6 +42,14 @@ def edit_distance(a: str, b: str) -> int:
     return prev[-1]
 
 
+def normalize(text: str) -> str:
+    return text.replace(" ", "")
+
+
+def english_words(text: str) -> list[str]:
+    return _EN_WORD.findall(text)
+
+
 @dataclass
 class Case:
     sentence: str
@@ -40,21 +58,30 @@ class Case:
 
 @dataclass
 class Report:
+    name: str = ""
     sentences: int = 0
     sentence_correct: int = 0
     chars: int = 0
     char_errors: int = 0
     keys: int = 0
     skipped: int = 0
-    latencies_ms: list[float] | None = None
+    lang_cases: int = 0
+    lang_correct: int = 0
+    latencies_ms: list[float] = field(default_factory=list)
 
     def print(self) -> None:
         s = max(self.sentences, 1)
         c = max(self.chars, 1)
+        print(f"── {self.name}")
         print(f"句數              {self.sentences}（略過 {self.skipped}）")
         print(f"整句首選正確率    {self.sentence_correct / s:.1%}  ({self.sentence_correct}/{self.sentences})")
         print(f"字正確率          {1 - self.char_errors / c:.1%}  (錯 {self.char_errors}/{self.chars} 字)")
         print(f"每字平均按鍵數    {self.keys / c:.2f}")
+        if self.lang_cases:
+            print(
+                f"語言切換正確率    {self.lang_correct / self.lang_cases:.1%}"
+                f"  ({self.lang_correct}/{self.lang_cases})"
+            )
         if self.latencies_ms:
             lat = sorted(self.latencies_ms)
             p95 = lat[int(len(lat) * 0.95) - 1] if len(lat) >= 20 else lat[-1]
@@ -64,51 +91,54 @@ class Report:
             )
 
 
-def load_cases(paths: list[Path], d: Dictionary, with_tones: bool) -> tuple[list[Case], list[str]]:
+def load_cases(path: Path, d: Dictionary, with_tones: bool) -> tuple[list[Case], list[str]]:
     cases, skipped = [], []
-    for path in paths:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip("\r\n")
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue
-            if "\t" in line:
-                sentence, keys = line.split("\t", 1)
-                cases.append(Case(sentence.strip(), keys))
-                continue
-            sentence = line.strip()
-            try:
-                cases.append(Case(sentence, sentence_to_keys(sentence, d, with_tones)))
-            except ReverseLookupError as e:
-                skipped.append(f"{sentence}  ({e})")
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if "\t" in line:
+            sentence, keys = line.split("\t", 1)
+            cases.append(Case(sentence.strip(), keys))
+            continue
+        sentence = line.strip()
+        try:
+            cases.append(Case(sentence, sentence_to_keys(sentence, d, with_tones)))
+        except ReverseLookupError as e:
+            skipped.append(f"{sentence}  ({e})")
     return cases, skipped
 
 
-def run(engine: Engine, cases: list[Case], latency: bool, show_errors: bool) -> Report:
-    report = Report(latencies_ms=[] if latency else None)
+def run(engine: Engine, cases: list[Case], latency: bool = False, show_errors: bool = False) -> Report:
+    report = Report()
     for case in cases:
         if latency:
             for k in range(1, len(case.keys) + 1):
                 t0 = time.perf_counter()
                 engine.convert(case.keys[:k], n=1)
-                report.latencies_ms.append((time.perf_counter() - t0) * 1000)  # type: ignore[union-attr]
+                report.latencies_ms.append((time.perf_counter() - t0) * 1000)
         best = engine.convert(case.keys, n=1)[0]
-        dist = edit_distance(case.sentence, best.text)
+        ref, hyp = normalize(case.sentence), normalize(best.text)
         report.sentences += 1
-        report.sentence_correct += best.text == case.sentence
-        report.chars += len(case.sentence)
-        report.char_errors += min(dist, len(case.sentence))
+        report.sentence_correct += hyp == ref
+        report.chars += len(ref)
+        report.char_errors += min(edit_distance(ref, hyp), len(ref))
         report.keys += len(case.keys)
-        if show_errors and best.text != case.sentence:
+        ref_en, hyp_en = english_words(case.sentence), english_words(best.text)
+        lang_ok = ref_en == hyp_en
+        if ref_en or hyp_en:
+            report.lang_cases += 1
+            report.lang_correct += lang_ok
+        if show_errors and (hyp != ref or not lang_ok):
             print(f"✗ 正解 {case.sentence}")
             print(f"  輸出 {best.text}")
-            print(f"  分段 {' / '.join(s.text for s in best.segments)}")
+            print(f"  分段 {' / '.join(f'{s.text}({s.kind})' if s.kind != 'zh' else s.text for s in best.segments)}")
             print(f"  按鍵 {case.keys!r}  {keys_to_display(case.keys)}")
     return report
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="評測整句轉換")
-    parser.add_argument("corpus", nargs="*", type=Path, default=[DEFAULT_CORPUS])
+    parser.add_argument("corpus", nargs="*", type=Path, default=DEFAULT_CORPORA)
     parser.add_argument("--no-tone", action="store_true", help="反查按鍵時省略所有聲調")
     parser.add_argument("--latency", action="store_true", help="逐鍵量延遲（每個前綴都轉換一次）")
     parser.add_argument("--errors", action="store_true", help="列出轉錯的句子")
@@ -116,15 +146,27 @@ def main(argv: list[str] | None = None) -> None:
 
     t0 = time.perf_counter()
     d = Dictionary.load()
-    print(f"載入詞庫 {time.perf_counter() - t0:.2f} 秒，{sum(len(v) for v in d.by_bases.values())} 條")
+    en = EnglishLexicon.load()
+    print(
+        f"載入詞庫 {time.perf_counter() - t0:.2f} 秒："
+        f"中文 {sum(len(v) for v in d.by_bases.values())} 條，英文 {len(en)} 詞"
+    )
+    if not DEFAULT_ENGLISH_FILES[0].exists():
+        print(
+            "⚠ 找不到英文詞頻表 data/english/words.tsv，只用種子詞表；"
+            "執行 uv run scripts/build_english.py 產生，否則數字無法與基準比較"
+        )
+    print(f"模式：{'省略聲調' if args.no_tone else '完整聲調'}")
+    engine = Engine(d, en)
 
-    cases, skipped = load_cases(args.corpus, d, with_tones=not args.no_tone)
-    for s in skipped:
-        print(f"略過：{s}")
-    report = run(Engine(d), cases, args.latency, args.errors)
-    report.skipped = len(skipped)
-    print(f"模式              {'省略聲調' if args.no_tone else '完整聲調'}")
-    report.print()
+    for path in args.corpus:
+        cases, skipped = load_cases(path, d, with_tones=not args.no_tone)
+        for s in skipped:
+            print(f"略過：{s}")
+        report = run(engine, cases, args.latency, args.errors)
+        report.name = path.name
+        report.skipped = len(skipped)
+        report.print()
 
 
 if __name__ == "__main__":
