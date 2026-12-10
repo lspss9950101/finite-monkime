@@ -89,10 +89,28 @@ class Engine:
         self.dict = dictionary
         self.english = english if english is not None else EnglishLexicon({})
         self.config = config or EngineConfig()
+        # 快取：同一串按鍵重複解碼（修正、查候選）時不重建 lattice。按鍵一變就清空；
+        # 依使用者模型的 version 區分，學習後自動失效
+        self._memo_keys: str | None = None
+        self._memo: dict = {}
+
+    def _cached(self, keys: str, name: str, extra: object | None, args: tuple, compute):
+        if keys != self._memo_keys:
+            self._memo_keys = keys
+            self._memo = {}
+        k = (name, args, id(extra) if extra is not None else None, getattr(extra, "version", None))
+        v = self._memo.get(k)
+        if v is None:
+            v = compute()
+            self._memo[k] = v
+        return v
 
     # ---- lattice ----
 
     def syllable_edges(self, keys: str) -> list[list[SyllableEdge]]:
+        return self._cached(keys, "syl", None, (), lambda: self._compute_syllable_edges(keys))
+
+    def _compute_syllable_edges(self, keys: str) -> list[list[SyllableEdge]]:
         """每個起點可以切出哪些合法音節。"""
         n = len(keys)
         valid = self.dict.syllables
@@ -125,9 +143,29 @@ class Engine:
         syl = self.syllable_edges(keys)
         if cap == -1:
             cap = self.config.max_words_per_span
-        return [self._words_from(keys, syl, start, cap, extra) for start in range(len(keys))]
+        return self._cached(
+            keys, "words", extra, (cap,),
+            lambda: [self._words_from(keys, syl, start, cap, extra) for start in range(len(keys))],
+        )
 
     def _words_from(
+        self, keys: str, syl: list[list[SyllableEdge]], start: int, cap: int | None,
+        extra: object | None = None,
+    ) -> list[Segment]:
+        if cap is not None:
+            # 有上限的版本直接從無上限的版本截出（各終點分組已依成本排序）
+            def derive() -> list[Segment]:
+                groups: dict[int, list[Segment]] = defaultdict(list)
+                for seg in self._words_from(keys, syl, start, None, extra):
+                    groups[seg.end].append(seg)
+                return [s for segs in groups.values() for s in _cap(segs, cap, extra)]
+
+            return self._cached(keys, "from", extra, (start, cap), derive)
+        return self._cached(
+            keys, "from", extra, (start, None), lambda: self._compute_words_from(keys, syl, start, None, extra)
+        )
+
+    def _compute_words_from(
         self, keys: str, syl: list[list[SyllableEdge]], start: int, cap: int | None,
         extra: object | None = None,
     ) -> list[Segment]:
@@ -188,6 +226,11 @@ class Engine:
         return cfg.en_oov_base + cfg.en_oov_per_char * len(word)
 
     def abbrev_edges(self, keys: str, cap: int | None = -1, extra: object | None = None) -> list[list[Segment]]:
+        return self._cached(keys, "abbrev", extra, (cap,), lambda: self._compute_abbrev_edges(keys, cap, extra))
+
+    def _compute_abbrev_edges(
+        self, keys: str, cap: int | None = -1, extra: object | None = None
+    ) -> list[list[Segment]]:
         """簡拼：連續 2–6 個注音符號鍵，每鍵當成一個音節的開頭，查詞。cap 同 word_edges。"""
         from .dictionary import MAX_ABBREV_LEN
 
@@ -216,6 +259,9 @@ class Engine:
         return out
 
     def english_edges(self, keys: str) -> list[list[Segment]]:
+        return self._cached(keys, "en", None, (), lambda: self._compute_english_edges(keys))
+
+    def _compute_english_edges(self, keys: str) -> list[list[Segment]]:
         """英文邊：一段連續字母（左邊不是字母）的整段，以及可以接中文的前半段。
 
         英文後面直接接中文不打空白時（YT上 = YTg;4），字母會連在一起；允許在段內切開：
@@ -270,7 +316,7 @@ class Engine:
         排序：先依長度由長到短，同長度依（含使用者模型的）成本由低到高。
         """
         syl = self.syllable_edges(keys)
-        segs = self._words_from(keys, syl, start, None, scorer)
+        segs = list(self._words_from(keys, syl, start, None, scorer))
         segs += [s for s in self.english_edges(keys)[start]]
         segs += self.abbrev_edges(keys, cap=None, extra=scorer)[start]
         segs += self._extra_edges(keys, start)
@@ -326,6 +372,7 @@ class Engine:
         # hyps[pos]: text -> (cost, 分段 linked list)
         hyps: list[dict[str, tuple[float, tuple | None]]] = [{} for _ in range(size + 1)]
         hyps[0][""] = (0.0, None)
+        adjust_memo: dict[tuple, float] = {}
 
         for pos in range(size):
             if not hyps[pos] or pos in blocked:
@@ -346,7 +393,12 @@ class Engine:
                 for text, (cost, chain) in current:
                     new_cost = cost + seg.cost
                     if scorer is not None:
-                        new_cost += scorer.adjust(chain[0].text if chain else prev, seg)
+                        p = chain[0].text if chain else prev
+                        ak = (p, seg.text, seg.kind)
+                        adj = adjust_memo.get(ak)
+                        if adj is None:
+                            adj = adjust_memo[ak] = scorer.adjust(p, seg)
+                        new_cost += adj
                     new_text = text + seg.text
                     old = target.get(new_text)
                     if old is None or new_cost < old[0]:

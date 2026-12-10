@@ -270,28 +270,37 @@ def _worker_run(args: tuple[str, SimOptions]) -> tuple[str, Totals, list[bool], 
     return user, t, seq, secs
 
 
-def run_users(users: list[str], opts: SimOptions, jobs: int = 1, verbose: bool = True) -> Totals:
-    """各使用者彼此獨立，可平行跑（jobs > 1 時每個行程各自載入詞庫）。"""
-    totals = Totals()
-    if jobs <= 1:
-        _worker_init()
-        results = map(_worker_run, [(u, opts) for u in users])
-    else:
-        from concurrent.futures import ProcessPoolExecutor
+def run_many(users: list[str], runs: list[SimOptions], jobs: int = 1, verbose: bool = True) -> list[Totals]:
+    """多組設定 × 多位使用者全部丟進同一個平行池；各使用者彼此獨立。"""
+    tasks = [(i, u, o) for i, o in enumerate(runs) for u in users]
+    totals = [Totals() for _ in runs]
 
-        pool = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init)
-        results = pool.map(_worker_run, [(u, opts) for u in users])
-    for user, t, seq, secs in results:
+    def collect(i: int, user: str, t: Totals, seq: list[bool], secs: float) -> None:
+        tot = totals[i]
         for f in ("sentences", "first_correct", "final_correct", "char_errors", "chars", "keys", "actions",
                   "gave_up", "space_boundaries", "space_match"):
-            setattr(totals, f, getattr(totals, f) + getattr(t, f))
-        totals.curve.append(seq)
+            setattr(tot, f, getattr(tot, f) + getattr(t, f))
+        tot.curve.append(seq)
         if verbose:
             acc = sum(seq) / max(len(seq), 1)
-            print(f"  {user}: {len(seq)} 句，首選正確 {acc:.1%}（{secs:.0f} 秒）", flush=True)
-    if jobs > 1:
-        pool.shutdown()
+            print(f"  [{i}] {user}: {len(seq)} 句，首選正確 {acc:.1%}（{secs:.0f} 秒）", flush=True)
+
+    if jobs <= 1:
+        _worker_init()
+        for i, u, o in tasks:
+            collect(i, *_worker_run((u, o)))
+    else:
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+
+        with ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init) as pool:
+            futs = {pool.submit(_worker_run, (u, o)): i for i, u, o in tasks}
+            for fut in as_completed(futs):
+                collect(futs[fut], *fut.result())
     return totals
+
+
+def run_users(users: list[str], opts: SimOptions, jobs: int = 1, verbose: bool = True) -> Totals:
+    return run_many(users, [opts], jobs, verbose)[0]
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -299,6 +308,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--split", choices=["sim", "holdout"], default="sim")
     ap.add_argument("--users", type=int, default=0, help="只跑前 N 位（0 = 全部）")
     ap.add_argument("--per-user", type=int, default=0, help="每位只跑前 K 句（0 = 全部）")
+    ap.add_argument("--quick", action="store_true", help="開發用：每位最多 1000 句")
     ap.add_argument("--no-learn", action="store_true", help="關閉學習（基準）")
     ap.add_argument("--compare", action="store_true", help="同時跑關閉學習的基準並比較")
     ap.add_argument("--json", type=Path, help="把結果存成 JSON")
@@ -308,18 +318,18 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
 
     manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
-    users = [x["user"] for x in manifest[args.split]]
+    # 句子最多的先排，避免平行時被最後才開始的大使用者拖住
+    users = [x["user"] for x in sorted(manifest[args.split], key=lambda x: -x["chunks"])]
     if args.users:
         users = users[: args.users]
     runs = [("學習", True)] if not args.no_learn else [("不學習", False)]
     if args.compare and not args.no_learn:
         runs.insert(0, ("不學習", False))
-    results = {}
-    for name, learn in runs:
-        print(f"── {name}（{args.split}，{len(users)} 人）")
-        opts = SimOptions(learn, args.per_user, not args.no_separator, args.abbrev)
-        t = run_users(users, opts, jobs=args.jobs)
-        results[name] = {**t.summary(), "curve": t.curve_deciles()}
+    per_user = args.per_user or (1000 if args.quick else 0)
+    print(f"{args.split}：{len(users)} 人" + (f"，每人最多 {per_user} 句" if per_user else "") + "；" + "、".join(n for n, _ in runs))
+    opts = [SimOptions(learn, per_user, not args.no_separator, args.abbrev) for _, learn in runs]
+    totals = run_many(users, opts, jobs=args.jobs)
+    results = {name: {**t.summary(), "curve": t.curve_deciles()} for (name, _), t in zip(runs, totals)}
 
     print()
     keys = ["sentences", "first_choice_sentence_acc", "first_choice_char_acc", "actions_per_sentence",
