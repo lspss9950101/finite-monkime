@@ -314,3 +314,14 @@ def test_settings_change_resends_ui(engine):
     st.accent_color, st.version = "#000000", st.version + 1
     _, r = press(svc, char_ev("a"))
     assert r["customizeUI"]["candAccentColor"] == "#000000" and r["setSelKeys"] == " "
+
+
+def test_mode_button_sends_no_session_dependent_reply(svc):
+    # 點語言列按鈕時 PIME 沒有編輯工作階段：不能有 showMessage / commitString（官方 DLL 會當掉）
+    r = svc.handle({"method": "onCommand", "id": 1, "type": 0})
+    assert "showMessage" not in r and "commitString" not in r and svc.english
+    assert press(svc, char_ev("x"))[0] is False  # 英數模式不組字
+    svc.handle({"method": "onCommand", "id": 1, "type": 0})
+    type_keys(svc, "ji3")
+    r = svc.handle({"method": "onCommand", "id": 1, "type": 0})
+    assert "commitString" not in r and not svc.english and svc.composing  # 組字中不切換

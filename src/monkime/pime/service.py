@@ -123,8 +123,10 @@ class MonkimeService:
             self.s.reset()
             self.page = 0
         elif method == "onCommand":
-            if msg.get("id") == 1:
-                self._toggle_english()
+            # 點語言列的中英圖示：PIME 這時沒有編輯工作階段，不能送出文字或顯示訊息
+            # （官方 DLL 會當掉，見 DESIGN.md）。組字中就不切換
+            if msg.get("id") == 1 and not self.composing:
+                self._toggle_english(notify=False)
         elif method in ("onPreservedKey", "onMenu", "onCompartmentChanged"):
             ret = False if method == "onPreservedKey" else None
         else:
@@ -335,11 +337,12 @@ class MonkimeService:
         self.s.reset()
         self.page = 0
 
-    def _toggle_english(self) -> None:
+    def _toggle_english(self, notify: bool = True) -> None:
         if self.composing:
             self._commit()
         self.english = not self.english
-        self._message("英數" if self.english else "中文", 1)
+        if notify:
+            self._message("英數" if self.english else "中文", 1)
         if self.icon_dir:
             self._reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
 

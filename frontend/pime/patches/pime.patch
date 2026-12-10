@@ -34,7 +34,7 @@ index acdc04f..3ee5ee4 100644
  include(CTest)
  
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..f3f8356 100644
+index 8b4e4a7..e7ddfee 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,6 +25,8 @@
@@ -93,6 +93,21 @@ index 8b4e4a7..f3f8356 100644
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
+@@ -320,7 +355,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+ 
+ 	// show message
+ 	bool endComposition = false;
+-	updateMessageWindow(msg, session, endComposition);
++	// finite-monkime：沒有編輯工作階段（例如點語言列按鈕）時不能開始組字，原本會用空指標而讓程式當掉
++	if (session != nullptr) {
++		updateMessageWindow(msg, session, endComposition);
++	}
++	else if (msg["hideMessage"].is_boolean() && msg["hideMessage"].get<bool>()) {
++		textService_->hideMessage();
++	}
+ 
+ 	// UI settings first, so a candidate list sent in the same reply is laid out with them.
+ 	auto& customizeUIVal = msg["customizeUI"];
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
 index 3e09587..05eba80 100644
 --- a/PIMETextService/PIMEImeModule.cpp
