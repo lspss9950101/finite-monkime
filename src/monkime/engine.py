@@ -72,6 +72,8 @@ class EngineConfig:
     en_oov_per_char: float = 2.0
     en_upper_base: float = 4.0  # 含大寫字母（按了 Shift）的片段，幾乎一定是英文
     space_cost: float = 1.0  # 空白原樣輸出
+    literal_cost: float = 1.0  # 非 ASCII 字元（全形標點等）原樣輸出：不會是注音或英文
+    en_hyphen_cost: float = 0.5  # 英文複合詞（top-down）每個連字號
     # 英文後直接接中文、不打空白時，在一段字母中切開的懲罰（見 english_edges）
     en_split_case: float = 0.5  # 大寫轉小寫（YT｜g）
     en_split_known: float = 3.0  # 前半段是已知英文詞
@@ -329,11 +331,22 @@ class Engine:
                 else:
                     continue
                 out[i].append(Segment(i, k, prefix, "en", (), self._en_cost(prefix) + cfg.en_penalty + split))
+            # 連字號複合詞（Software-defined、top-down）：- 是 ㄦ 的鍵，但夾在兩段字母中間時多半是英文
+            cost = self._en_cost(word)
+            end = j
+            while end + 1 < n and keys[end] == "-" and _is_letter(keys[end + 1]):
+                k = end + 1
+                while k < n and _is_letter(keys[k]):
+                    k += 1
+                cost += self._en_cost(keys[end + 1 : k]) + cfg.en_hyphen_cost
+                end = k
+                out[i].append(Segment(i, end, keys[i:end], "en", (), cost + cfg.en_penalty))
             i = j
         return out
 
     def _extra_edges(self, keys: str, pos: int) -> list[Segment]:
-        extra = [Segment(pos, pos + 1, keys[pos], "raw", (), self.config.raw_cost)]
+        cost = self.config.literal_cost if ord(keys[pos]) > 127 else self.config.raw_cost
+        extra = [Segment(pos, pos + 1, keys[pos], "raw", (), cost)]
         if keys[pos] == " ":
             extra.append(Segment(pos, pos + 1, " ", "space", (), self.config.space_cost))
         return extra
