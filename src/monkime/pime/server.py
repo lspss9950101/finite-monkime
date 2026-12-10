@@ -121,6 +121,7 @@ class Server:
         self.settings = settings or Settings()
         self.clients: dict[str, MonkimeService | None] = {}
         self.focus: MonkimeService | None = None  # 最後處理按鍵的 client
+        self.hook: AltHook | None = None
         self.focus_hwnd = 0  # 當時的前景視窗
 
     def _new_service(self) -> MonkimeService:
@@ -178,6 +179,8 @@ class Server:
                 if method in ("onKeyDown", "onKeyUp"):
                     self.focus = svc
                     self.focus_hwnd = winctx.foreground_window()
+                if method == "filterKeyDown" and self.hook is not None:
+                    self.hook.check_alive()
         except Exception:
             log.error("處理請求失敗：%s\n%s", line[:500], traceback.format_exc())
             # 出錯時清掉這個 client 的組字狀態，並讓按鍵交還給程式，避免卡住
@@ -220,7 +223,8 @@ def main() -> None:
         if sys.platform == "win32":
             # TSF 不送 Alt：組字中把 Alt 換成 F24 送給輸入法（見 althook.py）
             settings.pick_key = VK_F24
-            AltHook(server.composing_in_foreground, server.describe_focus).start()
+            server.hook = AltHook(server.composing_in_foreground, server.describe_focus)
+            server.hook.start()
         server.run(stdin, stdout)
     except Exception:
         log.critical("後端結束：\n%s", traceback.format_exc())
