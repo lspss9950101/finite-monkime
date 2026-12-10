@@ -260,10 +260,10 @@ index 2ea3635..c13b69c 100644
  
  }
 diff --git a/src/DrawUtils.cpp b/src/DrawUtils.cpp
-index 44c77b1..0d6b039 100644
+index 44c77b1..c7b1f2b 100644
 --- a/src/DrawUtils.cpp
 +++ b/src/DrawUtils.cpp
-@@ -58,4 +58,88 @@ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int s
+@@ -58,4 +58,93 @@ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int s
      BitBlt(dc, x, y, w, h, memdc, srcx, srcy, SRCCOPY);
      SelectObject(memdc, oldobj);
      DeleteDC(memdc);
@@ -323,6 +323,11 @@ index 44c77b1..0d6b039 100644
 +    return t;
 +}
 +
++COLORREF CompositionBackground() {
++    ImeTheme t = CurrentImeTheme();
++    return t.dark ? MixColor(g_accent, RGB(30, 30, 30), 40) : MixColor(g_accent, RGB(255, 255, 255), 22);
++}
++
 +bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme) {
 +    const DWORD DWMWA_WINDOW_CORNER_PREFERENCE_ = 33, DWMWA_BORDER_COLOR_ = 34;
 +    int corner = 3;  // DWMWCP_ROUNDSMALL
@@ -355,10 +360,10 @@ index 44c77b1..0d6b039 100644
 +    ::DeleteObject(brush);
 +}
 diff --git a/src/DrawUtils.h b/src/DrawUtils.h
-index 703f18f..8ed9cd8 100644
+index 703f18f..7b7d610 100644
 --- a/src/DrawUtils.h
 +++ b/src/DrawUtils.h
-@@ -27,4 +27,17 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
+@@ -27,4 +27,19 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
  void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
  void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
  
@@ -370,6 +375,8 @@ index 703f18f..8ed9cd8 100644
 +ImeTheme CurrentImeTheme();  // 跟著設定（或系統）的深淺色，主題色預設 #279165
 +// 後端的 customizeUI 設定：mode 0 跟系統、1 淺色、2 深色；accent 為 COLORREF
 +void SetImeThemeOverride(int mode, COLORREF accent);
++// 組字區還沒確認的字的底色：主題色疊在（推測的）程式背景上，看起來像半透明的主題色
++COLORREF CompositionBackground();
 +bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme);  // DWM 圓角與邊框色；不支援（Win10）時回傳 false
 +int ScaleForDC(HDC dc, int value);  // 以 96 DPI 為準換算
 +void FillRoundRect(HDC dc, const RECT& rc, int radius, COLORREF color);
