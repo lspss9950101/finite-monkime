@@ -26,8 +26,39 @@ _SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # 程式碼片段、特
 
 
 def is_punct(seg: Segment) -> bool:
-    """全形標點（原樣輸出的單一非 ASCII 符號）。"""
-    return seg.kind == "raw" and len(seg.text) == 1 and ord(seg.text) > 127 and not seg.text.isalnum()
+    """全形標點（原樣輸出的單一非 ASCII 符號）；有半形寫法的（，。；「」、）不算，那些看標點習慣（punct_form）。"""
+    return (
+        seg.kind == "raw" and len(seg.text) == 1 and ord(seg.text) > 127 and not seg.text.isalnum()
+        and seg.text not in _FULL_TO_KEY
+    )
+
+
+# 標點的全形／半形習慣（聰明標點，engine.FULL_PUNCT）：同一個鍵的兩種寫法
+PUNCT_FORMS = {"[": "「", "]": "」", "'": "、", ",": "，", ".": "。", ";": "；"}
+_FULL_TO_KEY = {v: k for k, v in PUNCT_FORMS.items()}
+SESSION_LIMIT = 64  # 記住幾個 session 的標點習慣（只在記憶體）
+
+
+def punct_form(seg: Segment) -> tuple[str, str] | None:
+    """(按鍵, "half" | "full")；不是有兩種寫法的標點就 None。"""
+    if seg.kind != "raw":
+        return None
+    if seg.text in PUNCT_FORMS:
+        return seg.text, "half"
+    key = _FULL_TO_KEY.get(seg.text)
+    return (key, "full") if key is not None else None
+
+
+def punct_context(prev: str | None) -> str:
+    """標點前面接的是什麼："en"（英數字、程式碼）、"zh"、"space"、"start"。"""
+    if not prev:
+        return "start"
+    ch = prev[-1]
+    if ch.isspace():
+        return "space"
+    if ch.isascii() and (ch.isalnum() or ch in "_)]'\""):
+        return "en"
+    return "zh"
 
 
 @dataclass(slots=True)
@@ -57,12 +88,17 @@ class LearnConfig:
     typo_word_scale: float = 2.5  # 某個詞的某種錯誤打法
     typo_neg_scale: float = 2.5  # 校正被拒絕
     typo_retype_weight: float = 1.0  # 打錯 -> 退格 -> 打對（真實的打錯，不需要校正先猜對）
+    # 標點全形／半形：加分 = scale * (log(1 + 這種寫法) - log(1 + 另一種))；session 的計數另外再算幾倍
+    punct_scale: float = 2.0
+    punct_session_weight: float = 2.0
 
 
 Scope = tuple[str, str]  # (程式, 情境)
 
 # UserModel 裡所有 Decayed 計數表的屬性名稱（存檔用）
-TABLE_NAMES = ("uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word")
+TABLE_NAMES = (
+    "uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word", "punct",
+)
 
 
 class Decayed:
@@ -120,6 +156,12 @@ class UserModel:
         self.typo_pat = Decayed()
         self.typo_word = Decayed()
         self.neg_typo_word = Decayed()
+        # 標點習慣：key = (按鍵, 前面接的, "half" | "full")；全域、程式兩層照一般的分層
+        self.punct = Decayed()
+        # 這個 session（PIME 的一個 client）的標點習慣：只在記憶體，session -> {key: 次數}
+        self.session: object | None = None
+        self.session_punct: dict[object, dict[tuple, float]] = {}
+        self._session_journal: list[tuple[dict, tuple, float]] = []  # 上一次送出加的（撤銷用）
         # 使用者新詞：bases -> [Entry]；prefixes 給引擎剪枝
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
@@ -144,6 +186,12 @@ class UserModel:
     def set_scope(self, app: str = "", context: str = "") -> None:
         if (app, context) != self.scope:
             self.scope = (app, context)
+            self.version += 1
+
+    def set_session(self, session: object | None) -> None:
+        """目前打字的 session（標點習慣的最細一層，只在記憶體）。"""
+        if session is not self.session:
+            self.session = session
             self.version += 1
 
     # ---- 評分（engine.Scorer）----
@@ -183,11 +231,14 @@ class UserModel:
 
     def adjust(self, prev: str | None, seg: Segment) -> float:
         if seg.kind in _SKIP_KINDS:
+            out = 0.0
+            if seg.kind == "raw" and (self.punct.data or self.session_punct.get(self.session)):
+                out += self._punct_habit(prev, seg)
             if prev is not None and is_punct(seg):  # 標點只看前面接的詞（例：常打「嗎？」）
                 b = self.bi.data.get((prev, seg.text))
                 if b:
-                    return -self.config.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
-            return 0.0
+                    out -= self.config.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
+            return out
         t = seg.text
         typo = self._typo_bonus(seg) if seg.typo else 0.0
         # 快速路徑：絕大多數詞使用者沒學過
@@ -203,6 +254,45 @@ class UserModel:
             bonus -= cfg.neg_bi_scale * math.log1p(self._effective(self.neg_bi, (prev, seg.text)))
         bonus -= cfg.neg_uni_scale * math.log1p(self._effective(self.neg_uni, seg.text))
         return -bonus - typo
+
+    def _punct_count(self, key: tuple) -> float:
+        n = self._effective(self.punct, key)
+        mine = self.session_punct.get(self.session)
+        if mine:
+            n += self.config.punct_session_weight * mine.get(key, 0.0)
+        return n
+
+    def _punct_habit(self, prev: str | None, seg: Segment) -> float:
+        """這種寫法（全形／半形）在這個前文下的習慣：常用的減成本，常被換掉的加成本。"""
+        form = punct_form(seg)
+        if form is None:
+            return 0.0
+        key, kind = form
+        ctx = punct_context(prev)
+        other = "full" if kind == "half" else "half"
+        mine = self._punct_count((key, ctx, kind))
+        theirs = self._punct_count((key, ctx, other))
+        return -self.config.punct_scale * (math.log1p(mine) - math.log1p(theirs))
+
+    def _learn_punct(self, segments: list[Segment], manual, prev: str | None) -> None:
+        """記下這次送出的標點寫法（前文是前一個分段的文字，包含空白）。"""
+        w_manual, w_accept = self.config.manual_weight, self.config.accept_weight
+        mine = None
+        for i, seg in enumerate(segments):
+            form = punct_form(seg)
+            if form is not None:
+                key = (form[0], punct_context(prev), form[1])
+                w = w_manual if i in manual else w_accept
+                self._add(self.punct, key, w)
+                if self.session is not None:
+                    if mine is None:
+                        mine = self.session_punct.pop(self.session, {})
+                        self.session_punct[self.session] = mine  # 最近用的放最後
+                        while len(self.session_punct) > SESSION_LIMIT:
+                            del self.session_punct[next(iter(self.session_punct))]
+                    mine[key] = mine.get(key, 0.0) + w
+                    self._session_journal.append((mine, key, w))
+            prev = seg.text
 
     def _typo_bonus(self, seg: Segment) -> float:
         """校正分段的懲罰該抵銷多少（使用者常這樣打錯）。負值表示這種校正常被拒絕。"""
@@ -266,6 +356,8 @@ class UserModel:
         self.clock += 1
         self.version += 1
         self._journal = []
+        self._session_journal = []
+        self._learn_punct(segments, manual, prev)
         chars = 0
         for i, seg in enumerate(segments):
             if seg.kind in _SKIP_KINDS:
@@ -472,6 +564,9 @@ class UserModel:
         for table, key, scope, amount, clock in reversed(self._last_journal):
             table.add(key, scope, -amount * self.decay ** (self.clock - clock), self.clock, self.decay)
         self._last_journal = []
+        for counts, key, w in self._session_journal:
+            counts[key] = max(0.0, counts.get(key, 0.0) - w)
+        self._session_journal = []
 
     # ---- 存檔 ----
 

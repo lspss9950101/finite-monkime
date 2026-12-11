@@ -11,7 +11,8 @@
 - 按住 Alt（組字中）：跳出目前分段的候選；按住時 1–9／方向鍵移動反白，放開即確定（沒移動過 = 取消）
 - 剛送出後 Ctrl+Backspace：撤銷這次的學習（文字由使用者自己刪）
 - 單按 Shift：中文 <-> 英數（組字中會先送出）；Caps Lock 開著時新輸入直接當英數
-- Shift+標點：全形標點（，。？：；！（）『』～），[ ] ' 是「」、；標點也進組字區，跟著整句一起轉換
+- Ctrl+標點：全形標點（，。？；、「」，加 Shift：《》：！『』）；[ ] ' 在中文裡是「」、，接在英文／程式碼後面是半形
+  （聰明標點，見 engine.FULL_PUNCT）；標點也進組字區，跟著整句一起轉換
 """
 
 from __future__ import annotations
@@ -69,9 +70,10 @@ CTRL_PUNCT = {
 # 工作列中英圖示的右鍵選單（onMenu）：命令 id -> 設定視窗的頁面
 ID_SETTINGS, ID_TUTORIAL, ID_KEYS = 10, 11, 12
 MENU_PAGES = {ID_SETTINGS: "", ID_TUTORIAL: "tutorial", ID_KEYS: "keys"}
-# 標點：直接放進組字區（非 ASCII 字元在引擎裡是原樣輸出的邊）。只有不按 Shift、又不是注音鍵的這三個；
-# 按住 Shift 打的符號跟大寫英文一樣照原樣（半形），全形標點用 Ctrl+按鍵（CTRL_PUNCT）
-PUNCT = {"[": "「", "]": "」", "'": "、"}
+# 標點：不按 Shift、又不是注音鍵的這三個也會開始組字。按鍵照原樣放進組字區，引擎依前文轉成「」、
+# 或保留半形（arr[0]、don't；engine.FULL_PUNCT）。
+# 按住 Shift 打的符號跟大寫英文一樣照原樣（半形），一定要全形的標點用 Ctrl+按鍵（CTRL_PUNCT）
+PUNCT = frozenset("[]'")
 
 
 @dataclass
@@ -219,8 +221,8 @@ class MonkimeService:
         ch = ev.char
         if not ch or ev.ctrl or ev.alt or ev.is_numpad:
             return ""
-        if ch in PUNCT:
-            return PUNCT[ch]
+        if ch in PUNCT:  # 照原樣放進按鍵，引擎看前文決定是「」、還是半形（聰明標點）
+            return ch
         if ch == " ":
             return " " if self.composing else ""
         if ch.isascii() and (ch.isalpha() or ch in ZH_KEYS):
@@ -379,8 +381,10 @@ class MonkimeService:
         else:
             ch = self._input_char(ev)
             if ch:
-                if not s.keys and self.app_lookup is not None and s.user is not None:
-                    s.user.set_scope(self.app_lookup())
+                if not s.keys and s.user is not None:
+                    if self.app_lookup is not None:
+                        s.user.set_scope(self.app_lookup())
+                    s.user.set_session(s.session_id)  # 標點習慣的 session 層（只在記憶體）
                 s.type(ch)
         return self._update(True)
 

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field, replace
 from typing import Callable
@@ -22,6 +23,7 @@ from .spacing import SpacingPolicy, render
 from .typinglog import Report
 
 PAGE_SIZE = 9
+_SESSION_IDS = itertools.count(1)
 
 
 @dataclass
@@ -71,6 +73,8 @@ class Session:
     _seg_snapshot: list[tuple[int, int, str]] | None = None  # 第一次改分段前的自動分段
     _resize_span: tuple[int, int] | None = None
     _n_reverted: int = 0  # 這句被換掉的校正（給 engine.typo_rate）
+    # 這個 session 的編號（使用者模型裡標點習慣的 session 層用）
+    session_id: int = field(default_factory=lambda: next(_SESSION_IDS))
 
     # ---- 查詢 ----
 
@@ -552,6 +556,7 @@ class Session:
         if self.report_sink is not None:
             self._finish_report(segs, record.text)
         if self.user is not None:
+            self.user.set_session(self.session_id)  # 使用者模型是共用的：標點習慣記在這個 session
             self.user.observe_commit(
                 segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
                 retyped=self._retyped_typos(segs),
