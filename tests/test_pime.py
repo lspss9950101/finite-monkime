@@ -411,3 +411,24 @@ def test_agent_tab_has_its_own_mode(engine, tmp_path):
     ctx[0] = "windowsterminal.exe"
     press(svc, char_ev("j"))
     assert svc.english  # 回到 shell 分頁：英數
+
+
+def test_agent_tab_uses_process_tree():
+    from monkime.pime import winctx as w
+
+    wt = (1, 0, "windowsterminal.exe")
+    two = [wt, (2, 1, "openconsole.exe"), (3, 1, "powershell.exe"), (4, 3, "claude.exe"), (5, 1, "pwsh.exe")]
+    assert w.agent_tabs(two, 1) == (2, 1, 0)
+    # 兩個分頁、只有一個有 agent：看標題
+    assert w.context_of("windowsterminal.exe", "◐ 修 bug", *w.agent_tabs(two, 1)) == "windowsterminal.exe:agent"
+    assert w.context_of("windowsterminal.exe", "PowerShell", *w.agent_tabs(two, 1)) == "windowsterminal.exe"
+    # 沒有 agent 行程：標題再像也不算（資料夾叫 claude-notes）
+    none = [wt, (3, 1, "powershell.exe")]
+    assert w.context_of("windowsterminal.exe", "claude-notes", *w.agent_tabs(none, 1)) == "windowsterminal.exe"
+    # 只有一個分頁而且在跑 agent：不看標題（agent 關掉改標題也認得）
+    one = [wt, (3, 1, "powershell.exe"), (4, 3, "claude.exe")]
+    assert w.context_of("windowsterminal.exe", "PowerShell", *w.agent_tabs(one, 1)) == "windowsterminal.exe:agent"
+    # node 只是「可能」：單一分頁跑開發伺服器不算，標題像才算
+    dev = [wt, (3, 1, "powershell.exe"), (6, 3, "node.exe")]
+    assert w.context_of("windowsterminal.exe", "npm run dev", *w.agent_tabs(dev, 1)) == "windowsterminal.exe"
+    assert w.context_of("windowsterminal.exe", "✳ Claude Code", *w.agent_tabs(dev, 1)) == "windowsterminal.exe:agent"
