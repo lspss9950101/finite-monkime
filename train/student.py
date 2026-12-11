@@ -3,6 +3,9 @@
 分數 = 候選每個字在「前文」之下的 log 機率總和：
     <bos> 前文 候選  ->  sum log P(候選第 i 字 | <bos> 前文 候選前 i-1 字)
 同一組候選共用前文，只比較彼此的分數高低（listwise），所以不需要長度正規化。
+
+推論（score_packed）把同一組候選打包成一條序列：<bos> 前文 候選1 候選2 ...，前文只算一次。
+每個候選只看得到前文與自己前面的字，位置編號在前文之後重新起算，所以分數與逐一計算（score）相同。
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -66,42 +70,81 @@ def build_sequence(vocab: Vocab, ctx: str, cand: str, max_len: int = MAX_LEN) ->
     return ids, mask
 
 
-class Attention(nn.Module):
-    """多頭自注意力。參數名稱與 nn.MultiheadAttention 相同（in_proj_weight、in_proj_bias、out_proj），
-    舊的權重可以直接載入；但不把 batch、長度寫死在形狀裡，匯出 ONNX 後可以吃任意長度。"""
+@dataclass
+class Packed:
+    """一組候選打包成一條序列（numpy 陣列，batch 維 = 1）。"""
 
-    def __init__(self, d_model: int, n_heads: int, dropout: float):
-        super().__init__()
-        self.n_heads = n_heads
-        self.in_proj_weight = nn.Parameter(torch.empty(3 * d_model, d_model))
-        self.in_proj_bias = nn.Parameter(torch.zeros(3 * d_model))
-        self.out_proj = nn.Linear(d_model, d_model)
-        self.dropout = dropout
-        nn.init.xavier_uniform_(self.in_proj_weight)
+    ids: np.ndarray  # (1, T) int64：<bos> 前文 候選1 候選2 ...
+    pos: np.ndarray  # (1, T) int64：位置編號，每個候選從前文長度重新起算
+    attn_bias: np.ndarray  # (1, T, T) float32：0 = 看得到，-inf = 看不到
+    pred_idx: np.ndarray  # (1, N) int64：預測第 n 個候選字的位置（候選字的前一個位置）
+    tgt: np.ndarray  # (1, N) int64：第 n 個候選字
+    assign: np.ndarray  # (1, K, N) float32：第 n 個候選字屬於第 k 個候選時為 1
 
-    def forward(self, x: torch.Tensor, causal: torch.Tensor) -> torch.Tensor:
-        q, k, v = F.linear(x, self.in_proj_weight, self.in_proj_bias).chunk(3, dim=-1)
-        dh = q.shape[-1] // self.n_heads
-        q, k, v = (t.unflatten(-1, (self.n_heads, dh)).transpose(1, 2) for t in (q, k, v))  # (B, H, T, dh)
-        a = F.scaled_dot_product_attention(
-            q, k, v, attn_mask=causal, dropout_p=self.dropout if self.training else 0.0
-        )
-        return self.out_proj(a.transpose(1, 2).flatten(-2))
+
+def build_packed(vocab: Vocab, ctx: str, cands: list[str], max_len: int = MAX_LEN) -> Packed:
+    """把同一組候選打包。前文依最長的候選截斷（與 build_sequence 相同規則，只是以最長候選為準）。"""
+    cs = [vocab.encode(c)[: max_len - 1] for c in cands]
+    x = vocab.encode(ctx[-CTX_CHARS:])
+    longest = max((len(c) for c in cs), default=0)
+    x = x[max(0, len(x) + longest + 1 - max_len) :]
+    prefix = [BOS] + x
+    n_p = len(prefix)
+    t = n_p + sum(len(c) for c in cs)
+    ids = np.zeros((1, t), dtype=np.int64)
+    pos = np.zeros((1, t), dtype=np.int64)
+    allow = np.zeros((t, t), dtype=bool)
+    ids[0, :n_p] = prefix
+    pos[0, :n_p] = np.arange(n_p)
+    allow[:n_p, :n_p] = np.tril(np.ones((n_p, n_p), dtype=bool))
+    pred, tgt, owner = [], [], []
+    o = n_p
+    for k, c in enumerate(cs):
+        n = len(c)
+        ids[0, o : o + n] = c
+        pos[0, o : o + n] = np.arange(n_p, n_p + n)
+        allow[o : o + n, :n_p] = True
+        allow[o : o + n, o : o + n] = np.tril(np.ones((n, n), dtype=bool))
+        for j in range(n):
+            pred.append(n_p - 1 if j == 0 else o + j - 1)
+            tgt.append(c[j])
+            owner.append(k)
+        o += n
+    assign = np.zeros((1, len(cs), len(tgt)), dtype=np.float32)
+    assign[0, owner, np.arange(len(tgt))] = 1.0
+    bias = np.where(allow, 0.0, -np.inf).astype(np.float32)[None]
+    return Packed(ids, pos, bias, np.array([pred], dtype=np.int64), np.array([tgt], dtype=np.int64), assign)
 
 
 class Block(nn.Module):
     def __init__(self, cfg: StudentConfig):
         super().__init__()
         self.ln1 = nn.LayerNorm(cfg.d_model)
-        self.attn = Attention(cfg.d_model, cfg.n_heads, cfg.dropout)
+        self.attn = nn.MultiheadAttention(cfg.d_model, cfg.n_heads, dropout=cfg.dropout, batch_first=True)
         self.ln2 = nn.LayerNorm(cfg.d_model)
         self.ff = nn.Sequential(
             nn.Linear(cfg.d_model, cfg.d_ff), nn.GELU(), nn.Linear(cfg.d_ff, cfg.d_model), nn.Dropout(cfg.dropout)
         )
 
     def forward(self, x: torch.Tensor, causal: torch.Tensor) -> torch.Tensor:
-        x = x + self.attn(self.ln1(x), causal)
+        h = self.ln1(x)
+        x = x + self._attend(h, causal)
         return x + self.ff(self.ln2(x))
+
+    def _attend(self, h: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """與 nn.MultiheadAttention 相同的計算（同一組權重），但明確寫出來：
+        nn.MultiheadAttention 匯出 ONNX 時會把形狀寫死，換個候選數或長度就無法執行。
+        mask：(T, T) 或 (B * heads, T, T) 的加法遮罩（0 / -inf）。"""
+        a = self.attn
+        b, t, d = h.shape
+        nh = a.num_heads
+        q, k, v = F.linear(h, a.in_proj_weight, a.in_proj_bias).chunk(3, dim=-1)
+        q, k, v = (z.reshape(b, t, nh, d // nh).transpose(1, 2) for z in (q, k, v))  # (B, H, T, Dh)
+        att = (q @ k.transpose(-1, -2)) * (d // nh) ** -0.5
+        att = att + (mask if mask.dim() == 2 else mask.reshape(b, nh, t, t))
+        att = F.dropout(att.softmax(-1), a.dropout, self.training)
+        o = (att @ v).transpose(1, 2).reshape(b, t, d)
+        return a.out_proj(o)
 
 
 class Student(nn.Module):
@@ -126,7 +169,7 @@ class Student(nn.Module):
         t = ids.shape[1]
         pos = torch.arange(t, device=ids.device)
         x = self.drop(self.tok(ids) + self.pos(pos))
-        causal = torch.triu(torch.full((t, t), float("-inf"), device=ids.device, dtype=x.dtype), diagonal=1)
+        causal = torch.triu(torch.full((t, t), float("-inf"), device=ids.device), diagonal=1)
         for b in self.blocks:
             x = b(x, causal)
         return self.ln(x) @ self.tok.weight.T  # 輸出層與輸入 embedding 共用
@@ -135,6 +178,19 @@ class Student(nn.Module):
         """每個位置（從第 2 個 token 起）的 log P(該 token | 之前)。shape (B, T-1)。"""
         logp = F.log_softmax(self.logits(ids[:, :-1]).float(), dim=-1)
         return logp.gather(-1, ids[:, 1:].unsqueeze(-1)).squeeze(-1)
+
+    def score_packed(self, ids: torch.Tensor, pos: torch.Tensor, attn_bias: torch.Tensor, pred_idx: torch.Tensor,
+                     tgt: torch.Tensor, assign: torch.Tensor) -> torch.Tensor:
+        """打包後的候選分數（見 Packed）。shape (B, K)。"""
+        x = self.drop(self.tok(ids) + self.pos(pos))
+        mask = attn_bias.repeat_interleave(self.cfg.n_heads, dim=0)  # (B * heads, T, T)
+        for b in self.blocks:
+            x = b(x, mask)
+        h = self.ln(x)
+        h = h.gather(1, pred_idx.unsqueeze(-1).expand(-1, -1, h.shape[-1]))  # (B, N, d)
+        logp = F.log_softmax((h @ self.tok.weight.T).float(), dim=-1)
+        lp = logp.gather(-1, tgt.unsqueeze(-1)).squeeze(-1)  # (B, N)
+        return (assign @ lp.unsqueeze(-1)).squeeze(-1)
 
     def score(self, ids: torch.Tensor, cand_mask: torch.Tensor) -> torch.Tensor:
         """候選分數 = 候選字的 log 機率總和。shape (B,)。"""
