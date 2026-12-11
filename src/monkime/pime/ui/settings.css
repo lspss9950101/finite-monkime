@@ -252,6 +252,10 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .changes li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
 .changes li:first-child{border-top:0}
 .changes .meta{color:var(--muted);font-size:13px}
+.changes li > div .meta{margin-top:2px}
+.effect{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)}
+.effect h3{margin:0 0 4px;font-size:13px;color:var(--muted);font-weight:600}
+.effect .meta{color:var(--muted);font-size:13px;margin:0}
 /* 無邊框視窗：邊緣的調整大小感應區（最大化時隱藏） */
 .rz i{position:fixed;z-index:1000}
 .rz [data-e=t]{top:0;left:8px;right:8px;height:5px;cursor:n-resize}
