@@ -20,6 +20,8 @@ function setConn() {
 function go(page) {
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + page));
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.page === page));
+  if (page === "keys") renderKeys();
+  if (page !== "keys") recording = null;
   if (page === "modes") renderModes();
   if (page === "data") loadBackups();
   if (page === "diag") loadDiag();
@@ -124,6 +126,78 @@ function renderAdvanced() {
     }).join("");
   }
   if (active) document.getElementById(active)?.focus();
+}
+
+// ---- 快捷鍵 ----
+let KM = null, recording = null, keyErrors = [];
+const PRETTY = {Left: "←", Right: "→", Up: "↑", Down: "↓", LShift: "左 Shift", RShift: "右 Shift", PageUp: "PgUp", PageDown: "PgDn"};
+const CODE = {Enter: "Enter", NumpadEnter: "Enter", Escape: "Esc", Backspace: "Backspace", Tab: "Tab", Space: "Space", Delete: "Delete",
+  Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", ArrowLeft: "Left", ArrowRight: "Right",
+  ArrowUp: "Up", ArrowDown: "Down", Semicolon: ";", Equal: "=", Comma: ",", Minus: "-", Period: ".", Slash: "/", Backquote: "`",
+  BracketLeft: "[", Backslash: "\\", BracketRight: "]", Quote: "'"};
+const TAPS = {ShiftLeft: "LShift", ShiftRight: "RShift", ControlLeft: "Ctrl", ControlRight: "Ctrl"};
+function codeName(code) {
+  if (CODE[code]) return CODE[code];
+  let m = code.match(/^Key([A-Z])$/) || code.match(/^Digit(\d)$/) || code.match(/^(F\d{1,2})$/);
+  return m ? m[1] : null;
+}
+const binds = id => (S.values.keys || {})[id] ?? KM.actions.find(a => a.id === id).default;
+function comboHtml(c, isTap) {
+  const parts = isTap ? ["單按", PRETTY[c] || c] : c.split("+").map(k => PRETTY[k] || k);
+  return parts.map((k, i) => i === 0 && isTap ? `<span class="hint">${k}</span>` : `<kbd>${esc(k)}</kbd>`).join("");
+}
+function renderKeys() {
+  if (!KM) return;
+  const groups = Object.entries(KM.contexts);
+  $("#keys").innerHTML = groups.map(([ctx, label]) => {
+    const rows = KM.actions.filter(a => a.context === ctx).map(a => {
+      const list = binds(a.id), changed = (S.values.keys || {})[a.id] !== undefined;
+      let ctl;
+      if (a.id === "pick_hold") {
+        ctl = `<label class="switch"><input type="checkbox" data-pick${list.length ? " checked" : ""}><i></i></label><span class="hint">${list.length ? "按住 Alt" : "關閉"}</span>`;
+      } else {
+        const chips = list.map((c, i) => `<span class="combo">${comboHtml(c, a.id === "toggle_english" && KM.taps.includes(c))}<button class="x" data-del="${a.id}:${i}" title="移除">×</button></span>`).join("");
+        const rec = recording === a.id;
+        ctl = chips + `<button class="kadd${rec ? " rec" : ""}" data-rec="${a.id}">${rec ? "按下新的按鍵…" : "＋ 新增"}</button>`;
+      }
+      const reset = changed ? `<button class="kreset" data-kreset="${a.id}">預設</button>` : "";
+      return `<div class="krow${changed ? " changed" : ""}"><div class="kl"><b>${esc(a.label)}</b>${a.note ? `<span>${esc(a.note)}</span>` : ""}</div><div class="kbinds">${ctl}${reset}</div></div>`;
+    }).join("");
+    return `<div class="kgroup"><h3>${label}</h3><div class="rows">${rows}</div></div>`;
+  }).join("");
+  const err = $("#keys-err");
+  err.hidden = !keyErrors.length; err.textContent = keyErrors.join("；");
+}
+async function setBinds(id, list) {
+  const keys = structuredClone(S.values.keys || {});
+  const def = KM.actions.find(a => a.id === id).default;
+  if (JSON.stringify(list) === JSON.stringify(def)) delete keys[id]; else keys[id] = list;
+  keyErrors = await api.check_keys(keys);
+  if (keyErrors.length) { renderKeys(); return; }
+  setValue("keys", Object.keys(keys).length ? keys : null);
+  if (!Object.keys(keys).length) S.values.keys = {};
+  renderKeys();
+}
+function stopRecording() { recording = null; renderKeys(); }
+let tapCandidate = null;
+function onRecordKey(e) {
+  if (!recording) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.type === "keyup") {
+    if (tapCandidate && TAPS[e.code] === tapCandidate && recording === "toggle_english") { addBind(recording, tapCandidate); }
+    tapCandidate = null; return;
+  }
+  if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) { tapCandidate = TAPS[e.code] || null; return; }
+  tapCandidate = null;
+  const name = codeName(e.code);
+  if (!name) { toast("這個鍵不能用", true); return; }
+  const combo = [e.ctrlKey && "Ctrl", e.shiftKey && "Shift", e.altKey && "Alt", name].filter(Boolean).join("+");
+  addBind(recording, combo);
+}
+function addBind(id, combo) {
+  const list = binds(id);
+  recording = null;
+  if (!list.includes(combo)) setBinds(id, [...list, combo]); else renderKeys();
 }
 
 // ---- 中英模式 ----
@@ -282,6 +356,18 @@ function bind() {
   $("#ctrl-punct").addEventListener("change", e => setValue("ctrl_punct", e.target.checked));
   $("#mcp-enabled").addEventListener("change", e => { setValue("mcp_enabled", e.target.checked); $("#mcp-read-row").classList.toggle("off", !e.target.checked); });
   $("#mcp-read").addEventListener("change", e => setValue("mcp_read", e.target.checked));
+  // 快捷鍵
+  $("#keys").addEventListener("click", e => {
+    const t = e.target.closest("button,input"); if (!t) return;
+    if (t.dataset.rec) { recording = recording === t.dataset.rec ? null : t.dataset.rec; renderKeys(); return; }
+    if (t.dataset.del) { const [id, i] = t.dataset.del.split(":"); setBinds(id, binds(id).filter((_, j) => j !== +i)); }
+    if (t.dataset.kreset) setBinds(t.dataset.kreset, KM.actions.find(a => a.id === t.dataset.kreset).default);
+    if (t.dataset.pick !== undefined) setBinds("pick_hold", t.checked ? ["Alt"] : []);
+  });
+  document.addEventListener("keydown", onRecordKey, true);
+  document.addEventListener("keyup", onRecordKey, true);
+  document.addEventListener("mousedown", e => { if (recording && !e.target.closest(".kadd")) stopRecording(); });
+  $("#keys-reset").addEventListener("click", () => { keyErrors = []; setValue("keys", null); S.values.keys = {}; renderKeys(); toast("快捷鍵已恢復預設"); });
   // 中英模式
   $("#modes").addEventListener("click", async e => {
     const b = e.target.closest("button"); if (!b) return;
@@ -337,12 +423,13 @@ function fillForm() {
 async function init() {
   api = window.pywebview.api;
   Object.assign(S, await api.state());
+  KM = await api.keymap_info();
   setConn(); fillForm(); bind();
   await refreshStyle();
   const first = LESSONS.findIndex((l, i) => !S.progress[l.id] && unlocked(i));
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"教學": "tutorial", "外觀": "look", "輸入": "input", "中英模式": "modes", "Agent": "agent", "資料": "data", "診斷": "diag"};
+  const pages = {"教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "資料": "data", "診斷": "diag"};
   go(pages[window.START_PAGE] || window.START_PAGE || (Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }

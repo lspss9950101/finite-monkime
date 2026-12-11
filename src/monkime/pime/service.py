@@ -29,6 +29,9 @@ from .settings import Settings
 from .keys import (
     VK_BACK,
     VK_CAPITAL,
+    VK_CONTROL,
+    VK_LSHIFT,
+    VK_RSHIFT,
     VK_DELETE,
     VK_DOWN,
     VK_END,
@@ -174,40 +177,71 @@ class MonkimeService:
             return ch
         return ch if self.composing else ""  # 其他符號：組字中照放（原樣輸出），否則交給程式
 
+    # 修飾鍵「單按」切換中英：在按下時記住，放開時沒按過別的鍵才算
+    _TAP_VK = {"Shift": VK_SHIFT, "LShift": VK_SHIFT, "RShift": VK_SHIFT, "Ctrl": VK_CONTROL}
+    _TAP_SIDE = {"LShift": VK_LSHIFT, "RShift": VK_RSHIFT}
+    # 組字中沒有綁動作也要吃掉的導覽鍵（避免游標跑到組字區外）
+    _SWALLOW = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_DELETE, VK_PRIOR, VK_NEXT, VK_TAB}
+
+    @property
+    def keymap(self):
+        return self.cfg.keymap()
+
+    def _is_tap_down(self, ev: KeyEvent) -> bool:
+        tap = self.keymap.english_tap
+        if tap is None or ev.key_code != self._TAP_VK[tap]:
+            return False
+        side = self._TAP_SIDE.get(tap)
+        return side is None or ev.down(side)
+
+    def _context(self) -> str:
+        return "cand" if self.s.candidates is not None else "compose"
+
     def filter_key_down(self, ev: KeyEvent) -> bool:
-        if ev.key_code == VK_SHIFT:
-            self._shift_tap = True
+        km = self.keymap
+        if ev.key_code in (VK_SHIFT, VK_CONTROL):
+            self._shift_tap = self._is_tap_down(ev)
             return False
         self._shift_tap = False
         if ev.key_code == self.cfg.pick_key:
+            if not km.pick_enabled:
+                return False  # 關掉「按住選字」：交給程式
             log.debug("輸入法收到選字鍵按下（組字中=%s）", self.composing)
             return self.composing or self.s.picking
         if self.s.picking and not ev.down(self.cfg.pick_key):
             self.s.pick_cancel()  # 沒收到放開（例如 Alt+Tab 切走了）：當作取消
         if self.s.picking:
             return True
+        g = km.match("global", ev)
+        if g == "toggle_english":
+            return True
         if not self.composing:
-            if ev.ctrl and ev.key_code == VK_BACK and self._just_committed:
+            if g == "undo_learn" and self._just_committed:
                 return True
             if self.english or ev.toggled(VK_CAPITAL):
                 return False
             return bool(self._input_char(ev))
-        # 組字中：除了 Ctrl 組合（Ctrl+Enter、Ctrl+Delete 例外），其他都由輸入法處理
-        if ev.ctrl and ev.key_code not in (VK_RETURN, VK_DELETE) and not self._input_char(ev):
+        # 組字中：Ctrl／Alt 組合只吃有綁動作或會打出標點的，其他交給程式（Ctrl+C 等）
+        if (ev.ctrl or ev.alt) and not km.match(self._context(), ev) and not self._input_char(ev):
             return False
         return True
 
     def on_key_down(self, ev: KeyEvent) -> bool:
         s = self.s
+        km = self.keymap
         k = ev.key_code
-        if k == self.cfg.pick_key:
+        if km.pick_enabled and k == self.cfg.pick_key:
             if not s.picking and self.composing:
                 s.pick_begin()
                 self._set_page_for(s.highlight)
             return self._update(True)
         if s.picking:
             return self._on_pick_key(ev)
-        if not self.composing and ev.ctrl and k == VK_BACK:
+        g = km.match("global", ev)
+        if g == "toggle_english":
+            self._toggle_english()
+            return self._update(True)
+        if not self.composing and g == "undo_learn":
             text = s.undo_commit()
             self._just_committed = False
             if text:
@@ -217,29 +251,36 @@ class MonkimeService:
         if s.candidates is not None and self._on_candidate_key(ev):
             return self._update(True)
 
-        if k == VK_RETURN:
-            self._commit(learn_phrase=ev.ctrl)
-        elif k == VK_ESCAPE:
+        action = km.match("compose", ev)
+        if action == "commit":
+            self._commit()
+        elif action == "commit_learn":
+            self._commit(learn_phrase=True)
+        elif action == "cancel":
             s.cancel()
-        elif k == VK_BACK:
+        elif action == "backspace":
             s.backspace()
-        elif k == VK_LEFT:  # 插入點一次移一個音節（英文一個詞）；Shift 調整分段
-            s.shrink() if ev.shift else s.caret_left()
-        elif k == VK_RIGHT:
-            s.extend() if ev.shift else s.caret_right()
-        elif k == VK_HOME:
+        elif action == "caret_left":  # 插入點一次移一個詞
+            s.caret_left()
+        elif action == "caret_right":
+            s.caret_right()
+        elif action == "shrink":
+            s.shrink()
+        elif action == "extend":
+            s.extend()
+        elif action == "caret_home":
             s.caret_home()
-        elif k == VK_END:
+        elif action == "caret_end":
             s.caret_end()
-        elif k == VK_DELETE and not ev.ctrl:
+        elif action == "delete_forward":
             s.delete_forward()
-        elif k == VK_DOWN:
+        elif action == "open_candidates":
             s.open_candidates()
             self.page = 0
-        elif k == VK_TAB:
+        elif action == "toggle_raw":
             s.toggle_raw()
-        elif k in (VK_UP, VK_DELETE, VK_PRIOR, VK_NEXT):
-            pass  # 組字中吃掉，避免游標跑到組字區外
+        elif k in self._SWALLOW or k in (VK_RETURN, VK_ESCAPE, VK_BACK):
+            pass  # 組字中吃掉（沒綁動作的導覽鍵），避免游標跑到組字區外
         else:
             ch = self._input_char(ev)
             if ch:
@@ -252,7 +293,6 @@ class MonkimeService:
         """候選開著時的按鍵；回傳 False 表示關閉候選後照一般按鍵處理。"""
         s = self.s
         cands = s.candidates or []
-        k = ev.key_code
         sel = self.cfg.sel_keys
         ch = ev.char
         if ch and ch in sel and not ev.ctrl:
@@ -261,31 +301,32 @@ class MonkimeService:
                 s.select(i)
                 self.page = 0
             return True
-        if k == VK_DOWN:
+        action = self.keymap.match("cand", ev)
+        if action == "cand_next":
             s.highlight = min(s.highlight + 1, len(cands) - 1)
-        elif k == VK_UP:
+        elif action == "cand_prev":
             s.highlight = max(s.highlight - 1, 0)
-        elif k in (VK_RIGHT, VK_NEXT):
+        elif action == "page_next":
             if (self.page + 1) * PAGE_SIZE < len(cands):
                 self.page += 1
                 s.highlight = self.page * PAGE_SIZE
             return True
-        elif k in (VK_LEFT, VK_PRIOR):
+        elif action == "page_prev":
             if self.page > 0:
                 self.page -= 1
                 s.highlight = self.page * PAGE_SIZE
             return True
-        elif k in (VK_RETURN, VK_SPACE):
+        elif action == "cand_select":
             s.select(s.highlight)
             self.page = 0
             return True
-        elif k == VK_DELETE and ev.ctrl:
+        elif action == "cand_forget":
             if 0 <= s.highlight < len(cands):
                 word = cands[s.highlight].text
                 s.forget_candidate(s.highlight)
                 self._message(f"已忘記「{word}」")
             return True
-        elif k in (VK_ESCAPE, VK_BACK):
+        elif action == "cand_close":
             s.close_candidates()
             return True
         else:
@@ -298,27 +339,28 @@ class MonkimeService:
         s = self.s
         k = ev.key_code
         sel = self.cfg.sel_keys
-        ch = chr(k) if 0x30 <= k <= 0x39 else ""  # Alt 按著時 charCode 常是 0，用鍵碼
-        if ch and ch in sel:
-            s.pick_to(self.page * PAGE_SIZE + sel.index(ch))
-        elif k in (VK_DOWN, VK_RIGHT):
+        ch = chr(k) if 0x30 <= k <= 0x39 or 0x41 <= k <= 0x5A else ""  # Alt 按著時 charCode 常是 0，用鍵碼
+        action = self.keymap.match("pick", ev, ignore_alt=True)
+        if ch and ch.lower() in sel.lower() and action is None:
+            s.pick_to(self.page * PAGE_SIZE + sel.lower().index(ch.lower()))
+        elif action == "pick_next":
             s.pick_move(1)
-        elif k in (VK_UP, VK_LEFT):
+        elif action == "pick_prev":
             s.pick_move(-1)
-        elif k == VK_ESCAPE:
+        elif action == "pick_cancel":
             s.pick_cancel()
         self._set_page_for(s.highlight)
         return self._update(True)
 
     def filter_key_up(self, ev: KeyEvent) -> bool:
-        if ev.key_code == VK_SHIFT and self._shift_tap:
+        if ev.key_code in (VK_SHIFT, VK_CONTROL) and self._shift_tap:
             return True
         if ev.key_code == self.cfg.pick_key and self.s.picking:
             return True  # 吃掉 Alt 放開，避免啟動程式的選單列
         return False
 
     def on_key_up(self, ev: KeyEvent) -> bool:
-        if ev.key_code == VK_SHIFT and self._shift_tap:
+        if ev.key_code in (VK_SHIFT, VK_CONTROL) and self._shift_tap:
             self._shift_tap = False
             self._toggle_english()
             return self._update(True)

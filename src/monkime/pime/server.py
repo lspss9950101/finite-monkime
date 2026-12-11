@@ -141,8 +141,8 @@ class Server:
     def composing_in_foreground(self) -> bool:
         """給 Alt 攔截用（在另一個執行緒呼叫，只讀狀態）：前景視窗正是最後打字的地方，而且正在組字。"""
         svc = self.focus
-        if svc is None or not (svc.composing or svc.s.picking):
-            return False
+        if svc is None or not (svc.composing or svc.s.picking) or not self.settings.keymap().pick_enabled:
+            return False  # 關掉「按住選字」時不攔 Alt
         return winctx.foreground_window() == self.focus_hwnd
 
     def describe_focus(self) -> str:

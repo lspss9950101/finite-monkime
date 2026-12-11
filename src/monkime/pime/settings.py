@@ -13,6 +13,7 @@
 | sel_keys | "123456789" | 選字鍵 |
 | style | {} | 外觀細節（覆蓋預設值）：間距、圓角、反白樣式、各種顏色。完整的鍵與目前的值見同資料夾的
 |  |  | settings.reference.json（每次啟動重寫）；例：{"radius": 6, "light": {"compBg": "#e0f0e8"}} |
+| keys | {} | 快捷鍵（覆蓋預設值）：{"動作": ["按鍵組合", ...]}，動作與寫法見 keymap.py；例：{"toggle_raw": ["Ctrl+R"]} |
 | mcp_enabled | false | 允許 agent 透過 MCP 呼叫本機 API（只有加詞等低風險的寫入） |
 | mcp_read | false | 另外允許 agent 讀學到的詞（隱私，要 mcp_enabled 也打開） |
 
@@ -46,11 +47,22 @@ class Settings:
     show_reading: bool = True
     ctrl_punct: bool = True  # Ctrl+按鍵輸入標點（會蓋過程式的 Ctrl+, Ctrl+[ 等快捷鍵）
     style: dict = field(default_factory=dict)  # 外觀細節的覆蓋值（見 default_style）
+    keys: dict = field(default_factory=dict)  # 快捷鍵覆蓋值（見 keymap.py）
     mcp_enabled: bool = False  # 允許 MCP（agent）呼叫本機 API
     mcp_read: bool = False  # 允許 MCP 讀使用者的學習資料
     # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24（不開放設定）
     pick_key: int = VK_MENU
     version: int = 0  # 每次從檔案套用新設定就加一；service 用來判斷要不要重送外觀
+
+    def keymap(self):
+        """目前的快捷鍵（依 version 快取；keys 改了就重建）。"""
+        from .keymap import Keymap
+
+        cached = self.__dict__.get("_keymap")
+        if cached is None or cached[0] != (self.version, id(self.keys)):
+            cached = ((self.version, id(self.keys)), Keymap(self.keys))
+            self.__dict__["_keymap"] = cached
+        return cached[1]
 
     def full_style(self) -> dict:
         """預設外觀（由主題色推出）再套上使用者的 style。"""
@@ -117,7 +129,7 @@ def merge(base: dict, over: dict) -> dict:
 
 USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "sel_keys", "style",
-    "mcp_enabled", "mcp_read",
+    "keys", "mcp_enabled", "mcp_read",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -135,6 +147,10 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, bool)
     if key == "style":
         return isinstance(value, dict)
+    if key == "keys":
+        from .keymap import validate
+
+        return not validate(value)
     if key == "sel_keys":
         return isinstance(value, str) and 1 <= len(value) <= 10 and len(set(value)) == len(value)
     return False
