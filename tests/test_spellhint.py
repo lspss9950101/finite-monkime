@@ -66,6 +66,29 @@ def test_off_in_chinese_mode_and_setting(svc):
     assert not eaten
 
 
+def test_official_dll_keeps_tab(svc):
+    """官方 DLL 不會替換文字：不提示，也不吃掉 Tab（不然 Tab 就什麼都不做）。"""
+    svc.custom_dll = False
+    english(svc)
+    assert not typ(svc, "teh").get("spellHint")
+    eaten, _ = press(svc, ev(VK_TAB))
+    assert not eaten
+
+
+def test_dll_kind(tmp_path):
+    from monkime.pime.dll import custom_dll
+
+    d = tmp_path / "x64"
+    d.mkdir()
+    (d / "PIMETextService.dll").write_bytes(b"official")
+    assert not custom_dll(tmp_path)
+    (d / "PIMETextService.dll.orig").write_bytes(b"official")
+    assert not custom_dll(tmp_path)
+    (d / "PIMETextService.dll").write_bytes(b"ours")
+    assert custom_dll(tmp_path)
+    assert not custom_dll(tmp_path / "missing")
+
+
 def test_tray_menu_opens_settings(svc, monkeypatch):
     opened = []
     monkeypatch.setattr(type(svc), "open_settings", staticmethod(lambda page="": opened.append(page)))

@@ -153,6 +153,7 @@ class Server:
         self.modes = ModeMemory()  # main() 換成有存檔的
         self.focus_hwnd = 0  # 當時的前景視窗
         self.pipe = None  # 本機 API（monkime.pipe.PipeServer）
+        self.custom_dll = True  # main() 換成實際偵測的結果（dll.custom_dll）
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
@@ -163,6 +164,7 @@ class Server:
             app_lookup=winctx.foreground_app,
             on_commit=sh.mark_dirty,
             modes=self.modes,
+            custom_dll=self.custom_dll,
         )
         svc.s.report_sink = lambda rep: self._report(rep, svc)
         svc.on_answer = self._answer
@@ -321,6 +323,11 @@ def main() -> None:
             server.hook = AltHook(server.composing_in_foreground, server.describe_focus)
             server.hook.start()
             start_api(server)
+            from .dll import custom_dll
+
+            server.custom_dll = custom_dll()
+            if not server.custom_dll:
+                log.info("PIME 是官方 DLL：外觀設定與英數模式的 Tab 替換不會生效")
         server.run(stdin, stdout)
     except Exception:
         log.critical("後端結束：\n%s", traceback.format_exc())
