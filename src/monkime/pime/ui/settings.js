@@ -59,7 +59,8 @@ function setStyle(path, value) {
 }
 
 // ---- 外觀：預覽（照 DLL 的畫法）----
-const ZOOM = 1.25;
+// 1:1：WebView 的 CSS 像素已跟著螢幕縮放，DLL 也是「點數 × 螢幕縮放」，所以照實際大小畫
+const ZOOM = 1;
 function renderPreview() {
   for (const dark of [false, true]) drawPreview($(dark ? "#prev-dark" : "#prev-light"), dark);
 }
@@ -67,7 +68,10 @@ function drawPreview(el, dark) {
   const st = S.style, pal = st[dark ? "dark" : "light"], v = S.values;
   const px = n => n * ZOOM + "px";
   const fs = v.font_size * 96 / 72 * ZOOM;
-  const font = `font-family:"${esc(v.font)}","Microsoft JhengHei UI",sans-serif;font-size:${fs}px;line-height:1.35`;
+  // 屬性值用雙引號包，所以字型名稱用單引號（esc 會把 ' 轉成 &#39;）
+  const font = `font-family:'${esc(v.font)}','Microsoft JhengHei UI',sans-serif;font-size:${fs}px;line-height:1.35`;
+  // 組字區是程式自己用它的字型畫的（這裡用一般編輯器的 15px）；候選視窗才用輸入法的字型與字級
+  const appFont = `font:15px/1.4 'Segoe UI','Microsoft JhengHei UI',sans-serif`;
   const appText = dark ? "#d4d4d4" : "#1a1a1a";
   const lineCss = kind => {
     const s = st[kind + "LineStyle"] || 0;
@@ -87,8 +91,8 @@ function drawPreview(el, dark) {
     const key = keys ? `<span style="color:${pal.subtext};margin-right:${px(st.selKeyGap)};min-width:1ch">${esc(keys[i] || "")}</span>` : "";
     return `<div class="r" style="${bg}border-radius:${px(st.radius)};padding:${px(st.padY)} ${px(st.padX)};margin-top:${i ? px(st.rowSpacing) : 0}">${bar}${key}<span style="color:${pal.text}">${c}</span></div>`;
   }).join("");
-  el.innerHTML = `<div class="line" style="${font};color:${appText}">我想用${seg("有限猴子", "comp")}${seg("輸入法", "target")}<i class="caret" style="height:${fs * 1.2}px"></i>` +
-    `<div class="cand" style="left:${3 * fs}px;top:calc(100% + ${px(st.windowGap)});padding:${px(st.margin)};background:${pal.bg};border:1px solid ${pal.border};border-radius:${corner * ZOOM}px;box-shadow:0 8px 24px rgb(0 0 0/${dark ? .45 : .14})">${rows}</div></div>`;
+  el.innerHTML = `<div class="line" style="${appFont};color:${appText}">我想用<span style="position:relative;display:inline-block">${seg("有限猴子", "comp")}${seg("輸入法", "target")}<i class="caret" style="height:1.2em"></i>` +
+    `<div class="cand" style="${font};left:0;top:calc(100% + ${px(st.windowGap)});padding:${px(st.margin)};background:${pal.bg};border:1px solid ${pal.border};border-radius:${corner * ZOOM}px;box-shadow:0 8px 24px rgb(0 0 0/${dark ? .45 : .14})">${rows}</div></span></div>`;
 }
 
 const PRESETS = ["#279165", "#0f6cbd", "#038387", "#5c2e91", "#c239b3", "#d13438", "#ca5010", "#986f0b", "#4c5a63"];
