@@ -110,6 +110,8 @@ class TypoConfig:
     swap: float = 4.0  # 相鄰順序顛倒
     tone: float = 3.0  # 聲調打錯
     overwrite: float = 2.0  # 同一格先打錯再打對（傳統注音的覆蓋）
+    # 被蓋掉的是 ㄓㄔㄕㄖㄗㄘㄙ：它們自己就是一個字（吃、是、四…），沒打聲調時「ㄔㄈㄢ」多半是「吃飯」不是打錯
+    overwrite_syllable: float = 6.0
     off: frozenset = frozenset()  # 關掉的錯法（TYPO_KINDS 的鍵；設定 typo_off）
     fuzzy_off: frozenset = frozenset()  # 關掉的模糊音（"ㄣㄥ" 這樣的兩個符號；設定 fuzzy_off）
     max_per_typed: int = 8  # 同一種錯誤打法最多保留幾個可能的音節
@@ -160,7 +162,8 @@ class TypoTable:
                 add(s[:i] + s[i + 1] + s[i] + s[i + 2 :], base, cfg.swap, ("swap", s[i : i + 2], ""))
             for i, ch in enumerate(s if "overwrite" not in off else ""):  # 覆蓋：想打 ch 之前先打了同一格的別的符號
                 for wrong in same_slot(ch):
-                    add(s[:i] + wrong + s[i:], base, cfg.overwrite, ("over", ch, wrong))
+                    cost = cfg.overwrite_syllable if i == 0 and wrong in SELF_SYLLABLE else cfg.overwrite
+                    add(s[:i] + wrong + s[i:], base, cost, ("over", ch, wrong))
 
         def keep(cands: dict[str, tuple[float, TypoDesc]]) -> list[tuple[str, float, TypoDesc]]:
             # 依成本，同成本依音節多常見，再依音節本身：結果固定（以前同成本的順序看 set 的雜湊，每次啟動都不同）
@@ -182,6 +185,7 @@ class TypoTable:
 
 # ---- 評測用：注入錯誤 ----
 
+SELF_SYLLABLE = set("ㄓㄔㄕㄖㄗㄘㄙ")  # 單獨就是完整音節的聲母
 ERROR_KINDS = ("neighbor", "fuzzy", "delete", "insert", "swap", "tone", "overwrite")
 
 

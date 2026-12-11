@@ -240,6 +240,7 @@ class SimOptions:
     typo_scale: float = 1.0  # 固定的校正成本倍數
     adapt: bool = False  # 依最近的打錯率自動調整倍數（typo.TypoRate）
     project_words: tuple = ()  # 專案英文詞（projectscan）
+    no_tone: bool = False  # 省略所有聲調
 
 
 def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
@@ -264,7 +265,8 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     for line in lines:
         board, thread, text = line.split("	", 2)
         try:
-            units = sentence_to_units(text, d, separators=opts.separators, abbrev=opts.abbrev, typist=typist)
+            units = sentence_to_units(text, d, with_tones=not opts.no_tone, separators=opts.separators,
+                                      abbrev=opts.abbrev, typist=typist)
         except ReverseLookupError:
             continue
         if model is not None:
@@ -344,6 +346,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--compare", action="store_true", help="同時跑關閉學習的基準並比較")
     ap.add_argument("--json", type=Path, help="把結果存成 JSON")
     ap.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
+    ap.add_argument("--no-tone", action="store_true", help="省略所有聲調")
     ap.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
     ap.add_argument("--noise", type=float, default=0.0, help="每個音節隨機打錯的機率")
     ap.add_argument("--habits", type=int, default=0, help="每位使用者固定的錯誤習慣數")
@@ -371,7 +374,7 @@ def main(argv: list[str] | None = None) -> None:
     project_words = tuple(scan_words(args.project_words)) if args.project_words else ()
     opts = [
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
-                   not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words)
+                   not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words, args.no_tone)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)
