@@ -15,7 +15,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, MAX_SYLLABLE_SYMBOLS, format_syllable
+from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, MAX_SYLLABLE_SYMBOLS, format_syllable, is_zhuyin_text
 from .dictionary import Dictionary
 from .code import code_spans
 from .english import EnglishLexicon
@@ -85,6 +85,7 @@ class EngineConfig:
     en_compound: float = 3.0  # 兩個常見字黏成一個（overfit）另外加的成本
     en_upper_base: float = 4.0  # 含大寫字母（按了 Shift）的片段，幾乎一定是英文
     space_cost: float = 1.0  # 空白原樣輸出
+    space_after_toneless: float = 2.0  # 空白緊接在注音符號後面（沒打聲調）時另外加
     literal_cost: float = 1.0  # 非 ASCII 字元（全形標點等）原樣輸出：不會是注音或英文
     punct_final_bonus: float = 1.5  # 句尾標點前面是對應的語尾字（嗎？、啊！）
     en_hyphen_cost: float = 0.5  # 英文複合詞（top-down）每個連字號
@@ -102,6 +103,7 @@ class EngineConfig:
     # 注音順序不拘（像一般注音輸入法：聲母、介音、韻母各一個時，打的順序不影響）
     order_free: bool = True
     order_cost: float = 0.5  # 小成本：「ㄨㄓˇ」也可能是「ㄨ」＋「ㄓˇ」，交給前後文決定
+    order_split_cost: float = 4.0  # 打的順序本身就能切成兩個合法音節時另外加
     # 打錯校正（成本見 typo.TypoConfig）
     typo: bool = True
     typo_max_per_word: int = 1  # 每個詞最多校正幾個音節（控制誤改與速度）
@@ -178,7 +180,10 @@ class Engine:
                     # 像一般注音：聲調鍵結束音節時，前面的順序不重要。沒打聲調不重排（切法太多，省略聲調會變差）
                     canon = canonical_order(typed)
                     if canon is not None and canon in valid:
-                        options.append((canon, self.config.order_cost, None))
+                        # 前後各是合法音節（ㄨㄟ｜ㄓ：未知少打聲調）時，比較可能是兩個字：重排要貴很多
+                        split = any(typed[:k] in valid and typed[k:] in valid for k in range(1, len(typed)))
+                        cost = self.config.order_cost + (self.config.order_split_cost if split else 0.0)
+                        options.append((canon, cost, None))
                 if self.config.typo:
                     options.extend(self.typos.corrections(typed))
                 for base, ecost, desc in options:
@@ -429,11 +434,41 @@ class Engine:
                 out[i].append(Segment(i, end, keys[i:end], "code", (), cost))
         return out
 
+    def _english_after(self, keys: str, pos: int) -> bool:
+        """pos 起連續的英文字母是不是英文字（有大寫、或是認得的字，且後面不是接聲調鍵）。"""
+        j = pos
+        while j < len(keys) and keys[j].isascii() and keys[j].isalpha():
+            j += 1
+        word = keys[pos:j]
+        if not word:
+            return False
+        if any(c.isupper() for c in word):
+            return True
+        if j < len(keys) and keys[j] in KEY_TO_TONE and keys[j] != " ":
+            return False
+        return len(word) >= 2 and self._en_cost(word) < self.config.en_oov_base
+
+    def _english_before(self, keys: str, pos: int) -> bool:
+        """pos 前面連續的英文字母是不是一個英文字。"""
+        i = pos
+        while i > 0 and keys[i - 1].isascii() and keys[i - 1].isalpha():
+            i -= 1
+        word = keys[i:pos]
+        return len(word) >= 2 and self._en_cost(word.lower()) < self.config.en_oov_base
+
     def _extra_edges(self, keys: str, pos: int) -> list[Segment]:
         cost = self.config.literal_cost if ord(keys[pos]) > 127 else self.config.raw_cost
         extra = [Segment(pos, pos + 1, keys[pos], "raw", (), cost)]
         if keys[pos] == " ":
-            extra.append(Segment(pos, pos + 1, " ", "space", (), self.config.space_cost))
+            cost = self.config.space_cost
+            if (
+                pos > 0 and keys[pos - 1] in KEY_TO_SYMBOL
+                and not self._english_before(keys, pos) and not self._english_after(keys, pos + 1)
+            ):
+                # 緊接在沒打聲調的注音後面：比較可能是一聲（ㄓ␣ 是「知」）。
+                # 前面是英文字（ok␣）、或後面接英文字（省略聲調時「在␣Notion」）就是分隔，照常
+                cost += self.config.space_after_toneless
+            extra.append(Segment(pos, pos + 1, " ", "space", (), cost))
         return extra
 
     def span_candidates(
@@ -529,7 +564,11 @@ class Engine:
                 pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
                 out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
                 if not out and c.text is not None:
-                    kind = "sym" if c.text in self.symbols.all_symbols else ("en" if c.text.isascii() else "user")
+                    kind = (
+                        "sym" if c.text in self.symbols.all_symbols
+                        else "zhuyin" if is_zhuyin_text(c.text)
+                        else "en" if c.text.isascii() else "user"
+                    )
                     out = [Segment(c.start, c.end, c.text, kind, (), 0.0)]
             else:
                 out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))

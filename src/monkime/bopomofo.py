@@ -63,6 +63,24 @@ def syllable_to_keys(base: str, tone: int | None) -> str:
     return keys
 
 
+def keys_to_zhuyin(keys: str) -> str | None:
+    """按鍵串當成要輸出的注音符號（ㄨㄟˋㄓ）：一聲不標、空白去掉；有不是注音的鍵就回傳 None。"""
+    out = []
+    for k in keys:
+        if k in KEY_TO_SYMBOL:
+            out.append(KEY_TO_SYMBOL[k])
+        elif k in KEY_TO_TONE:
+            out.append(TONE_TO_MARK[KEY_TO_TONE[k]] or "")
+        else:
+            return None
+    text = "".join(out)
+    return text or None
+
+
+def is_zhuyin_text(text: str) -> bool:
+    return bool(text) and all(ch in BOPOMOFO_SYMBOLS or ch in "ˊˇˋ˙" for ch in text)
+
+
 def keys_to_display(keys: str) -> str:
     """把按鍵串轉成看得懂的注音（給除錯與預編輯區顯示用）。"""
     out = []

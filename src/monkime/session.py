@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
-from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
+from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_zhuyin
 from .engine import Candidate, Constraint, Engine, Segment
 from .learning import UserModel
 from .spacing import SpacingPolicy, render
@@ -255,7 +255,7 @@ class Session:
         self.manual = {m for m in self.manual if m[1] <= seg.start or m[0] >= new_end}
         self._changed()
 
-    def _boundaries_after(self, start: int) -> list[int]:
+    def _boundaries_after(self, start: int, natural_only: bool = True) -> list[int]:
         """從 start 起，可能的分段終點（詞／音節邊界、英文詞尾）；都沒有才用單一按鍵。"""
         cands = self.engine.span_candidates(self.keys, start, scorer=self.user)
         ends = {s.end for s in cands if s.kind != "raw"} or {s.end for s in cands}
@@ -265,13 +265,15 @@ class Session:
             e for e in ends
             if e == len(self.keys) or self.keys[e - 1] in KEY_TO_TONE or self.keys[e - 1] not in KEY_TO_SYMBOL
         }
-        return sorted(natural or ends)
+        return sorted((natural if natural_only else set()) or ends)
 
     def shrink(self) -> None:
         seg = self.current_segment()
         if seg is None:
             return
         ends = [e for e in self._boundaries_after(seg.start) if e < seg.end]
+        if not ends:  # 沒有聲調鍵可以切（ㄨㄟㄓ 被當成「追」）：退回所有音節邊界
+            ends = [e for e in self._boundaries_after(seg.start, natural_only=False) if e < seg.end]
         if ends:
             self._resize(ends[-1])
 
@@ -296,8 +298,17 @@ class Session:
         raw = self.keys[seg.start : seg.end]
         if raw.strip() and all(c.text != raw for c in cands):
             cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
+        chinese = bool(cands) and cands[0].kind in ("zh", "abbrev")
         self._add_spelling(cands, seg, raw)
         self._add_symbols(cands, seg, raw)
+        zhuyin = keys_to_zhuyin(raw)
+        if chinese and zhuyin and all(c.text != zhuyin for c in cands):
+            # 要打注音符號本身（ㄅㄆㄇ）：一般候選之後、後段符號之前（也可以用切換鍵：中文 → 按鍵原樣 → 注音）
+            # 第一頁不動（第一頁最後的符號照舊）；第二頁起放在後段符號前面
+            tail = next(
+                (i for i in range(PAGE_SIZE, len(cands)) if all(c.kind == "sym" for c in cands[i:])), len(cands)
+            )
+            cands.insert(tail, Segment(seg.start, seg.end, zhuyin, "zhuyin"))
         self.candidates = cands
         self.highlight = 0
 
@@ -383,8 +394,8 @@ class Session:
             return
         chosen = self.candidates[index]
         prev = self._prev_of(chosen)
-        # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段。選符號不算（想要 🐎 不代表「馬」錯）
-        for s in self.segments() if chosen.kind != "sym" else ():
+        # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段。選符號、注音不算（想要 🐎 不代表「馬」錯）
+        for s in self.segments() if chosen.kind not in ("sym", "zhuyin") else ():
             if s.end > chosen.start and s.start < chosen.end and (s.start, s.end) not in self.manual:
                 if s.text != chosen.text and s.kind not in ("space", "raw", "code"):
                     self.rejected.append((prev, s))
@@ -399,12 +410,18 @@ class Session:
         self._changed()
 
     def toggle_raw(self) -> None:
-        """目前分段在「中文 ↔ 原始英文（按鍵原樣）」間切換。"""
+        """目前分段在「中文 → 原始英文（按鍵原樣）→ 注音符號 → 中文」間切換（不是注音鍵就沒有注音那一步）。"""
         seg = self.current_segment()
         if seg is None:
             return
         raw = self.keys[seg.start : seg.end]
-        if seg.text == raw:
+        zhuyin = keys_to_zhuyin(raw)
+        if seg.text == raw and zhuyin and zhuyin != raw:
+            self.constraints = [
+                c for c in self.constraints if c.end <= seg.start or c.start >= seg.end
+            ] + [Constraint(seg.start, seg.end, zhuyin)]
+            self.manual.add((seg.start, seg.end))
+        elif seg.text in (raw, zhuyin):
             self.constraints = [c for c in self.constraints if (c.start, c.end) != (seg.start, seg.end)]
             self.manual.discard((seg.start, seg.end))
         else:

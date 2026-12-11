@@ -224,3 +224,10 @@ def test_typo_corrections_deterministic(engine, d):
 @pytest.mark.parametrize("keys,expected", [("overfit2k7", "overfit的"), ("underfit2k7", "underfit的")])
 def test_compound_english_word_not_split(engine, keys, expected):
     assert engine.convert(keys)[0].text == expected
+
+
+@pytest.mark.parametrize("keys,expected", [
+    ("jo5 ", "未知"),  # 未 沒打聲調、知 一聲：不重排成「追」，空白是一聲不是分隔
+])
+def test_toneless_then_first_tone(engine, keys, expected):
+    assert engine.convert(keys)[0].text == expected

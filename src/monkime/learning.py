@@ -22,7 +22,7 @@ from .engine import Segment
 from .spacing import SpacingPolicy, find_boundaries
 
 # 不學習的分段種類
-_SKIP_KINDS = {"space", "raw", "code", "sym"}  # 程式碼片段、特殊符號不學成詞
+_SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # 程式碼片段、特殊符號不學成詞
 
 
 def is_punct(seg: Segment) -> bool:

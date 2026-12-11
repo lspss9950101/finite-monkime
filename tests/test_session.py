@@ -69,7 +69,14 @@ def test_toggle_raw(engine):
     s.toggle_raw()
     assert s.best.text == "su3"
     s.toggle_raw()
+    assert s.best.text == "ㄋㄧˇ"
+    s.toggle_raw()
     assert s.best.text == "你"
+
+
+def test_space_after_english_word_is_separator(engine):
+    # 空白緊接在沒打聲調的注音鍵後面通常是一聲（未知），但前面是英文字時是分隔
+    assert engine.convert("ok ao6jp4wu6")[0].text == "ok 沒問題"
 
 
 def test_learning_fixes_repeated_error(engine):
@@ -422,3 +429,34 @@ def test_raw_keys_last_on_first_page(engine):
     assert s.candidates[8].text == "1."
     s.select(8)
     assert s.text == "1."
+
+
+def test_zhuyin_symbols_as_candidate_and_toggle(engine):
+    user = UserModel()
+    s = typed(engine, "jo4", user)
+    s.cursor = 0
+    s.open_candidates()
+    zh = [c for c in s.candidates if c.kind == "zhuyin"]
+    assert [c.text for c in zh] == ["ㄨㄟˋ"]
+    s.select(s.candidates.index(zh[0]))
+    assert s.text == "ㄨㄟˋ"
+    assert not user.rejected if hasattr(user, "rejected") else True
+    # 切換：中文 → 按鍵原樣 → 注音 → 中文
+    s = typed(engine, "1qa")
+    s.cursor = 0
+    first = s.text
+    seen = []
+    for _ in range(3):
+        s.toggle_raw()
+        seen.append(s.text)
+    assert seen == ["1qa", "ㄅㄆㄇ", first]
+
+
+def test_shrink_splits_reordered_syllable(engine):
+    # 沒有聲調鍵可以切的一個音節，也要能縮短（以前「追」切不開）
+    s = typed(engine, "jo5 ")
+    s.constraints = [Constraint(0, 4, "追")]
+    s._changed()
+    s.cursor = 0
+    s.shrink()
+    assert len(s.segments()) >= 2
