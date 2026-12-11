@@ -27,6 +27,9 @@ MCP（agent）來的請求另外檢查設定：mcp_enabled 關著全部拒絕；
 | data.restore | name | 從備份還原（先留一份備份） |
 | data.reset | confirm="reset" | 清空學習資料（先留一份備份） |
 | diag | lines? | 版本、資料夾、DLL、最近的記錄 |
+| stats.summary | days? | 打字統計：各版本、每天、最近 7 天與全部（首選直接送出率、每句修正…） |
+| stats.problems | limit?, kind? | 值得分析的問題（同樣的合併計數，次數多的在前） |
+| stats.clear | confirm="clear" | 清除打字紀錄 |
 """
 
 from __future__ import annotations
@@ -83,6 +86,9 @@ class Api:
             "data.restore": self.data_restore,
             "data.reset": self.data_reset,
             "diag": self.diag,
+            "stats.summary": self.stats_summary,
+            "stats.problems": self.stats_problems,
+            "stats.clear": self.stats_clear,
         }
 
     @property
@@ -339,6 +345,22 @@ class Api:
         snap = self._store().snapshot("reset")
         self.shared.replace_user(UserModel(self.shared.user.config))
         return {"backup": snap.name}
+
+    # ---- 打字紀錄 ----
+
+    def stats_summary(self, days: int = 30) -> dict:
+        out = self.shared.typing_log.summary(days=max(1, min(int(days), 365)))
+        out["enabled"] = self.settings.typing_log
+        return out
+
+    def stats_problems(self, limit: int = 50, kind: str | None = None) -> list[dict]:
+        return self.shared.typing_log.problems(limit=max(1, min(int(limit), 500)), kind=kind)
+
+    def stats_clear(self, confirm: str = "") -> dict:
+        if confirm != "clear":
+            raise ApiError('要清除打字紀錄，請帶 confirm="clear"')
+        self.shared.typing_log.clear()
+        return {"cleared": True}
 
     # ---- 診斷 ----
 

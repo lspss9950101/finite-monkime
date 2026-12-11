@@ -25,6 +25,7 @@ function go(page) {
   if (page === "agent") loadProjects();
   if (page === "modes") renderModes();
   if (page === "data") loadBackups();
+  if (page === "stats") loadStats();
   if (page === "diag") loadDiag();
   if (page === "tutorial") setTimeout(() => $("#practice").focus(), 50);
 }
@@ -245,6 +246,46 @@ async function loadProjects() {
   }).join("") : `<div class="empty">還沒有專案用詞。打開上面的開關、把 MCP 加到 Claude Code 後，agent 就能教輸入法專案裡的詞。</div>`;
 }
 
+// ---- 打字狀況 ----
+const pct = x => x == null ? "—" : `${Math.round(x * 100)}%`;
+const num = (x, d = 1) => x == null ? "—" : x.toFixed(d);
+function problemText(p) {
+  const s = p.sample || {};
+  switch (p.kind) {
+    case "retype_unknown": case "retype_known": return `${esc(s.typed)} → ${esc(s.fixed)}<small>最後是「${esc(s.final)}」</small>`;
+    case "pick_far": return `${esc(s.reading)}：${esc(s.auto)} → ${esc(s.final)}<small>第 ${esc(s.rank)} 個候選</small>`;
+    case "reverted_correction": return `${esc(s.reading)}：${esc(s.auto)} → ${esc(s.final)}<small>校正成「${esc(s.auto)}」被換掉</small>`;
+    case "resegment": return `${esc(s.auto)} → ${esc(s.final)}<small>${esc(s.reading)}</small>`;
+    case "abandon": return `${esc(s.reading)}<small>當時是「${esc(s.auto)}」</small>`;
+    default: return esc(p.sig);
+  }
+}
+async function loadStats() {
+  const cards = $("#stat-cards"), vers = $("#stat-versions"), probs = $("#stat-problems");
+  if (!S.online) {
+    cards.innerHTML = "";
+    vers.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法，這裡就會顯示打字狀況。</div>`;
+    probs.innerHTML = `<div class="empty">—</div>`; return;
+  }
+  const [r, q] = await Promise.all([api.call("stats.summary", {days: 30}), api.call("stats.problems", {limit: 30})]);
+  if (r.error || q.error) { vers.innerHTML = `<div class="empty">${esc(r.error || q.error)}</div>`; return; }
+  const sm = r.result, w = sm.totals.week || {}, all = sm.totals.all || {};
+  const card = (v, label, sub) => `<div class="stat"><b>${v}</b><span>${label}</span><small>${sub}</small></div>`;
+  cards.innerHTML = [
+    card(pct(w.first_ok_rate), "首選直接送出", `全部 ${pct(all.first_ok_rate)}`),
+    card(num(w.edits_per_sentence, 2), "每句修正次數", `全部 ${num(all.edits_per_sentence, 2)}`),
+    card(num(w.keys_per_char, 2), "每字按鍵", `全部 ${num(all.keys_per_char, 2)}`),
+    card(w.sentences || 0, "最近 7 天句數", `全部 ${all.sentences || 0}`),
+  ].join("");
+  vers.innerHTML = sm.versions.length ? sm.versions.slice().reverse().map(v => `<div class="tr vrow">
+      <div><b class="mono">${esc(v.key)}</b>${v.key === sm.version ? ' <span class="kind">目前</span>' : ""}<div class="meta">${esc(v.first_day)}${v.last_day !== v.first_day ? " ～ " + esc(v.last_day) : ""}</div></div>
+      <span class="meta">${v.sentences} 句</span><span class="meta">首選 ${pct(v.first_ok_rate)}</span><span class="meta">每句修正 ${num(v.edits_per_sentence, 2)}</span></div>`).join("")
+    : `<div class="empty">還沒有紀錄。打幾句之後再回來看。</div>`;
+  probs.innerHTML = q.result.length ? q.result.map(p => `<div class="tr prow"><span class="kind">${esc(p.name)}</span>
+      <div class="what">${problemText(p)}</div><span class="meta">×${p.count}　${esc((p.last_seen || "").slice(5, 10))}</span></div>`).join("")
+    : `<div class="empty">目前沒有值得分析的問題。</div>`;
+}
+
 // ---- 資料 ----
 async function loadBackups() {
   const box = $("#backups");
@@ -445,6 +486,19 @@ function bind() {
     else if (e.target.id === "reset-cancel") box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`;
     else if (e.target.id === "reset-go") { box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`; dataCall("data.reset", {confirm: "reset"}, r => "已清空；原本的資料備份在 " + r.backup); }
   });
+  // 打字狀況
+  $("#stats-refresh").addEventListener("click", loadStats);
+  $("#typing-log").addEventListener("change", e => setValue("typing_log", e.target.checked));
+  $("#stats-clear-box").addEventListener("click", async e => {
+    const box = $("#stats-clear-box"), idle = `<button class="btn danger-btn" id="stats-clear">清除…</button>`;
+    if (e.target.id === "stats-clear") box.innerHTML = `<span class="hint">真的要清除？</span><button class="btn ghost" id="stats-cancel">取消</button><button class="btn danger-solid" id="stats-go">清除打字紀錄</button>`;
+    else if (e.target.id === "stats-cancel") box.innerHTML = idle;
+    else if (e.target.id === "stats-go") {
+      box.innerHTML = idle;
+      const r = await api.call("stats.clear", {confirm: "clear"});
+      if (r.error) toast(r.error, true); else { toast("已清除打字紀錄"); loadStats(); }
+    }
+  });
   // 診斷
   $("#diag-refresh").addEventListener("click", loadDiag);
   $("#diag-copy").addEventListener("click", () => { if (lastDiag) navigator.clipboard.writeText(JSON.stringify(lastDiag, null, 2)).then(() => toast("已複製")); });
@@ -472,6 +526,7 @@ function fillForm() {
   renderSymbolCats();
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
+  $("#typing-log").checked = v.typing_log;
   $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);
   $("#fonts").innerHTML = ["Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Source Han Sans TC", "PMingLiU", "DFKai-SB", "Segoe UI", "Yu Gothic UI"]
     .map(f => `<option value="${f}">`).join("");
@@ -486,7 +541,7 @@ async function init() {
   const first = LESSONS.findIndex((l, i) => !S.progress[l.id] && unlocked(i));
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "資料": "data", "診斷": "diag"};
+  const pages = {"教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "資料": "data", "診斷": "diag"};
   go(pages[window.START_PAGE] || window.START_PAGE || (Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }
