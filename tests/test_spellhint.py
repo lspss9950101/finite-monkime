@@ -1,0 +1,66 @@
+"""英數模式的拼字提示：旁觀打的字、顯示修正、Tab 替換、不接受就學起來。"""
+
+from monkime.pime.keys import VK_BACK, VK_SPACE, VK_TAB
+
+from test_pime import char_ev, engine, ev, press, svc  # noqa: F401
+
+
+def english(svc):
+    svc.english = True
+    return svc
+
+
+def typ(svc, text):
+    """英數模式打字：每個鍵都交給程式；回傳最後一次的回覆。"""
+    last = None
+    for ch in text:
+        eaten, last = press(svc, char_ev(ch))
+        assert not eaten, ch
+    return last
+
+
+def test_hint_and_tab_replace(svc):
+    english(svc)
+    r = typ(svc, "te")
+    assert "spellHint" not in r or r["spellHint"] == ""
+    r = typ(svc, "h")
+    assert r["spellHint"] == "teh → the　Tab"
+    eaten, r = press(svc, ev(VK_TAB))
+    assert eaten and r["replaceBeforeCaret"] == {"expect": "teh", "text": "the"} and r["spellHint"] == ""
+    eaten, _ = press(svc, ev(VK_TAB))  # 沒有提示時 Tab 交給程式
+    assert not eaten
+
+
+def test_hint_follows_typing(svc):
+    english(svc)
+    assert typ(svc, "teh")["spellHint"]
+    r = typ(svc, "r")  # tehr：沒把握，提示關掉
+    assert r.get("spellHint", "") == "" or "tehr" in r["spellHint"]
+    _, r = press(svc, ev(VK_BACK))
+    assert r["spellHint"] == "teh → the　Tab"
+    _, r = press(svc, ev(VK_SPACE, " "))  # 打空白：字結束，提示關掉
+    assert r["spellHint"] == ""
+
+
+def test_ignored_twice_stops_hinting(svc):
+    english(svc)
+    for _ in range(2):
+        typ(svc, "teh ")
+    assert svc.s.user.spell_ignored["teh"] == 2
+    r = typ(svc, "teh")
+    assert not r.get("spellHint")
+
+
+def test_case_and_identifiers(svc):
+    english(svc)
+    assert typ(svc, "Teh")["spellHint"] == "Teh → The　Tab"
+    typ(svc, " ")
+    assert not typ(svc, "json").get("spellHint")
+
+
+def test_off_in_chinese_mode_and_setting(svc):
+    svc.cfg.spell_tab = False
+    english(svc)
+    assert not typ(svc, "teh").get("spellHint")
+    eaten, _ = press(svc, ev(VK_TAB))
+    assert not eaten
