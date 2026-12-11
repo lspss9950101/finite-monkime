@@ -57,9 +57,3 @@
 
 - [ ] 在 Claude Code 裡（有接 finite-monkime MCP）開這個 repo，打 `pime2k7dll` 出「pime的dll」
 - [ ] 設定 → Agent：專案下面列出「英文 N 個：…」；按移除後這些詞不再特別處理
-
-## 終端機的 agent 分頁
-
-- [ ] Windows Terminal 開兩個分頁：一個 Claude Code、一個 PowerShell。PowerShell 切英數、Claude Code 維持中文；
-      切換分頁後打第一個鍵，模式跟著變（工作列圖示在下一個鍵更新）
-- [ ] 設定 → 中英模式：出現「windowsterminal.exe（agent 分頁）」
