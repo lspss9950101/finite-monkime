@@ -18,3 +18,9 @@ data/english/words.tsv
 data/chinese/char_freq.tsv
 # 維基統計的詞 bigram（CC-BY-SA 4.0，由 scripts/build_bigram.py 產生，不進版控）
 data/chinese/bigram.tsv
+# 訓練輸出（學生權重以維基 CC-BY-SA 訓練）：只收錄要帶回開發機的 int8 模型與字表
+train/out*/
+!train/out_pt_s6/
+train/out_pt_s6/*
+!train/out_pt_s6/reranker.int8.onnx
+!train/out_pt_s6/vocab.json

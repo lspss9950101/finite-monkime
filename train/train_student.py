@@ -7,8 +7,12 @@
     kd   * KL(softmax(老師分數 / T) || softmax(學生分數 / T)) * T^2   對齊老師在候選間的偏好
   + gold * CE(學生分數, 正解)                                       正解
   + lm   * 正解序列的字級語言模型損失                                 一般語言能力
-輸出 out/student.pt、out/vocab.json；每個 epoch 在保留的 1% 上報告：
+輸出 out/student.pt、out/vocab.json；定期在驗證分片上報告：
     學生首選正確率、老師首選正確率、引擎原本首選（第 0 名）正確率。
+
+驗證用整個分片（預設 in-dir 裡排序最後的 data-*.jsonl，可用 --val-file 指定），不參與訓練、也不進字表。
+相鄰幾筆來自同一篇文章的連續句子（這一筆的候選常是下一筆的前文），從訓練分片隨機抽驗證會高估正確率。
+驗證只讀該分片前 --val-rows 筆，老師也只需要評分這麼多筆（teacher_score.py --limit）。
 """
 
 from __future__ import annotations
@@ -30,14 +34,33 @@ IN_DIR = ROOT / "user_data" / "rerank_teacher"
 OUT = Path(__file__).resolve().parent / "out"
 
 
-def load_rows(in_dir: Path, limit: int) -> list[dict]:
+def read_jsonl(path: Path, limit: int = 0) -> list[dict]:
     rows = []
-    for p in sorted(in_dir.glob("data-*.jsonl")):
-        with p.open(encoding="utf-8") as f:
-            rows.extend(json.loads(line) for line in f)
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            rows.append(json.loads(line))
+            if limit and len(rows) >= limit:
+                break
+    return rows
+
+
+def load_rows(paths: list[Path], limit: int) -> list[dict]:
+    rows = []
+    for p in paths:
+        rows.extend(read_jsonl(p))
         if limit and len(rows) >= limit:
             return rows[:limit]
     return rows
+
+
+def split_files(in_dir: Path, val_file: Path | None) -> tuple[list[Path], Path]:
+    """（訓練分片, 驗證分片）。驗證分片整片不參與訓練。"""
+    files = sorted(in_dir.glob("data-*.jsonl"))
+    val = val_file if val_file is not None else (files[-1] if files else None)
+    train = [p for p in files if val is None or p.resolve() != val.resolve()]
+    if val is None or not val.exists() or not train:
+        raise SystemExit(f"需要至少一個訓練分片和一個驗證分片（{in_dir}，驗證 {val}）")
+    return train, val
 
 
 def build_vocab(rows: list[dict], size: int) -> Vocab:
@@ -110,7 +133,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--in-dir", type=Path, default=IN_DIR)
     ap.add_argument("--out", type=Path, default=OUT)
-    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--limit", type=int, default=0, help="訓練最多用幾筆（測試用）")
+    ap.add_argument("--val-file", type=Path, default=None, help="驗證分片；預設 in-dir 裡排序最後的 data-*.jsonl")
+    ap.add_argument("--val-rows", type=int, default=20000, help="驗證只用該分片前 N 筆（0 = 全部）")
     ap.add_argument("--vocab", type=int, default=8000)
     ap.add_argument("--d-model", type=int, default=256)
     ap.add_argument("--layers", type=int, default=4)
@@ -122,22 +147,29 @@ def main() -> None:
     ap.add_argument("--gold", type=float, default=0.5)
     ap.add_argument("--lm", type=float, default=0.2)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", type=Path, default=None,
+                    help="從預訓練的 student.pt 開始（pretrain_lm.py 的輸出）；字表與模型大小沿用它，忽略 --vocab/--d-model/--layers")
     args = ap.parse_args()
 
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    rows = load_rows(args.in_dir, args.limit)
-    random.shuffle(rows)
-    n_val = max(len(rows) // 100, 1)
-    val, train = rows[:n_val], rows[n_val:]
-    vocab = build_vocab(train, args.vocab)
+    train_files, val_file = split_files(args.in_dir, args.val_file)
+    train = load_rows(train_files, args.limit)
+    random.shuffle(train)
+    val = read_jsonl(val_file, args.val_rows)
+    print(f"訓練分片 {', '.join(p.name for p in train_files)}；驗證分片 {val_file.name}（前 {len(val)} 筆）", flush=True)
+    if args.init:
+        vocab = Vocab.load(args.init.parent / "vocab.json")
+        model = Student.load(args.init).to(device)
+        print(f"從 {args.init} 開始", flush=True)
+    else:
+        vocab = build_vocab(train, args.vocab)
+        cfg = StudentConfig(vocab_size=len(vocab), d_model=args.d_model, n_layers=args.layers,
+                            n_heads=args.d_model // 64, d_ff=args.d_model * 4)
+        model = Student(cfg).to(device)
     args.out.mkdir(parents=True, exist_ok=True)
     vocab.save(args.out / "vocab.json")
-
-    cfg = StudentConfig(vocab_size=len(vocab), d_model=args.d_model, n_layers=args.layers, n_heads=args.d_model // 64,
-                        d_ff=args.d_model * 4)
-    model = Student(cfg).to(device)
     print(f"{len(train)} 組訓練、{len(val)} 組驗證；字表 {len(vocab)}；模型 {n_params(model)}；{device}", flush=True)
     print(f"訓練前：{evaluate(model, val, vocab, device, args.batch)}", flush=True)
 

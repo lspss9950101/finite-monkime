@@ -36,12 +36,49 @@ uv run python pipeline.py --jobs 32
 - 資料量：`--examples 3000000`
 - 只重跑某一步：`--only student`；從某一步開始：`--from teacher`；強制重跑：`--force`
 
+## 目前的模型（`train/out_pt_s6/`）
+
+`pipeline.py` 之外多做了兩件事，結果比只蒸餾好：
+
+1. **預訓練**：`pretrain_lm.py` 先在維基句子上做字級語言模型（約 7.7 億字、1 個 pass，A5500 約 20 分鐘），
+   排除驗證分片 `data-0009` 的來源句子（第 2,749,000–3,063,000 行）
+2. **蒸餾**：`train_student.py --init out_pt/student.pt --epochs 8 --out out_pt_s6`，老師評分過的 6 片（`data-0000`–`0005`）
+
+驗證用整片 `data-0009`（前 2 萬筆，`teacher_score.py --limit 20000` 評分），不參與訓練：
+相鄰幾筆來自同一篇文章的連續句子，從訓練分片隨機抽驗證會高估正確率。
+
+| 模型 | data-0009 首選正確率 |
+|---|---|
+| 引擎原本的排序 | 49.7% |
+| 只蒸餾（6 片、8 epoch） | 81.9% |
+| 只預訓練（尚未蒸餾） | 84.9% |
+| **預訓練 + 蒸餾（out_pt_s6）** | **86.8%** |
+| 老師 Qwen2.5-7B | 93.6% |
+
+int8 與 fp32 首選一致 98.8%（2000 筆），正確率差約 0.5 個百分點；7.4 MB，8 個候選單執行緒中位數約 1.9 ms。
+
+### ONNX 介面
+
+同一組候選打包成一條序列（`student.build_packed`）：`<bos> 前文 候選1 候選2 ...`，前文只算一次，
+每個候選只看得到前文與自己前面的字。輸入（batch 維 = 1）：
+
+| 名稱 | 形狀 | 內容 |
+|---|---|---|
+| `ids` | (1, T) int64 | 字 id |
+| `pos` | (1, T) int64 | 位置；每個候選從前文長度重新起算 |
+| `attn_bias` | (1, T, T) float32 | 0 = 看得到、-inf = 看不到 |
+| `pred_idx` | (1, N) int64 | 預測第 n 個候選字的位置 |
+| `tgt` | (1, N) int64 | 第 n 個候選字 |
+| `assign` | (1, K, N) float32 | 第 n 個候選字屬於第 k 個候選時為 1 |
+
+輸出 `scores` (1, K)：每個候選的字 log 機率總和，取最大者。前文取最後 32 字；字不在 `vocab.json` 時用 `<unk>`（id 2）。
+
 ## 帶回開發機
 
 ```
 data/chinese/bigram.tsv
-train/out/reranker.int8.onnx
-train/out/vocab.json
+train/out_pt_s6/reranker.int8.onnx   （已在版控）
+train/out_pt_s6/vocab.json           （已在版控；預訓練的字表，與 train/out/ 的不同）
 ```
 
 兩台機器請用同一個 commit：候選由引擎產生，引擎版本不同時學生看到的候選分布會不一樣。
@@ -49,6 +86,7 @@ train/out/vocab.json
 ## 資料與授權
 
 - 維基百科內容 CC-BY-SA 4.0：bigram.tsv 與訓練資料不進版控；散布時標示來源並以 CC-BY-SA 提供。
-  學生權重以維基訓練，在說明文件標示資料來源
+  學生權重以維基訓練，在說明文件標示資料來源：`train/out_pt_s6/` 的模型以中文維基百科
+  （HF `wikimedia/wikipedia` 20231101.zh，CC-BY-SA 4.0）訓練，散布時須標示此來源
 - 老師 Qwen2.5（Apache-2.0）只用來評分，不隨產品散布
 - 巴哈姆特論壇資料**不用於訓練**，只用來評測
