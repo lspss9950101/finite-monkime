@@ -342,6 +342,12 @@ class Session:
         if raw.strip() and all(c.text != raw for c in cands):
             cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
         chinese = bool(cands) and cands[0].kind in ("zh", "abbrev")
+        if chinese and len(seg.reading) == 1 and seg.kind == "zh":
+            # 單字可能打成另一個合法音節（ㄨˇ「五」其實要 ㄨㄛˇ「我」）或聲調打錯：放在前 5 個同音字後面
+            have = {c.text for c in cands}
+            fixes = [c for c in self.engine.single_typo_candidates(self.keys, seg.start, seg.end) if c.text not in have]
+            at = min(5, sum(1 for c in cands if c.kind in ("zh", "abbrev")))
+            cands[at:at] = fixes
         self._add_spelling(cands, seg, raw)
         self._add_symbols(cands, seg, raw)
         zhuyin = keys_to_zhuyin(raw)

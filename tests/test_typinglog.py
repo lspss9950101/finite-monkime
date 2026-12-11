@@ -100,7 +100,7 @@ def test_session_reports(engine):
     s = typed(engine, "g4", got.append)
     s.cursor = 0
     s.open_candidates()
-    s.select(10)
+    s.select(next(i for i, c in enumerate(s.candidates) if i >= 9 and c.kind == "zh" and not c.typo))
     s.commit()
     assert [p["kind"] for p in got[-1].problems] == ["pick_far"] and got[-1].far_picks == 1
 

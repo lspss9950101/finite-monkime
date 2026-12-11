@@ -3,7 +3,7 @@ import pytest
 from monkime import Dictionary, Engine, EnglishLexicon
 from monkime.engine import Constraint, Segment
 from monkime.learning import UserModel
-from monkime.session import Session
+from monkime.session import PAGE_SIZE, Session
 
 
 @pytest.fixture(scope="module")
@@ -491,3 +491,30 @@ def test_retyping_in_middle_keeps_far_segments(engine):
     for k in "au/4":
         s.type(k)
     assert s.text.startswith(before[:2]) and s.text.endswith(before[-2:])
+
+
+def test_single_char_typo_candidates(engine):
+    """單字打成另一個合法音節（ㄨˇ「五」其實要 ㄨㄛˇ「我」）：首選不改，選字清單第一頁找得到，選了會記下校正。"""
+    from monkime.pime.service import _cand_label
+
+    s = _typed(engine, "j3")
+    assert s.text == "五"
+    s.cursor = 0
+    s.open_candidates()
+    texts = [c.text for c in s.candidates]
+    i = texts.index("我")
+    assert 5 <= i < PAGE_SIZE and texts[:5] == [c.text for c in s.candidates[:5] if not c.typo]
+    assert _cand_label(s.candidates[i], engine) == "我（ㄨㄛˇ）"
+    s.select(i)
+    assert s.text == "我" and s.segments()[0].typo
+    # 聲調打錯的單字也列出來，讀音顯示正確的聲調
+    s = _typed(engine, "2k6")  # ㄉㄜˊ
+    s.cursor = 0
+    s.open_candidates()
+    labels = [_cand_label(c, engine) for c in s.candidates]
+    assert "的（ㄉㄜ˙）" in labels[:PAGE_SIZE]
+    # 多字詞的聲調校正：讀音標在對的字上
+    s = _typed(engine, "ji3vu;3")
+    s.cursor = 0
+    s.open_candidates()
+    assert any(_cand_label(c, engine) == "我向（ㄨㄛˇㄒㄧㄤˋ）" for c in s.candidates)

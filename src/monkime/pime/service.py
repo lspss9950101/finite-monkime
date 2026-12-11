@@ -583,7 +583,9 @@ class MonkimeService:
                 self._window_mode(self.cfg.sel_keys, cursor=True)
                 self._window = "cands"
             page = s.candidates[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
-            self._reply["candidateList"] = [c.text for c in page]
+            # 有照打的字時才標出校正過的（整頁都是校正時標了只是雜訊）
+            mark = any(c.kind == "zh" and not c.typo for c in s.candidates)
+            self._reply["candidateList"] = [_cand_label(c, s.engine) if mark else c.text for c in page]
             self._reply["candidateCursor"] = max(0, s.highlight - self.page * PAGE_SIZE)
             self._reply["showCandidates"] = True
         elif self.cfg.show_reading:
@@ -602,3 +604,10 @@ class MonkimeService:
     def _window_mode(self, sel_keys: str, cursor: bool) -> None:
         self._reply["setSelKeys"] = sel_keys
         self._reply.setdefault("customizeUI", {})["candUseCursor"] = cursor
+
+
+def _cand_label(c, engine) -> str:
+    """選字清單上顯示的字：校正過的候選附上正確讀音（「我（ㄨㄛˇ）」），看得出不是照打的。"""
+    if not (c.typo and c.kind == "zh" and c.reading and len(c.reading) <= 3):
+        return c.text
+    return f"{c.text}（{''.join(engine.true_reading(c))}）"
