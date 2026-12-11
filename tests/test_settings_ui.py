@@ -74,3 +74,12 @@ def test_html_inlines_assets():
     html = ui.build_html("教學")
     assert '<link rel="stylesheet"' not in html and 'src="settings.js"' not in html
     assert "window.START_PAGE" in html and "LESSONS" in html and "--accent" in html
+
+
+def test_keymap_info_and_check(js):
+    info = js.keymap_info()
+    assert {a["id"] for a in info["actions"]} >= {"commit", "toggle_raw", "pick_hold", "toggle_english"}
+    assert "Shift" in info["taps"]
+    assert js.check_keys({}) == []
+    assert js.check_keys({"toggle_raw": ["Enter"]})  # 和送出衝突
+    assert js.set_settings({"keys": {"toggle_raw": ["Ctrl+R"]}}) == {"ok": True, "online": False}

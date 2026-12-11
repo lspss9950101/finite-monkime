@@ -196,6 +196,28 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .win-sub{color:var(--muted)}
 .win-actions{display:flex;gap:10px;margin-top:8px}
 
+/* 快捷鍵 */
+.kgroup{margin-bottom:22px}
+.kgroup h3{display:flex;gap:10px;align-items:baseline}
+.kgroup h3 span{font-weight:400;font-size:13px;color:var(--muted)}
+.krow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding:10px 18px;min-height:54px}
+.krow+.krow{border-top:1px solid var(--line)}
+.krow .kl{display:flex;flex-direction:column}
+.krow .kl span{font-size:13px;color:var(--muted)}
+.krow.changed .kl b::after{content:"已改";margin-left:8px;font-size:11.5px;font-weight:600;color:var(--accent-ink);background:var(--tint);padding:1px 6px;border-radius:4px}
+.kbinds{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+.combo{display:inline-flex;align-items:center;gap:3px;height:30px;padding:0 4px 0 6px;border-radius:6px;background:var(--bg);border:1px solid var(--line)}
+.combo kbd{font:600 12.5px/1 "Segoe UI Variable Text",sans-serif;padding:4px 6px;border-radius:4px;background:var(--cap);border:1px solid var(--cap-edge);border-bottom-width:2px}
+.combo .x{border:0;background:none;width:20px;height:20px;border-radius:4px;color:var(--muted);font-size:14px;line-height:1}
+.combo .x:hover{background:color-mix(in srgb,var(--ink) 10%,transparent);color:var(--ink)}
+.combo.bad{border-color:var(--danger)}
+.kadd{height:30px;padding:0 10px;border-radius:6px;border:1px dashed var(--cap-edge);background:none;color:var(--muted);font-size:13px}
+.kadd:hover{color:var(--ink);border-color:var(--ink)}
+.kadd.rec{border-style:solid;border-color:var(--accent);color:var(--accent-ink);background:var(--tint);animation:rec 1s ease-in-out infinite}
+@keyframes rec{50%{background:var(--tint2)}}
+.kreset{border:0;background:none;color:var(--muted);font-size:12.5px;padding:0 4px;text-decoration:underline}
+.keys-err{margin-bottom:16px;padding:12px 16px;border-radius:8px;background:color-mix(in srgb,var(--danger) 10%,var(--bg));color:var(--danger);font-size:14px}
+
 /* 表格、資料、診斷 */
 .table{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
 .tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;padding:10px 18px;min-height:52px}

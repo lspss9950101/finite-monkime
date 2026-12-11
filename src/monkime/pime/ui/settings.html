@@ -22,6 +22,7 @@
       <button data-page="tutorial"><svg viewBox="0 0 20 20"><path d="M4 16V4h9l-1.5 3L13 10H4"/></svg>新手教學<span class="nav-badge" id="nav-stars"></span></button>
       <button data-page="look"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><circle cx="7.5" cy="8" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="13" cy="11.5" r="1"/></svg>外觀</button>
       <button data-page="input"><svg viewBox="0 0 20 20"><rect x="2.5" y="5.5" width="15" height="9" rx="1.5"/><path d="M5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6.5 11.5h7"/></svg>輸入</button>
+      <button data-page="keys"><svg viewBox="0 0 20 20"><rect x="3" y="3.5" width="6" height="6" rx="1.5"/><rect x="11" y="3.5" width="6" height="6" rx="1.5"/><rect x="3" y="11.5" width="14" height="5" rx="1.5"/></svg>快捷鍵</button>
       <button data-page="modes"><svg viewBox="0 0 20 20"><rect x="2.5" y="6.5" width="15" height="7" rx="3.5"/><circle cx="13.5" cy="10" r="2"/></svg>中英模式</button>
       <button data-page="agent"><svg viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11"/></svg>Agent</button>
       <button data-page="data"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="5.5" rx="6" ry="2.5"/><path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/></svg>資料</button>
@@ -132,6 +133,15 @@
         </div>
       </div>
       <p class="note">打錯校正與模糊音的細項開關之後開放。</p>
+    </section>
+
+    <!-- 快捷鍵 -->
+    <section class="page" id="page-keys">
+      <header class="head"><div><h1>快捷鍵</h1><p class="lead">每個動作可以設一個以上的按鍵。同一個情境裡不能重複；組字中沒用到的 Ctrl 組合會照常交給程式。</p></div>
+        <button class="btn ghost" id="keys-reset">全部恢復預設</button></header>
+      <div class="keys-err" id="keys-err" hidden></div>
+      <div id="keys"></div>
+      <p class="note">錄製時，如果按鍵被輸入法拿去打字，先按 Shift 切到英數再錄。</p>
     </section>
 
     <!-- 中英模式 -->

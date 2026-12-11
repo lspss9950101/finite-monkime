@@ -141,6 +141,17 @@ class JsApi:
         style = values.get("style") if isinstance(values.get("style"), dict) else {}
         return merge(default_style(accent, theme), style)
 
+    def keymap_info(self) -> dict:
+        from .keymap import CONTEXTS, TAP_KEYS, describe
+
+        return {"actions": describe(), "contexts": CONTEXTS, "taps": list(TAP_KEYS)}
+
+    def check_keys(self, keys: dict) -> list[str]:
+        """快捷鍵設定的問題（寫錯、衝突）；空的表示可以存。"""
+        from .keymap import validate
+
+        return validate(keys)
+
     def set_settings(self, values: dict) -> dict:
         try:
             self._backend.set_settings(values)
