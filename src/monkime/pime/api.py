@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING
 
 from ..learning import UserModel, is_english_word
 from ..store import load_file
+from .dll import dll_kinds
 from .settings import USER_KEYS, Settings, update_file
 
 if TYPE_CHECKING:
@@ -54,7 +55,6 @@ log = logging.getLogger("monkime.api")
 VERSION = "0.1.0"
 MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync"}
 MCP_READ = {"words.list"}
-PIME_DIR = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "PIME"
 
 
 class ApiError(Exception):
@@ -377,18 +377,7 @@ class Api:
     # ---- 診斷 ----
 
     def diag(self, lines: int = 50) -> dict:
-        dlls = {}
-        for arch in ("x64", "x86"):
-            dll = PIME_DIR / arch / "PIMETextService.dll"
-            if dll.exists():
-                orig = dll.with_name("PIMETextService.dll.orig")
-                # install_pime.py --dll 換 DLL 時會把官方的留成 .orig
-                ours = orig.exists() and orig.read_bytes() != dll.read_bytes()
-                dlls[arch] = {
-                    "path": str(dll),
-                    "kind": "finite-monkime" if ours else "official",
-                    "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(dll.stat().st_mtime)),
-                }
+        dlls = dll_kinds()
         tail: list[str] = []
         if self.log_path is not None and self.log_path.exists():
             with open(self.log_path, encoding="utf-8", errors="replace") as f:

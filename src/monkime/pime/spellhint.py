@@ -6,7 +6,8 @@
   （點到別的地方、游標移走時文字對不起來，就什麼都不做，不會刪錯字）
 - 不理它（打空白、標點繼續打）：記一次「沒接受」；同一個字連續兩次沒接受，以後就不提示（使用者自己的寫法）
 
-需要 finite-monkime 版的 PIME DLL（官方 DLL 不認得 spellHint、replaceBeforeCaret，會忽略：只是看不到提示）。
+需要 finite-monkime 版的 PIME DLL：官方 DLL 不認得 spellHint、replaceBeforeCaret，吃掉的 Tab 就白吃了，
+所以偵測到官方 DLL 時整個關掉（service.custom_dll，見 dll.py），Tab 照常交給程式。
 """
 
 from __future__ import annotations

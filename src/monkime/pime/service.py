@@ -88,8 +88,11 @@ class MonkimeService:
         app_lookup: Callable[[], str] | None = None,
         on_commit: Callable[[], None] | None = None,
         modes: ModeMemory | None = None,
+        custom_dll: bool = True,
     ):
         self.s = session
+        # finite-monkime 版 PIME DLL（dll.custom_dll）：官方 DLL 不會替換文字，英數模式就不能吃掉 Tab
+        self.custom_dll = custom_dll
         self.cfg = settings or Settings()
         self.icon_dir = icon_dir
         self.app_lookup = app_lookup
@@ -282,7 +285,7 @@ class MonkimeService:
 
     def _english_key(self, ev: KeyEvent) -> bool:
         """英數模式：按鍵交給程式，只旁觀目前的字；有修正時吃掉 Tab（on_key_down 替換）。"""
-        if not self.cfg.spell_tab:
+        if not (self.cfg.spell_tab and self.custom_dll):
             self._spell_off()
             return False
         if self.spell.wants_tab(ev):
