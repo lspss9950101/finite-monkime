@@ -1,4 +1,4 @@
-"""設定視窗：後端沒在跑時直接讀寫檔案；改設定會延遲合併後存；預覽畫得出來。"""
+"""設定視窗：後端沒在跑時直接讀寫檔案；JsApi 給頁面的資料與教學進度；頁面組得起來。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,6 @@ import pytest
 from monkime.pime import settings_ui as ui
 from monkime.pime.settings import Settings, default_style
 
-tk = pytest.importorskip("tkinter")
-
 
 @pytest.fixture
 def offline(tmp_path, monkeypatch):
@@ -19,6 +17,11 @@ def offline(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ui.pipe, "call", not_running)
     return ui.Backend(tmp_path / "settings.json", tmp_path / "app_modes.json")
+
+
+@pytest.fixture
+def js(offline, tmp_path):
+    return ui.JsApi(offline, tmp_path / "tutorial.json")
 
 
 def test_offline_backend_reads_and_writes_files(offline, tmp_path):
@@ -39,34 +42,35 @@ def test_offline_backend_reads_and_writes_files(offline, tmp_path):
         offline.call("data.backups")
 
 
-@pytest.fixture
-def app(offline):
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("沒有顯示環境")
-    root.withdraw()
-    a = ui.SettingsApp(root, offline)
-    yield a
-    root.destroy()
+def test_state_and_preview_style(js):
+    st = js.state()
+    assert not st["online"] and st["values"]["accent_color"] == Settings().accent_color
+    style = js.preview_style({**st["values"], "accent_color": "#123456", "style": {"radius": 9}})
+    assert style["radius"] == 9
+    assert style["light"]["hilite"] != default_style(Settings().accent_color)["light"]["hilite"]
+    assert js.preview_style({"accent_color": "bad"})["light"]["accent"] == Settings().accent_color
 
 
-def test_app_saves_changes(app, tmp_path):
-    app.set_value("accent_color", "#123456")
-    app.set_style(("light", "compBg"), None)
-    app.set_style(("radius",), 9)
-    assert app.style()["light"]["hilite"] != default_style(Settings().accent_color)["light"]["hilite"]
-    app.flush()
-    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
-    assert data["accent_color"] == "#123456"
-    assert data["style"] == {"light": {"compBg": None}, "radius": 9}
-    app.set_value("style", None)  # 恢復預設：拿掉整個 style
-    app.flush()
-    assert "style" not in json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+def test_set_settings_errors_are_returned(js):
+    assert js.set_settings({"font_size": 14}) == {"ok": True, "online": False}
+    assert "error" in js.set_settings({"font_size": 999})
 
 
-def test_all_pages_build(app):
-    for name in app.pages:
-        app.goto(name)
-        app.root.update_idletasks()
-    assert app.previews and all(cv.find_all() for cv, _ in app.previews)
+def test_call_is_limited_and_reports_offline(js):
+    assert "不允許" in js.call("settings.set", {"values": {}})["error"]
+    assert "還沒啟動" in js.call("data.backups")["error"]
+
+
+def test_tutorial_progress_keeps_best(js):
+    js.save_progress("first", 2, 12.3)
+    js.save_progress("first", 1, 30)  # 比較差：不覆蓋
+    assert js.progress()["first"]["stars"] == 2
+    js.save_progress("first", 3, 5)
+    assert js.progress()["first"]["stars"] == 3
+    assert js.reset_progress() == {} and js.progress() == {}
+
+
+def test_html_inlines_assets():
+    html = ui.build_html("教學")
+    assert '<link rel="stylesheet"' not in html and 'src="settings.js"' not in html
+    assert "window.START_PAGE" in html and "LESSONS" in html and "--accent" in html

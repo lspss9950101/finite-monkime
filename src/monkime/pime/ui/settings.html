@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>有限猴子輸入法 設定</title>
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<div class="titlebar"><div class="drag pywebview-drag-region"></div>
+  <button class="wc" id="wc-min" title="最小化"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+  <button class="wc" id="wc-max" title="最大化"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
+  <button class="wc close" id="wc-close" title="關閉"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+</div>
+<div class="app">
+  <nav class="side pywebview-drag-region">
+    <div class="brand">
+      <span class="cap brand-cap"><b>猴</b><i>ㄏ</i></span>
+      <span class="brand-name">有限猴子<small>輸入法</small></span>
+    </div>
+    <div class="nav" id="nav">
+      <button data-page="tutorial"><svg viewBox="0 0 20 20"><path d="M4 16V4h9l-1.5 3L13 10H4"/></svg>新手教學<span class="nav-badge" id="nav-stars"></span></button>
+      <button data-page="look"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><circle cx="7.5" cy="8" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="13" cy="11.5" r="1"/></svg>外觀</button>
+      <button data-page="input"><svg viewBox="0 0 20 20"><rect x="2.5" y="5.5" width="15" height="9" rx="1.5"/><path d="M5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6.5 11.5h7"/></svg>輸入</button>
+      <button data-page="modes"><svg viewBox="0 0 20 20"><rect x="2.5" y="6.5" width="15" height="7" rx="3.5"/><circle cx="13.5" cy="10" r="2"/></svg>中英模式</button>
+      <button data-page="agent"><svg viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11"/></svg>Agent</button>
+      <button data-page="data"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="5.5" rx="6" ry="2.5"/><path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/></svg>資料</button>
+      <button data-page="diag"><svg viewBox="0 0 20 20"><path d="M2.5 10h3.5l2-4.5 4 9 2-4.5h3.5"/></svg>診斷</button>
+    </div>
+    <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">連線中…</span></div>
+  </nav>
+
+  <main class="main">
+    <!-- 新手教學 -->
+    <section class="page" id="page-tutorial">
+      <header class="head">
+        <div>
+          <h1>新手教學</h1>
+          <p class="lead">每關一個功能。先按 Win＋空白鍵切到有限猴子輸入法，再到練習框裡照著打。</p>
+        </div>
+        <div class="score"><span class="score-num" id="score-num">0</span><span class="score-of" id="score-of">／24 顆星</span>
+          <div class="meter"><i id="score-bar"></i></div></div>
+      </header>
+      <ol class="levels" id="levels"></ol>
+      <div class="stage" id="stage">
+        <div class="stage-text">
+          <div class="stage-kicker" id="lesson-no"></div>
+          <h2 id="lesson-title"></h2>
+          <p id="lesson-text"></p>
+          <div class="seq" id="lesson-seq"></div>
+          <label class="practice-label" for="practice">練習框</label>
+          <div class="practice-row">
+            <input id="practice" class="practice" autocomplete="off" spellcheck="false">
+            <button class="btn ghost" id="practice-clear" title="清空重來">重來</button>
+          </div>
+          <div class="goal">目標：<b id="lesson-target"></b><span class="feedback" id="feedback"></span></div>
+        </div>
+        <div class="stage-kb">
+          <div class="kb" id="kb"></div>
+          <div class="kb-foot"><button class="btn ghost small" id="demo">看示範</button><span class="hint">亮起來的鍵依數字順序按</span></div>
+        </div>
+        <div class="win" id="win" hidden>
+          <div class="stars" id="win-stars"></div>
+          <div class="win-title" id="win-title">過關！</div>
+          <div class="win-sub" id="win-sub"></div>
+          <div class="win-actions"><button class="btn ghost" id="win-again">再玩一次</button><button class="btn primary" id="win-next">下一關</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 外觀 -->
+    <section class="page" id="page-look">
+      <header class="head">
+        <div>
+          <h1>外觀</h1>
+          <p class="lead">改了就存，輸入法馬上套用。主題色與下面的細節需要 finite-monkime 版的 PIME DLL。</p>
+        </div>
+        <button class="btn ghost" id="look-reset">恢復預設</button>
+      </header>
+      <div class="preview">
+        <figure class="pane light"><figcaption>淺色</figcaption><div class="doc" id="prev-light"></div></figure>
+        <figure class="pane dark"><figcaption>深色</figcaption><div class="doc" id="prev-dark"></div></figure>
+      </div>
+      <div class="rows">
+        <div class="row">
+          <div><b>主題色</b><span>反白的細條、目前分段的底色</span></div>
+          <div class="swatches" id="swatches"></div>
+        </div>
+        <div class="row">
+          <div><b>深淺色</b><span>候選視窗跟著系統，或固定一種</span></div>
+          <div class="seg" id="theme-seg"><button data-v="system">跟系統</button><button data-v="light">淺色</button><button data-v="dark">深色</button></div>
+        </div>
+        <div class="row">
+          <div><b>字型</b><span>候選視窗用的字型</span></div>
+          <div><input id="font" class="field" list="fonts"><datalist id="fonts"></datalist></div>
+        </div>
+        <div class="row">
+          <div><b>字級</b><span>點數，跟著螢幕縮放</span></div>
+          <div class="range"><input type="range" id="font-size" min="8" max="28"><output id="font-size-out"></output></div>
+        </div>
+        <div class="row">
+          <div><b>試打</b><span>用輸入法在這裡打，看實際效果</span></div>
+          <div><input class="field wide" placeholder="在這裡試打"></div>
+        </div>
+      </div>
+      <details class="adv" id="adv">
+        <summary>進階外觀<span>間距、反白、組字區的線與每種顏色</span></summary>
+        <div class="adv-grid">
+          <div class="group"><h3>候選視窗</h3><div id="adv-num"></div></div>
+          <div class="group"><h3>反白與線</h3><div id="adv-flags"></div></div>
+          <div class="group"><h3>淺色的顏色</h3><div id="adv-light"></div></div>
+          <div class="group"><h3>深色的顏色</h3><div id="adv-dark"></div></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 輸入 -->
+    <section class="page" id="page-input">
+      <header class="head"><div><h1>輸入</h1><p class="lead">選字與按鍵的習慣。</p></div></header>
+      <div class="rows">
+        <div class="row">
+          <div><b>選字鍵</b><span>1 到 10 個不重複的鍵</span></div>
+          <div class="selkeys"><input id="sel-keys" class="field mono"><button class="chip" data-keys="123456789">123456789</button><button class="chip" data-keys="asdfghjkl">asdfghjkl</button></div>
+        </div>
+        <div class="row">
+          <div><b>顯示實際打的鍵</b><span>候選沒開時，在小視窗顯示注音或英文</span></div>
+          <label class="switch"><input type="checkbox" id="show-reading"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>Ctrl＋按鍵輸入標點</b><span>例如 Ctrl＋, 打出「，」；會蓋過程式自己的 Ctrl 快捷鍵</span></div>
+          <label class="switch"><input type="checkbox" id="ctrl-punct"><i></i></label>
+        </div>
+      </div>
+      <p class="note">打錯校正與模糊音的細項開關之後開放。</p>
+    </section>
+
+    <!-- 中英模式 -->
+    <section class="page" id="page-modes">
+      <header class="head"><div><h1>中英模式</h1><p class="lead">在某個程式切換過中英模式，下次在這個程式打字就從那個模式開始。</p></div></header>
+      <div class="table" id="modes"></div>
+    </section>
+
+    <!-- Agent -->
+    <section class="page" id="page-agent">
+      <header class="head"><div><h1>Agent</h1><p class="lead">讓 Claude Code 等 agent 透過 MCP 教輸入法專案裡的用詞。預設關閉。</p></div></header>
+      <div class="rows">
+        <div class="row">
+          <div><b>允許 agent 呼叫輸入法</b><span>只開放低風險的寫入：加入專案用詞</span></div>
+          <label class="switch"><input type="checkbox" id="mcp-enabled"><i></i></label>
+        </div>
+        <div class="row sub" id="mcp-read-row">
+          <div><b>也允許讀取學到的詞</b><span>這是你的打字習慣，屬於隱私</span></div>
+          <label class="switch"><input type="checkbox" id="mcp-read"><i></i></label>
+        </div>
+      </div>
+      <div class="can">
+        <div><h3>agent 可以</h3><ul><li>加入專案術語，例如函式名稱的中文說法</li><li>開啟上面的讀取權限後，查詢學到的詞</li></ul></div>
+        <div><h3>agent 不能</h3><ul><li>重設、匯入、還原學習資料</li><li>改任何設定，包括這一頁的開關</li></ul></div>
+      </div>
+      <p class="note">MCP 橋接程式還在開發中。</p>
+    </section>
+
+    <!-- 資料 -->
+    <section class="page" id="page-data">
+      <header class="head"><div><h1>資料</h1><p class="lead">學習資料只存在這台電腦。匯入、還原、重設之前都會自動留一份備份。</p></div>
+        <div class="actions"><button class="btn ghost" id="open-folder">開啟資料夾</button><button class="btn ghost" id="export">匯出…</button><button class="btn ghost" id="import">匯入…</button></div></header>
+      <h3 class="sec">備份<span>每天一份保留 7 天，更早的每週一份保留 4 週</span></h3>
+      <div class="table" id="backups"></div>
+      <div class="danger">
+        <div><b>重設學習資料</b><span>清空學到的詞、習慣與打錯習慣。之後仍可從備份還原。</span></div>
+        <div id="reset-box"><button class="btn danger-btn" id="reset">重設…</button></div>
+      </div>
+    </section>
+
+    <!-- 診斷 -->
+    <section class="page" id="page-diag">
+      <header class="head"><div><h1>診斷</h1><p class="lead">回報問題時可以附上這些資料。</p></div>
+        <div class="actions"><button class="btn ghost" id="diag-refresh">重新整理</button><button class="btn ghost" id="diag-copy">複製</button></div></header>
+      <dl class="kv" id="diag-kv"></dl>
+      <h3 class="sec">最近的記錄</h3>
+      <pre class="log" id="diag-log"></pre>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="settings.js"></script>
+</body>
+</html>

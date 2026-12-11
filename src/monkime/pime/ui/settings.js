@@ -1,0 +1,350 @@
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let api = null;
+let S = {values:{}, defaults:{}, style:null, modes:{}, progress:{}, online:false};
+
+// ---- 共用 ----
+let toastTimer = 0;
+function toast(msg, err) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = "toast on" + (err ? " err" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "toast", err ? 4200 : 1800);
+}
+function setConn() {
+  $("#conn").classList.toggle("on", S.online);
+  $("#conn-text").textContent = S.online ? "輸入法連線中" : "輸入法沒在跑：只能改設定";
+  $("#conn").title = S.info || "";
+}
+function go(page) {
+  document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + page));
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.page === page));
+  if (page === "modes") renderModes();
+  if (page === "data") loadBackups();
+  if (page === "diag") loadDiag();
+  if (page === "tutorial") setTimeout(() => $("#practice").focus(), 50);
+}
+const STAR = '<svg viewBox="0 0 24 24"><path class="star{on}" d="M12 2.6l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.4l6.6-.8z"/></svg>';
+const stars = (n, of = 3) => Array.from({length: of}, (_, i) => STAR.replace("{on}", i < n ? " on" : "")).join("");
+
+// ---- 設定：改了就存（延遲合併）----
+let pending = {}, saveTimer = 0;
+function setValue(key, value) {
+  S.values[key] = value === null ? S.defaults[key] : value;
+  pending[key] = value;
+  clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400);
+  if (["accent_color", "theme", "style", "font", "font_size", "sel_keys"].includes(key)) refreshStyle();
+}
+async function flush() {
+  const values = pending; pending = {};
+  if (!Object.keys(values).length) return;
+  const r = await api.set_settings(values);
+  if (r.error) toast("儲存失敗：" + r.error, true);
+  else toast(r.online ? "已儲存，輸入法已套用" : "已儲存，輸入法下次啟動時套用");
+}
+async function refreshStyle() {
+  S.style = await api.preview_style(S.values);
+  document.documentElement.style.setProperty("--accent", S.values.accent_color);
+  renderPreview(); renderLookControls();
+}
+function setStyle(path, value) {
+  const over = structuredClone(S.values.style || {});
+  let node = over;
+  for (const k of path.slice(0, -1)) node = node[k] = node[k] || {};
+  node[path.at(-1)] = value;
+  setValue("style", over);
+}
+
+// ---- 外觀：預覽（照 DLL 的畫法）----
+const ZOOM = 1.25;
+function renderPreview() {
+  for (const dark of [false, true]) drawPreview($(dark ? "#prev-dark" : "#prev-light"), dark);
+}
+function drawPreview(el, dark) {
+  const st = S.style, pal = st[dark ? "dark" : "light"], v = S.values;
+  const px = n => n * ZOOM + "px";
+  const fs = v.font_size * 96 / 72 * ZOOM;
+  const font = `font-family:"${esc(v.font)}","Microsoft JhengHei UI",sans-serif;font-size:${fs}px;line-height:1.35`;
+  const appText = dark ? "#d4d4d4" : "#1a1a1a";
+  const lineCss = kind => {
+    const s = st[kind + "LineStyle"] || 0;
+    if (!s) return "";
+    const style = ["", "solid", "dotted", "dashed", "wavy"][s] || "solid";
+    return `text-decoration:underline ${style} ${pal[kind + "Line"] || "currentColor"};text-decoration-thickness:${st[kind + "LineBold"] ? 2 : 1}px;text-underline-offset:3px;`;
+  };
+  const seg = (text, kind) => `<span style="background:${pal[kind + "Bg"] || "transparent"};color:${pal[kind + "Text"] || appText};${lineCss(kind)}">${text}</span>`;
+  const keys = (v.sel_keys || "").trim() ? v.sel_keys : "";
+  const cands = ["輸入法", "輸入", "書", "樹", "shu"];
+  const corner = {2: 8, 3: 4}[st.corner] ?? 0;
+  const barH = st.barHeightPct;
+  const rows = cands.map((c, i) => {
+    const on = i === 0;
+    const bg = on && st.hiliteFill ? `background:${pal.hilite};` : "";
+    const bar = on && st.hiliteBar ? `<i class="bar" style="width:${px(st.barWidth)};height:${barH}%;top:${(100 - barH) / 2}%;border-radius:${px(st.barWidth / 2)};background:${pal.accent}"></i>` : "";
+    const key = keys ? `<span style="color:${pal.subtext};margin-right:${px(st.selKeyGap)};min-width:1ch">${esc(keys[i] || "")}</span>` : "";
+    return `<div class="r" style="${bg}border-radius:${px(st.radius)};padding:${px(st.padY)} ${px(st.padX)};margin-top:${i ? px(st.rowSpacing) : 0}">${bar}${key}<span style="color:${pal.text}">${c}</span></div>`;
+  }).join("");
+  el.innerHTML = `<div class="line" style="${font};color:${appText}">我想用${seg("有限猴子", "comp")}${seg("輸入法", "target")}<i class="caret" style="height:${fs * 1.2}px"></i>` +
+    `<div class="cand" style="left:${3 * fs}px;top:calc(100% + ${px(st.windowGap)});padding:${px(st.margin)};background:${pal.bg};border:1px solid ${pal.border};border-radius:${corner * ZOOM}px;box-shadow:0 8px 24px rgb(0 0 0/${dark ? .45 : .14})">${rows}</div></div>`;
+}
+
+const PRESETS = ["#279165", "#0f6cbd", "#038387", "#5c2e91", "#c239b3", "#d13438", "#ca5010", "#986f0b", "#4c5a63"];
+function renderLookControls() {
+  const v = S.values;
+  $("#swatches").innerHTML = PRESETS.map(c => `<button class="sw${c === v.accent_color ? " on" : ""}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join("") +
+    `<label class="sw-custom${PRESETS.includes(v.accent_color) ? "" : " on"}" title="自訂顏色"><input type="color" id="accent-custom" value="${esc(v.accent_color)}"></label>`;
+  document.querySelectorAll("#theme-seg button").forEach(b => b.classList.toggle("on", b.dataset.v === v.theme));
+  if (document.activeElement !== $("#font")) $("#font").value = v.font;
+  $("#font-size").value = v.font_size; $("#font-size-out").textContent = v.font_size;
+  renderAdvanced();
+}
+
+const NUMS = [["margin","視窗內距",0,20],["padX","候選左右留白",0,30],["padY","候選上下留白",0,20],["rowSpacing","列距",0,20],
+  ["selKeyGap","選字鍵與字的距離",0,30],["radius","反白圓角",0,20],["barWidth","反白細條寬",1,10],["barHeightPct","反白細條高（%）",10,100],
+  ["windowGap","視窗與文字的距離",0,30],["msgPadX","訊息左右留白",0,30],["msgPadY","訊息上下留白",0,20]];
+const FLAGS = [["hiliteFill","反白填底色"],["hiliteBar","反白左側細條"],["compLineBold","還沒確認的字：粗線"],["targetLineBold","目前分段：粗線"]];
+const CHOICES = [["corner","視窗圓角",["系統預設","直角","圓角","小圓角"]],["compLineStyle","還沒確認的字：線",["無","實線","點線","虛線","波浪"]],
+  ["targetLineStyle","目前分段：線",["無","實線","點線","虛線","波浪"]]];
+const COLORS = [["bg","背景"],["border","邊框"],["text","文字"],["subtext","選字鍵"],["hilite","反白底色"],["accent","反白細條"],
+  ["compBg","還沒確認的字：底色",1],["compText","還沒確認的字：文字",1],["compLine","還沒確認的字：線",1],
+  ["targetBg","目前分段：底色",1],["targetText","目前分段：文字",1],["targetLine","目前分段：線",1]];
+function renderAdvanced() {
+  const st = S.style;
+  if (!$("#adv").open) return;
+  const active = document.activeElement?.id;
+  $("#adv-num").innerHTML = NUMS.map(([k, l, lo, hi]) => `<div class="kvrow"><label for="n-${k}">${l}</label><input class="num" type="number" id="n-${k}" data-k="${k}" min="${lo}" max="${hi}" value="${st[k]}"></div>`).join("");
+  $("#adv-flags").innerHTML = FLAGS.map(([k, l]) => `<div class="kvrow"><span>${l}</span><label class="switch"><input type="checkbox" id="f-${k}" data-k="${k}"${st[k] ? " checked" : ""}><i></i></label></div>`).join("") +
+    CHOICES.map(([k, l, opts]) => `<div class="kvrow"><label for="c-${k}">${l}</label><select class="sel" id="c-${k}" data-k="${k}">${opts.map((o, i) => `<option value="${i}"${i === st[k] ? " selected" : ""}>${o}</option>`).join("")}</select></div>`).join("");
+  for (const theme of ["light", "dark"]) {
+    $("#adv-" + theme).innerHTML = COLORS.map(([k, l, nullable]) => {
+      const c = st[theme][k];
+      const app = nullable ? `<label class="appc"><input type="checkbox" data-none="${theme}.${k}"${c === null ? " checked" : ""}>程式的顏色</label>` : "";
+      return `<div class="kvrow"><span>${l}</span><span class="color"><span class="chipc${c === null ? " none" : ""}" style="background:${c || "transparent"}"><input type="color" data-color="${theme}.${k}" value="${c || "#000000"}" aria-label="${l}"></span><code>${c || "—"}</code>${app}</span></div>`;
+    }).join("");
+  }
+  if (active) document.getElementById(active)?.focus();
+}
+
+// ---- 中英模式 ----
+function renderModes() {
+  const apps = Object.entries(S.modes);
+  $("#modes").innerHTML = apps.length ? apps.map(([app, m]) =>
+    `<div class="tr"><span class="name">${esc(app)}</span><span class="seg" data-app="${esc(app)}"><button data-v="zh" class="${m === "zh" ? "on" : ""}">中文</button><button data-v="en" class="${m === "en" ? "on" : ""}">英數</button></span><button class="btn ghost small" data-forget="${esc(app)}">忘記</button></div>`).join("")
+    : `<div class="empty">還沒有記錄。在某個程式裡切換過中英模式就會出現在這裡。</div>`;
+}
+
+// ---- 資料 ----
+async function loadBackups() {
+  const box = $("#backups");
+  if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法（Win＋空白鍵切換），這裡就能管理備份。</div>`; return; }
+  const r = await api.call("data.backups", {});
+  if (r.error) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+  box.innerHTML = r.result.length ? r.result.map(b => `<div class="tr"><span class="name mono">${esc(b.name)}</span><span class="meta">${esc(b.time)}　${Math.max(1, Math.round(b.size / 1024))} KB</span><button class="btn ghost small" data-restore="${esc(b.name)}">還原</button></div>`).join("")
+    : `<div class="empty">還沒有備份。輸入法每天第一次存檔時會備份一份。</div>`;
+}
+async function dataCall(method, params, done) {
+  const r = await api.call(method, params);
+  if (r.error) toast(r.error, true); else { toast(done(r.result)); loadBackups(); }
+}
+
+// ---- 診斷 ----
+let lastDiag = null;
+async function loadDiag() {
+  const st = await api.state(); Object.assign(S, st); setConn();
+  if (!S.online) { $("#diag-kv").innerHTML = `<dt>狀態</dt><dd>${esc(S.info)}</dd><dt>資料夾</dt><dd>${esc(S.dataDir)}</dd>`; $("#diag-log").textContent = ""; return; }
+  const r = await api.call("diag", {lines: 200});
+  if (r.error) { toast(r.error, true); return; }
+  const d = lastDiag = r.result;
+  const dll = Object.entries(d.dll).map(([a, x]) => `${a}：${x.kind === "official" ? "官方版" : "finite-monkime 版"}（${x.modified}）`).join("　") || "找不到 PIME";
+  const rows = [["版本", d.version], ["Python", d.python], ["行程", d.pid], ["連線中的程式", d.clients], ["資料夾", d.data_dir], ["PIME DLL", dll],
+    ["學習資料", `${d.user_model.keys} 筆計數、${d.user_model.user_words} 個使用者詞`]];
+  $("#diag-kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  const log = $("#diag-log"); log.textContent = d.log.join("\n"); log.scrollTop = log.scrollHeight;
+}
+
+// ---- 新手教學 ----
+const DACHEN = [
+  [["1","ㄅ"],["2","ㄉ"],["3","ˇ"],["4","ˋ"],["5","ㄓ"],["6","ˊ"],["7","˙"],["8","ㄚ"],["9","ㄞ"],["0","ㄢ"],["-","ㄦ"]],
+  [["q","ㄆ"],["w","ㄊ"],["e","ㄍ"],["r","ㄐ"],["t","ㄔ"],["y","ㄗ"],["u","ㄧ"],["i","ㄛ"],["o","ㄟ"],["p","ㄣ"]],
+  [["a","ㄇ"],["s","ㄋ"],["d","ㄎ"],["f","ㄑ"],["g","ㄕ"],["h","ㄘ"],["j","ㄨ"],["k","ㄜ"],["l","ㄠ"],[";","ㄤ"]],
+  [["z","ㄈ"],["x","ㄌ"],["c","ㄏ"],["v","ㄒ"],["b","ㄖ"],["n","ㄙ"],["m","ㄩ"],[",","ㄝ"],[".","ㄡ"],["/","ㄥ"]],
+];
+const ZHU = Object.fromEntries(DACHEN.flat());
+const LESSONS = [
+  {id:"first", glyph:"我", name:"第一個詞", text:"照著亮起來的鍵打「ㄨㄛˇ ㄇㄣ」，打完按 Enter 送出。", seq:["j","i","3","a","p","Enter"], target:"我們"},
+  {id:"tone", glyph:"你", name:"省略聲調", text:"聲調可以不打。只打 ㄋㄧ ㄏㄠ，輸入法照樣轉成「你好」。", seq:["s","u","c","l","Enter"], target:"你好"},
+  {id:"typo", glyph:"錯", name:"打錯沒關係", text:"這次「們」的 ㄇ 和 ㄣ 中間多按了一個 ㄤ。照打就好，輸入法會自己校正。", seq:["j","i","3","a",";","p","Enter"], target:"我們"},
+  {id:"pick", glyph:"事", name:"自己選字", text:"ㄕˋ 會先轉成「是」。按 ↓ 打開候選，按 3 選「事」。", seq:["g","4","↓","3","Enter"], target:"事"},
+  {id:"fix", glyph:"妳", name:"回頭改字", text:"打完「你好我們」才想到要「妳好」。按 ← 跳回前面的詞，↓ 打開候選，按 2 選「妳好」。", seq:["s","u","3","c","l","3","j","i","3","a","p","←","↓","2","Enter"], target:"妳好我們"},
+  {id:"mixed", glyph:"開", name:"中英混打", text:"英文直接打，不用切換模式。", seq:["d","9","m","e","e","t","i","n","g","Enter"], target:"開meeting"},
+  {id:"raw", glyph:"原", name:"Tab 換回原文", text:"想打「5j/」卻被轉成「中」？按 Tab 換回原本按的鍵。", seq:["5","j","/","Tab","Enter"], target:"5j/"},
+  {id:"shift", glyph:"A", name:"Shift 切英數", text:"單按一下 Shift 切到英數模式，打 su3。打完再按一次 Shift 切回中文。", seq:["Shift","s","u","3","Shift"], target:"su3"},
+];
+let cur = 0, startedAt = 0, composing = false, won = false;
+
+function unlocked(i) { return i === 0 || !!S.progress[LESSONS[i - 1].id] || !!S.progress[LESSONS[i].id]; }
+function renderLevels() {
+  const total = LESSONS.reduce((n, l) => n + (S.progress[l.id]?.stars || 0), 0);
+  $("#score-num").textContent = total; $("#score-of").textContent = `／${LESSONS.length * 3} 顆星`;
+  $("#score-bar").style.width = (100 * total / (LESSONS.length * 3)) + "%";
+  $("#nav-stars").textContent = total ? `${total}★` : "";
+  $("#levels").innerHTML = LESSONS.map((l, i) => {
+    const p = S.progress[l.id], lock = !unlocked(i);
+    const cls = ["lv", p ? "done" : "", i === cur ? "cur" : "", lock ? "locked" : ""].join(" ");
+    return `<li><button class="${cls}" data-lv="${i}"${lock ? ' disabled title="先過前一關"' : ""}><span class="cap"><small>${i + 1}</small>${lock ? "·" : l.glyph}</span><span class="lvname">${l.name}</span><span class="mini-stars">${stars(p?.stars || 0)}</span></button></li>`;
+  }).join("");
+}
+function keyLabel(k) { return {"Enter":"Enter","Tab":"Tab","Shift":"Shift","↓":"↓","←":"←"}[k] ? k : k; }
+function renderLesson() {
+  const l = LESSONS[cur];
+  won = false; startedAt = 0;
+  $("#win").hidden = true;
+  $("#lesson-no").textContent = `第 ${cur + 1} 關`;
+  $("#lesson-title").textContent = l.name;
+  $("#lesson-text").textContent = l.text;
+  $("#lesson-target").textContent = l.target;
+  $("#feedback").textContent = ""; $("#feedback").className = "feedback";
+  $("#practice").value = "";
+  $("#lesson-seq").innerHTML = l.seq.map((k, i) => `<span class="sk" data-i="${i}"><em>${i + 1}</em><b>${esc(keyLabel(k))}</b>${ZHU[k] ? `<span>${ZHU[k]}</span>` : ""}</span>`).join("");
+  const order = {};
+  l.seq.forEach((k, i) => { (order[k] = order[k] || []).push(i + 1); });
+  $("#kb").innerHTML = DACHEN.map((row, r) => `<div class="kr r${r + 1}">${row.map(([k, z]) =>
+    `<span class="k${order[k] ? " on" : ""}" data-k="${esc(k)}"><i>${esc(k)}</i><span>${z}</span>${order[k] ? `<b class="ord">${order[k].join("·")}</b>` : ""}</span>`).join("")}</div>`).join("") +
+    `<div class="kr r5"><span class="k wide" data-k=" "><span>ˉ 空白鍵</span></span></div>`;
+  renderLevels();
+}
+let demoTimer = 0;
+function demo() {
+  clearInterval(demoTimer);
+  const l = LESSONS[cur]; let i = 0;
+  const clear = () => document.querySelectorAll(".k.press,.sk.lit").forEach(e => e.classList.remove("press", "lit"));
+  if (REDUCED) return;
+  demoTimer = setInterval(() => {
+    clear();
+    if (i >= l.seq.length) { clearInterval(demoTimer); return; }
+    document.querySelector(`.k[data-k="${CSS.escape(l.seq[i])}"]`)?.classList.add("press");
+    document.querySelector(`.sk[data-i="${i}"]`)?.classList.add("lit");
+    i++;
+  }, 520);
+}
+function check() {
+  if (won || composing) return;
+  const l = LESSONS[cur], got = $("#practice").value.replace(/\s+/g, "");
+  const fb = $("#feedback");
+  if (!got) { fb.textContent = ""; return; }
+  if (got.includes(l.target)) return win();
+  if (got.length >= l.target.length) { fb.textContent = `目前是「${got}」，按「重來」再試一次`; fb.className = "feedback warn"; }
+}
+async function win() {
+  won = true;
+  const l = LESSONS[cur];
+  const secs = startedAt ? (Date.now() - startedAt) / 1000 : 0;
+  const par = l.seq.length * 1.2 + 4;
+  const n = secs && secs <= par ? 3 : secs && secs <= par * 2.5 ? 2 : secs ? 1 : 3;
+  S.progress = await api.save_progress(l.id, n, secs);
+  $("#win-stars").innerHTML = stars(n);
+  $("#win-title").textContent = cur === LESSONS.length - 1 ? "全部過關！" : "過關！";
+  $("#win-sub").textContent = secs ? `用了 ${secs.toFixed(1)} 秒` + (n < 3 ? `，${par.toFixed(0)} 秒內可以拿三顆星` : "") : "";
+  $("#win-next").hidden = cur === LESSONS.length - 1;
+  $("#win").hidden = false;
+  renderLevels();
+  $("#win-next").focus();
+}
+
+// ---- 事件 ----
+function bind() {
+  $("#wc-min").addEventListener("click", () => api.win_minimize());
+  $("#wc-max").addEventListener("click", () => api.win_toggle_max());
+  $("#wc-close").addEventListener("click", async () => { clearTimeout(saveTimer); await flush(); api.win_close(); });
+  $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(b.dataset.page); });
+  // 外觀
+  $("#swatches").addEventListener("click", e => { const b = e.target.closest(".sw"); if (b) setValue("accent_color", b.dataset.c); });
+  $("#swatches").addEventListener("change", e => { if (e.target.id === "accent-custom") setValue("accent_color", e.target.value.toLowerCase()); });
+  $("#theme-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setValue("theme", b.dataset.v); });
+  $("#font").addEventListener("change", e => { const v = e.target.value.trim(); if (v && v.length < 32) setValue("font", v); });
+  $("#font-size").addEventListener("input", e => { $("#font-size-out").textContent = e.target.value; setValue("font_size", +e.target.value); });
+  $("#look-reset").addEventListener("click", () => { for (const k of ["font", "font_size", "accent_color", "theme", "style"]) setValue(k, null); toast("外觀已恢復預設"); });
+  $("#adv").addEventListener("toggle", renderAdvanced);
+  $("#adv").addEventListener("change", e => {
+    const t = e.target, k = t.dataset.k;
+    if (t.classList.contains("num")) { const v = Math.max(+t.min, Math.min(+t.max, Math.round(+t.value || 0))); setStyle([k], v); }
+    else if (t.type === "checkbox" && k) setStyle([k], t.checked);
+    else if (t.tagName === "SELECT") setStyle([k], +t.value);
+    else if (t.dataset.color) setStyle(t.dataset.color.split("."), t.value.toLowerCase());
+    else if (t.dataset.none) setStyle(t.dataset.none.split("."), t.checked ? null : S.style[t.dataset.none.split(".")[0]][t.dataset.none.split(".")[1]] || "#279165");
+  });
+  // 輸入
+  const selKeys = v => { if (v.length >= 1 && v.length <= 10 && new Set(v).size === v.length) { setValue("sel_keys", v); $("#sel-keys").value = v; } else { toast("選字鍵要是 1 到 10 個不重複的鍵", true); $("#sel-keys").value = S.values.sel_keys; } };
+  $("#sel-keys").addEventListener("change", e => selKeys(e.target.value));
+  document.querySelectorAll(".chip[data-keys]").forEach(b => b.addEventListener("click", () => selKeys(b.dataset.keys)));
+  $("#show-reading").addEventListener("change", e => setValue("show_reading", e.target.checked));
+  $("#ctrl-punct").addEventListener("change", e => setValue("ctrl_punct", e.target.checked));
+  $("#mcp-enabled").addEventListener("change", e => { setValue("mcp_enabled", e.target.checked); $("#mcp-read-row").classList.toggle("off", !e.target.checked); });
+  $("#mcp-read").addEventListener("change", e => setValue("mcp_read", e.target.checked));
+  // 中英模式
+  $("#modes").addEventListener("click", async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const app = b.dataset.forget || b.closest(".seg")?.dataset.app;
+    const r = await api.set_mode(app, b.dataset.forget ? null : b.dataset.v);
+    if (r.error) toast(r.error, true); else { S.modes = r.modes; renderModes(); }
+  });
+  // 資料
+  $("#open-folder").addEventListener("click", () => api.open_folder());
+  $("#export").addEventListener("click", async () => { const p = await api.pick_file(true); if (p) dataCall("data.export", {path: p}, () => "已匯出到 " + p); });
+  $("#import").addEventListener("click", async () => {
+    const p = await api.pick_file(false); if (!p) return;
+    if (confirm("匯入會取代目前的學習資料（會先自動備份）。要繼續嗎？")) dataCall("data.import", {path: p}, r => "已匯入；原本的資料備份在 " + r.backup);
+  });
+  $("#backups").addEventListener("click", e => {
+    const n = e.target.dataset.restore; if (!n) return;
+    if (confirm(`用 ${n} 取代目前的學習資料（會先自動備份）？`)) dataCall("data.restore", {name: n}, r => "已還原；原本的資料備份在 " + r.backup);
+  });
+  $("#reset-box").addEventListener("click", e => {
+    const box = $("#reset-box");
+    if (e.target.id === "reset") box.innerHTML = `<span class="hint">真的要清空？</span><button class="btn ghost" id="reset-cancel">取消</button><button class="btn danger-solid" id="reset-go">清空學習資料</button>`;
+    else if (e.target.id === "reset-cancel") box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`;
+    else if (e.target.id === "reset-go") { box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`; dataCall("data.reset", {confirm: "reset"}, r => "已清空；原本的資料備份在 " + r.backup); }
+  });
+  // 診斷
+  $("#diag-refresh").addEventListener("click", loadDiag);
+  $("#diag-copy").addEventListener("click", () => { if (lastDiag) navigator.clipboard.writeText(JSON.stringify(lastDiag, null, 2)).then(() => toast("已複製")); });
+  // 教學
+  $("#levels").addEventListener("click", e => { const b = e.target.closest("[data-lv]"); if (b && !b.disabled) { cur = +b.dataset.lv; renderLesson(); $("#practice").focus(); } });
+  const pr = $("#practice");
+  pr.addEventListener("keydown", () => { if (!startedAt) startedAt = Date.now(); });
+  pr.addEventListener("compositionstart", () => { composing = true; if (!startedAt) startedAt = Date.now(); });
+  pr.addEventListener("compositionend", () => { composing = false; setTimeout(check, 0); });
+  pr.addEventListener("input", () => setTimeout(check, 0));
+  $("#practice-clear").addEventListener("click", () => { pr.value = ""; startedAt = 0; $("#feedback").textContent = ""; pr.focus(); });
+  $("#demo").addEventListener("click", demo);
+  $("#win-again").addEventListener("click", () => { renderLesson(); pr.focus(); });
+  $("#win-next").addEventListener("click", () => { cur = Math.min(cur + 1, LESSONS.length - 1); renderLesson(); pr.focus(); });
+}
+
+function fillForm() {
+  const v = S.values;
+  $("#sel-keys").value = v.sel_keys;
+  $("#show-reading").checked = v.show_reading;
+  $("#ctrl-punct").checked = v.ctrl_punct;
+  $("#mcp-enabled").checked = v.mcp_enabled;
+  $("#mcp-read").checked = v.mcp_read;
+  $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);
+  $("#fonts").innerHTML = ["Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Source Han Sans TC", "PMingLiU", "DFKai-SB", "Segoe UI", "Yu Gothic UI"]
+    .map(f => `<option value="${f}">`).join("");
+}
+
+async function init() {
+  api = window.pywebview.api;
+  Object.assign(S, await api.state());
+  setConn(); fillForm(); bind();
+  await refreshStyle();
+  const first = LESSONS.findIndex((l, i) => !S.progress[l.id] && unlocked(i));
+  cur = first < 0 ? 0 : first;
+  renderLesson();
+  const pages = {"教學": "tutorial", "外觀": "look", "輸入": "input", "中英模式": "modes", "Agent": "agent", "資料": "data", "診斷": "diag"};
+  go(pages[window.START_PAGE] || window.START_PAGE || (Object.keys(S.progress).length ? "look" : "tutorial"));
+  addEventListener("beforeunload", flush);
+}
+if (window.pywebview?.api) init(); else addEventListener("pywebviewready", init);
+}

@@ -12,7 +12,7 @@ rerank = [
     "onnxruntime>=1.20",
 ]
 ui = [
-    "sv-ttk>=2.6.1",
+    "pywebview>=6.2.1",
 ]
 
 [dependency-groups]
