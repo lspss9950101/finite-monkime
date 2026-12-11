@@ -1,0 +1,233 @@
+/* VOICE everyday tool, calm and precise; the tutorial is playful but quiet
+   IDEA a keyboard configurator: Dachen keycaps with bopomofo legends are the visual language
+   PICTURE appearance: the live candidate window drawn large on a light and a dark document;
+           tutorial: the Dachen keyboard with this lesson's keys lit in order, above a level path of keycaps
+   COLOUR white / near-black ground, ink leaning green, the user's own accent (default #279165) leads
+   TYPE Segoe UI Variable Display + Text, Microsoft JhengHei UI for Chinese
+   LAYOUT 220px sidebar, content up to 980px; picture on top of each page, rows of settings below */
+
+:root{color-scheme:light dark;--accent:#279165;
+--bg:light-dark(#ffffff,#1b1d1c);--side:light-dark(#f3f6f4,#151716);--ink:light-dark(#14201b,#e8eeeb);
+--muted:light-dark(#5b6a63,#9aa8a1);--line:light-dark(#e0e7e3,#2d3230);--panel:light-dark(#f7faf8,#212523);
+--cap:light-dark(#ffffff,#2a2f2d);--cap-edge:light-dark(#cfd8d3,#3a403d);--danger:light-dark(#c42b1c,#ff8a80);
+--tint:color-mix(in srgb,var(--accent) 12%,var(--bg));--tint2:color-mix(in srgb,var(--accent) 22%,var(--bg));
+--accent-ink:color-mix(in srgb,var(--accent) 78%,var(--ink));}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI","Microsoft JhengHei UI",sans-serif;overflow:hidden;user-select:none}
+input,button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%}
+
+/* 側欄 */
+.side{background:var(--side);display:flex;flex-direction:column;padding:20px 12px 14px;gap:20px;border-right:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px;padding:0 8px}
+.cap{display:inline-grid;place-items:center;position:relative;background:var(--cap);border:1px solid var(--cap-edge);border-bottom-width:3px;border-radius:7px}
+.brand-cap{width:42px;height:42px;background:var(--accent);border-color:color-mix(in srgb,var(--accent) 70%,#000);color:#fff}
+.brand-cap b{font:600 20px/1 "Microsoft JhengHei UI",sans-serif}
+.brand-cap i{position:absolute;right:4px;top:2px;font:normal 10px/1 "Microsoft JhengHei UI";opacity:.75}
+.brand-name{font:600 16px/1.2 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif;display:flex;flex-direction:column}
+.brand-name small{font-size:12.5px;font-weight:400;color:var(--muted)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{display:flex;align-items:center;gap:12px;height:38px;padding:0 12px;border:0;border-radius:6px;background:none;text-align:left;position:relative}
+.nav button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.nav button.on{background:color-mix(in srgb,var(--ink) 8%,transparent);font-weight:600}
+.nav button.on::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:2px;background:var(--accent)}
+.nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav-badge{margin-left:auto;font-size:12.5px;color:var(--accent-ink);font-weight:600}
+.conn{margin-top:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);padding:0 10px;line-height:1.35}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.conn.on .dot{background:var(--accent)}
+
+/* 主區 */
+.main{overflow-y:auto;padding:28px 40px 48px}
+.page{display:none;max-width:980px}
+.page.on{display:block}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:22px}
+h1{font:600 32px/1.1 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif;letter-spacing:-.01em;margin:0 0 8px}
+.lead{margin:0;color:var(--muted);max-width:60ch}
+h2{font:600 24px/1.2 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif;margin:2px 0 8px}
+h3{font-size:14px;font-weight:600;margin:0 0 10px}
+.sec{display:flex;align-items:baseline;gap:12px;margin:26px 0 10px}
+.sec span{font-weight:400;color:var(--muted);font-size:13px}
+.note{color:var(--muted);font-size:13.5px;margin:16px 2px 0}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* 按鈕與控制項 */
+.btn{height:34px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--panel);white-space:nowrap}
+.btn:hover{background:color-mix(in srgb,var(--ink) 6%,var(--panel))}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{background:color-mix(in srgb,var(--accent) 88%,#000)}
+.btn.small{height:28px;padding:0 12px;font-size:13.5px}
+.btn.danger-btn{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
+.btn.danger-solid{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
+.field{height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--line);border-bottom-color:color-mix(in srgb,var(--ink) 35%,var(--line));background:var(--cap);width:240px;user-select:text}
+.field:focus{outline:none;border-bottom:2px solid var(--accent)}
+.field.wide{width:320px}
+.field.mono,.mono{font-family:"Cascadia Mono",Consolas,monospace}
+.rows{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 18px;min-height:64px}
+.row+.row{border-top:1px solid var(--line)}
+.row>div:first-child{display:flex;flex-direction:column}
+.row b{font-weight:600}
+.row span{font-size:13px;color:var(--muted)}
+.row.sub{padding-left:42px}
+.row.off{opacity:.45;pointer-events:none}
+.switch{position:relative;display:inline-block;width:44px;height:22px;flex:none}
+.switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.switch i{position:absolute;inset:0;border-radius:11px;border:1px solid color-mix(in srgb,var(--ink) 55%,transparent);transition:background .15s}
+.switch i::after{content:"";position:absolute;width:12px;height:12px;left:4px;top:4px;border-radius:50%;background:color-mix(in srgb,var(--ink) 75%,transparent);transition:transform .15s}
+.switch input:checked+i{background:var(--accent);border-color:var(--accent)}
+.switch input:checked+i::after{transform:translateX(22px);background:#fff;width:14px;height:14px;top:3px}
+.switch input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;padding:2px;background:var(--bg)}
+.seg button{border:0;background:none;height:30px;padding:0 14px;border-radius:5px}
+.seg button.on{background:var(--accent);color:#fff;font-weight:600}
+.swatches{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.sw{width:28px;height:28px;border-radius:50%;border:0;padding:0;box-shadow:inset 0 0 0 1px rgb(0 0 0/.12)}
+.sw.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.sw-custom{position:relative;width:28px;height:28px;border-radius:50%;background:conic-gradient(#e74c3c,#f1c40f,#2ecc71,#3498db,#9b59b6,#e74c3c);overflow:hidden}
+.sw-custom input{position:absolute;inset:-8px;opacity:0;cursor:pointer}
+.range{display:flex;align-items:center;gap:12px}
+.range input{width:200px;accent-color:var(--accent)}
+.range output{width:3ch;text-align:right;font-variant-numeric:tabular-nums}
+.chip{height:30px;padding:0 10px;border-radius:15px;border:1px solid var(--line);background:var(--bg);font-family:"Cascadia Mono",Consolas,monospace;font-size:13px}
+.selkeys{display:flex;gap:8px;align-items:center}
+.selkeys .field{width:150px}
+
+/* 外觀預覽 */
+.preview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:20px}
+.pane{margin:0;border-radius:12px;overflow:hidden;border:1px solid var(--line);min-height:340px;display:flex;flex-direction:column}
+.pane figcaption{font-size:12.5px;padding:8px 14px;border-bottom:1px solid}
+.pane.light{background:#ffffff;color:#1a1a1a}
+.pane.light figcaption{background:#f3f3f3;border-color:#e5e5e5;color:#5f5f5f}
+.pane.dark{background:#1e1e1e;color:#d4d4d4}
+.pane.dark figcaption{background:#2b2b2b;border-color:#3a3a3a;color:#a0a0a0}
+.doc{position:relative;flex:1;padding:22px 24px;white-space:nowrap}
+.doc .line{position:relative;display:inline-block}
+.doc .caret{display:inline-block;width:1px;vertical-align:text-bottom;background:currentColor;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.cand{position:absolute;display:inline-flex;flex-direction:column}
+.cand .r{position:relative;display:flex;align-items:center}
+.cand .bar{position:absolute;left:0}
+.adv{margin-top:20px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.adv summary{list-style:none;cursor:pointer;padding:16px 18px;font-weight:600;display:flex;gap:14px;align-items:baseline}
+.adv summary::before{content:"›";display:inline-block;transition:transform .15s;color:var(--muted)}
+.adv[open] summary::before{transform:rotate(90deg)}
+.adv summary span{font-weight:400;font-size:13px;color:var(--muted)}
+.adv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 32px;padding:6px 18px 20px}
+.kvrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px}
+.kvrow label{font-size:13.5px}
+.num{width:68px;height:30px;border-radius:6px;border:1px solid var(--line);background:var(--cap);padding:0 8px;font-variant-numeric:tabular-nums;user-select:text}
+.sel{height:30px;border-radius:6px;border:1px solid var(--line);background:var(--cap);padding:0 6px}
+.color{display:flex;align-items:center;gap:8px}
+.color .chipc{position:relative;width:26px;height:26px;border-radius:6px;box-shadow:inset 0 0 0 1px rgb(0 0 0/.18);overflow:hidden}
+.color .chipc input{position:absolute;inset:-6px;opacity:0;cursor:pointer}
+.color code{font:12.5px "Cascadia Mono",Consolas,monospace;color:var(--muted);width:7ch}
+.color .appc{font-size:12.5px;color:var(--muted);display:flex;gap:4px;align-items:center}
+.color .none{background:repeating-linear-gradient(135deg,transparent 0 4px,color-mix(in srgb,var(--ink) 25%,transparent) 4px 5px)}
+
+/* 教學 */
+.score{text-align:right;flex:none}
+.score-num{font:600 32px/1 "Segoe UI Variable Display",sans-serif;font-variant-numeric:tabular-nums}
+.score-of{color:var(--muted);margin-left:4px}
+.meter{margin-top:10px;width:180px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+.levels{list-style:none;margin:0 0 18px;padding:0;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;position:relative}
+.levels::before{content:"";position:absolute;left:6%;right:6%;top:31px;height:2px;background:var(--line)}
+.lv{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0}
+.lv .cap{width:60px;height:60px;font:600 24px/1 "Microsoft JhengHei UI",sans-serif;transition:transform .12s}
+.lv .cap small{position:absolute;left:6px;top:4px;font:600 11px/1 "Segoe UI Variable Text",sans-serif;color:var(--muted)}
+.lv:hover .cap{transform:translateY(-2px)}
+.lv.done .cap{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 45%,var(--cap-edge))}
+.lv.cur .cap{background:var(--accent);color:#fff;border-color:color-mix(in srgb,var(--accent) 70%,#000)}
+.lv.cur .cap small{color:#ffffffc0}
+.lv.locked .cap{color:var(--muted);background:var(--panel);border-style:dashed;border-bottom-width:1px}
+.lv .lvname{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.lv.cur .lvname{color:var(--ink);font-weight:600}
+.mini-stars{display:flex;gap:2px;height:12px}
+.mini-stars svg{width:12px;height:12px}
+.star{fill:var(--line)}
+.star.on{fill:#e8a317}
+.stage{position:relative;display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:28px;padding:26px 28px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.stage-kicker{font-size:13px;color:var(--accent-ink);font-weight:600}
+.stage-text p{margin:0 0 14px;color:var(--muted)}
+.seq{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.sk{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:6px;background:var(--cap);border:1px solid var(--cap-edge);border-bottom-width:2px;font-size:14px}
+.sk em{font-style:normal;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sk b{font-family:"Cascadia Mono",Consolas,monospace;font-weight:600}
+.sk span{font-family:"Microsoft JhengHei UI";color:var(--accent-ink)}
+.sk.lit{background:var(--accent);border-color:color-mix(in srgb,var(--accent) 70%,#000);color:#fff}
+.sk.lit span,.sk.lit em{color:#fff}
+.practice-label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.practice-row{display:flex;gap:8px}
+.practice{flex:1;height:52px;font-size:24px;padding:0 14px;border-radius:8px;border:1px solid var(--line);border-bottom:2px solid color-mix(in srgb,var(--ink) 35%,var(--line));background:var(--cap);user-select:text}
+.practice:focus{outline:none;border-bottom-color:var(--accent)}
+.practice-row .btn{height:52px}
+.goal{margin-top:12px;font-size:14px;color:var(--muted);display:flex;gap:4px;align-items:baseline;flex-wrap:wrap}
+.goal b{color:var(--ink);font-size:17px}
+.feedback{margin-left:10px;font-size:13.5px}
+.feedback.warn{color:var(--danger)}
+.stage-kb{display:flex;flex-direction:column;gap:12px;justify-content:center}
+.kb{display:flex;flex-direction:column;gap:5px;--k:calc((100% - 10*5px)/11)}
+.kr{display:flex;gap:5px}
+.k{position:relative;flex:0 0 var(--k);aspect-ratio:1/1.12;border-radius:6px;background:var(--cap);border:1px solid var(--cap-edge);border-bottom-width:3px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px}
+.k i{position:absolute;left:4px;top:3px;font:600 9.5px/1 "Cascadia Mono",Consolas,monospace;font-style:normal;color:var(--muted)}
+.k span{font:500 clamp(13px,1.45vw,16px)/1 "Microsoft JhengHei UI",sans-serif}
+.k.wide{flex:0 0 calc(var(--k)*5 + 4*5px);aspect-ratio:auto;height:34px;padding:0}
+.k.on{background:var(--tint2);border-color:color-mix(in srgb,var(--accent) 55%,var(--cap-edge))}
+.k.on span{color:var(--accent-ink)}
+.k.press{background:var(--accent);border-color:color-mix(in srgb,var(--accent) 70%,#000);transform:translateY(2px);border-bottom-width:1px}
+.k.press span,.k.press i{color:#fff}
+.k .ord{position:absolute;right:-5px;top:-7px;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:var(--accent);color:#fff;font:600 10.5px/16px "Segoe UI Variable Text",sans-serif;text-align:center}
+.kr.r1{padding-left:0}.kr.r2{padding-left:calc(var(--k)*.35)}.kr.r3{padding-left:calc(var(--k)*.55)}.kr.r4{padding-left:calc(var(--k)*.85)}.kr.r5{justify-content:center}
+.kb-foot{display:flex;align-items:center;gap:12px}
+.hint{font-size:13px;color:var(--muted)}
+.win{position:absolute;inset:0;border-radius:14px;background:color-mix(in srgb,var(--panel) 94%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center}
+.win[hidden]{display:none}
+.stars{display:flex;gap:10px}
+.stars svg{width:54px;height:54px}
+.stars .star.on{animation:pop .45s cubic-bezier(.3,1.6,.5,1) both}
+.stars .star.on:nth-child(2){animation-delay:.15s}.stars .star.on:nth-child(3){animation-delay:.3s}
+@keyframes pop{from{transform:scale(0) rotate(-40deg)}to{transform:none}}
+.win-title{font:600 28px/1.2 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif}
+.win-sub{color:var(--muted)}
+.win-actions{display:flex;gap:10px;margin-top:8px}
+
+/* 表格、資料、診斷 */
+.table{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;padding:10px 18px;min-height:52px}
+.tr+.tr{border-top:1px solid var(--line)}
+.tr .meta{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tr .name{overflow-wrap:anywhere}
+.empty{padding:28px 18px;color:var(--muted);text-align:center}
+.can{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
+.can>div{border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.can ul{margin:0;padding-left:18px;color:var(--muted);font-size:14px}
+.danger{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:28px;padding:16px 18px;border-radius:10px;border:1px solid color-mix(in srgb,var(--danger) 35%,var(--line))}
+.danger>div:first-child{display:flex;flex-direction:column}
+.danger span{font-size:13px;color:var(--muted)}
+#reset-box{display:flex;gap:8px;align-items:center}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 24px;margin:0;padding:18px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;overflow-wrap:anywhere;user-select:text}
+.log{margin:0;height:280px;overflow:auto;padding:14px 16px;border-radius:10px;background:light-dark(#f4f6f5,#121413);border:1px solid var(--line);font:12.5px/1.55 "Cascadia Mono",Consolas,monospace;white-space:pre;user-select:text}
+.toast{position:fixed;right:24px;bottom:20px;padding:10px 16px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:14px;opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s;pointer-events:none;max-width:60vw}
+.toast.on{opacity:1;transform:none}
+.toast.err{background:var(--danger);color:#fff}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 22%,transparent);border-radius:5px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-track{background:none}
+/* 自己畫的標題列（視窗無邊框） */
+.titlebar{position:fixed;top:0;left:0;right:0;height:40px;display:flex;justify-content:flex-end;z-index:10}
+.titlebar .drag{flex:1}
+.wc{width:46px;height:32px;border:0;background:none;display:grid;place-items:center;color:var(--ink)}
+.wc svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1}
+.wc:hover{background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.wc.close:hover{background:#c42b1c;color:#fff}
+.side{padding-top:24px}
+.main{padding-top:44px}
+@media (max-width:980px){.stage{grid-template-columns:minmax(0,1fr)}.main{padding:24px 24px 40px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
