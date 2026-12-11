@@ -26,6 +26,26 @@ from pathlib import Path
 HERE = Path(__file__).parent
 BUILTIN = (HERE / "symbols.txt", HERE / "symbols_unicode.txt")
 _ZH_SUFFIXES = ("符號", "記號", "號", "標記", "標誌", "表情", "圖案")
+# 類別（設定裡可以個別關掉）：id -> (名稱, 例子)
+CATEGORIES = {
+    "arrows": ("箭頭", "→ ⇒ ↑"),
+    "math": ("數學", "± ≈ ∑"),
+    "greek": ("希臘字母", "α β π"),
+    "units": ("單位與貨幣", "° ℃ €"),
+    "punct": ("標點與括號", "「」 … 【】"),
+    "shapes": ("形狀與記號", "★ ✓ ■"),
+    "numbers": ("編號數字", "① Ⅱ ⑶"),
+    "emoji_people": ("表情與人物", "😀 👍 🙏"),
+    "emoji_nature": ("動物與自然", "🐒 🌸 🌧️"),
+    "emoji_food": ("食物與飲料", "☕ 🍜 🍰"),
+    "emoji_travel": ("旅行與地點", "🚀 🏠 🌏"),
+    "emoji_activity": ("活動", "🎉 ⚽ 🎮"),
+    "emoji_objects": ("物品", "💻 📱 📌"),
+    "emoji_symbols": ("emoji 符號", "❤️ ✅ ⚠️"),
+    "flags": ("旗幟", "🏁 🚩 🏳️"),
+    "other": ("其他符號", "♪ ☯ ⌘"),
+}
+
 EARLY = 0.7  # 分數到這裡：排在首選後面
 EXACT = 0.95  # 主要名稱完全相同（單字首選時放第一頁最後的門檻）
 KEYWORD_WEIGHT = 0.65
@@ -57,14 +77,16 @@ def _edit1(a: str, b: str) -> bool:
 
 
 class SymbolTable:
-    def __init__(self, rows: list[tuple[str, list[str], list[str]]] | None = None):
+    def __init__(self, rows: list[tuple[str, list[str], list[str], str]] | None = None):
         self.primary: dict[str, list[str]] = {}
         self.keywords: dict[str, list[str]] = {}
         self.all_symbols: set[str] = set()
         self._order: dict[str, int] = {}  # 表內順序（同分時，手寫表、常用的在前）
-        for sym, names, kws in rows or []:
+        self.category: dict[str, str] = {}  # 符號 -> 類別（先出現的表為準）
+        for sym, names, kws, cat in rows or []:
             self.all_symbols.add(sym)
             self._order.setdefault(sym, len(self._order))
+            self.category.setdefault(sym, cat)
             for table, ns in ((self.primary, names), (self.keywords, kws)):
                 for n in ns:
                     lst = table.setdefault(_norm(n), [])
@@ -87,9 +109,14 @@ class SymbolTable:
         self._memo: dict[str, list[tuple[str, int]]] = {}
 
     @staticmethod
-    def parse(text: str) -> list[tuple[str, list[str], list[str]]]:
+    def parse(text: str) -> list[tuple[str, list[str], list[str], str]]:
+        """一行：符號<Tab>名稱<Tab>關鍵字<Tab>類別（後兩欄可省略）；「@類別」那行之後的預設是這個類別。"""
         out = []
+        current = "other"
         for line in text.splitlines():
+            if line.startswith("@"):
+                current = line[1:].split()[0] if line[1:].split() else "other"
+                continue
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
             cols = line.split("\t")
@@ -97,7 +124,8 @@ class SymbolTable:
             if len(cols) < 2 or not sym:
                 continue
             split = lambda s: [n.strip() for n in s.split(",") if n.strip()]  # noqa: E731
-            out.append((sym, split(cols[1]), split(cols[2]) if len(cols) > 2 else []))
+            cat = cols[3].strip() if len(cols) > 3 and cols[3].strip() else current
+            out.append((sym, split(cols[1]), split(cols[2]) if len(cols) > 2 else [], cat if cat in CATEGORIES else "other"))
         return out
 
     @classmethod

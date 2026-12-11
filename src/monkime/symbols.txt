@@ -1,9 +1,11 @@
 # 符號表：打符號的名稱（中文或英文），在選字清單裡就會出現這個符號
 # 一行一個符號：符號<Tab>名稱，名稱之間用逗號；同一個名稱可以對到很多符號（照這裡的順序列出）
+# 「@類別」那行之後的符號屬於那個類別（類別見 symbols.py 的 CATEGORIES；設定裡可以個別關掉）
 # 這張表排在 Unicode 的表（symbols_unicode.txt）前面：放常用的、台灣慣用的說法
 # 使用者自己的表放在資料夾的 symbols.txt（設定視窗「資料」→ 開啟資料夾），格式一樣，排在內建的前面
 
 # 箭頭
+@arrows
 →	箭頭,右箭頭,右,向右,往右,arrow,right arrow,rarr,->
 ←	箭頭,左箭頭,左,向左,往左,arrow,left arrow,larr,<-
 ↑	箭頭,上箭頭,向上,往上,arrow,up arrow,uarr
@@ -28,6 +30,7 @@
 ▽	三角形,倒三角形,nabla
 
 # 數學
+@math
 ×	乘,乘號,乘以,叉,times,multiply,x
 ÷	除,除號,除以,divide,div
 ±	正負,加減,正負號,plus minus,pm,+-
@@ -79,6 +82,7 @@
 ⁿ	n次方
 
 # 希臘字母
+@greek
 α	阿法,阿爾法,alpha
 β	貝塔,beta
 γ	伽瑪,伽馬,gamma
@@ -94,6 +98,7 @@
 Ω	歐姆,歐米伽,ohm,omega
 
 # 單位與貨幣
+@units
 ㎡	平方公尺,平方米
 ㎏	公斤
 ㎞	公里
@@ -112,6 +117,7 @@ $	美元,錢,dollar,usd
 ™	商標,trademark,tm
 
 # 標點與括號（全形）
+@punct
 「	引號,上引號,左引號,單引號,quote
 」	引號,下引號,右引號,單引號,quote
 『	雙引號,上雙引號,double quote
@@ -138,6 +144,7 @@ $	美元,錢,dollar,usd
 ⁂	三星
 
 # 形狀與記號
+@shapes
 ✓	勾,打勾,對勾,勾勾,check,checkmark,tick,ok
 ✔	勾,打勾,粗勾,check
 ✗	叉,打叉,錯,cross,x
@@ -170,6 +177,7 @@ $	美元,錢,dollar,usd
 ⏎	enter,return
 
 # 圈圈數字
+@numbers
 ①	圈一,圓圈一,circle 1
 ②	圈二,圓圈二,circle 2
 ③	圈三,圓圈三,circle 3

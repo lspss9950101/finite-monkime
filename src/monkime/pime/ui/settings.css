@@ -202,6 +202,14 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .can code{font:12.5px "Cascadia Mono",Consolas,monospace}
 .terms{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 
+.row.cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-items:stretch}
+.cat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+.cat b{font-size:13.5px;font-weight:600}
+.cat small{font-size:15px;letter-spacing:2px;opacity:.85}
+.cat[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
+.cat[aria-pressed=false] small{opacity:.35;filter:grayscale(1)}
+.cat[aria-pressed=false] b{color:var(--muted)}
+
 /* 快捷鍵 */
 .kgroup{margin-bottom:22px}
 .kgroup h3{display:flex;gap:10px;align-items:baseline}

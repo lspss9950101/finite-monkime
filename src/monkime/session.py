@@ -296,12 +296,25 @@ class Session:
         raw = self.keys[seg.start : seg.end]
         if raw.strip() and all(c.text != raw for c in cands):
             cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
+        self._add_spelling(cands, seg, raw)
         self._add_symbols(cands, seg, raw)
         self.candidates = cands
         self.highlight = 0
 
+    show_spelling = True  # 設定 spell_candidates（前端改）
+
+    def _add_spelling(self, cands: list[Segment], seg: Segment, raw: str) -> None:
+        """英文段打錯（teh、recieve）：修正放在首選後面。"""
+        if not self.show_spelling or not cands or cands[0].kind not in ("en", "raw"):
+            return
+        word = cands[0].text
+        have = {c.text for c in cands}
+        fixes = [w for w in self.engine.speller.candidates(word) if w not in have]
+        cands[1:1] = [Segment(seg.start, seg.end, w, "en") for w in fixes]
+
     # 符號與 emoji 不能淹沒一般選字：第一頁最多 SYMBOLS_FIRST_PAGE 個、放在第一頁最後，其餘接在所有一般候選後面
     show_symbols = True  # 設定 symbols（前端改）
+    symbol_off: frozenset = frozenset()  # 設定 symbol_off：關掉的類別（硬開關，選過的也不出現）
     SYMBOLS_FIRST_PAGE = 2
     SYMBOLS_TAIL = 30
 
@@ -333,7 +346,10 @@ class Session:
         for c in cands[1:10]:  # 同音詞的名稱：只收名稱相同的，分數打折
             add(c.text, EXACT, 0.5)
         have = {c.text for c in cands}
-        ranked = [s for s in sorted(scores, key=lambda s: -scores[s]) if s not in have]
+        off = self.symbol_off
+        cat = table.category
+        ranked = [s for s in sorted(scores, key=lambda s: -scores[s])
+                  if s not in have and cat.get(s, "other") not in off]
         from .learning import symbol_class
 
         # 第一頁放幾個：依使用者習慣（emoji、其他符號分開；一直不選的就不放，見 UserModel.symbol_slots）

@@ -222,6 +222,15 @@ function renderModes() {
     : `<div class="empty">還沒有記錄。在某個程式裡切換過中英模式就會出現在這裡。</div>`;
 }
 
+// ---- 符號類別 ----
+function renderSymbolCats() {
+  const off = new Set(S.values.symbol_off || []);
+  const box = $("#symbol-cats");
+  box.classList.toggle("off", !S.values.symbols);
+  box.innerHTML = S.symbolCategories.map(([k, name, ex]) =>
+    `<button class="cat" data-cat="${k}" aria-pressed="${!off.has(k)}"><b>${esc(name)}</b><small>${esc(ex)}</small></button>`).join("");
+}
+
 // ---- Agent ----
 async function loadProjects() {
   const box = $("#projects");
@@ -382,7 +391,15 @@ function bind() {
   document.querySelectorAll(".chip[data-keys]").forEach(b => b.addEventListener("click", () => selKeys(b.dataset.keys)));
   $("#show-reading").addEventListener("change", e => setValue("show_reading", e.target.checked));
   $("#ctrl-punct").addEventListener("change", e => setValue("ctrl_punct", e.target.checked));
-  $("#symbols").addEventListener("change", e => setValue("symbols", e.target.checked));
+  $("#symbols").addEventListener("change", e => { setValue("symbols", e.target.checked); renderSymbolCats(); });
+  $("#spell-candidates").addEventListener("change", e => setValue("spell_candidates", e.target.checked));
+  $("#spell-tab").addEventListener("change", e => setValue("spell_tab", e.target.checked));
+  $("#symbol-cats").addEventListener("click", e => {
+    const b = e.target.closest("[data-cat]"); if (!b) return;
+    const off = new Set(S.values.symbol_off || []);
+    off.has(b.dataset.cat) ? off.delete(b.dataset.cat) : off.add(b.dataset.cat);
+    setValue("symbol_off", [...off]); renderSymbolCats();
+  });
   $("#mcp-enabled").addEventListener("change", e => { setValue("mcp_enabled", e.target.checked); $("#mcp-read-row").classList.toggle("off", !e.target.checked); });
   $("#mcp-read").addEventListener("change", e => setValue("mcp_read", e.target.checked));
   // 快捷鍵
@@ -450,6 +467,9 @@ function fillForm() {
   $("#show-reading").checked = v.show_reading;
   $("#ctrl-punct").checked = v.ctrl_punct;
   $("#symbols").checked = v.symbols;
+  $("#spell-candidates").checked = v.spell_candidates;
+  $("#spell-tab").checked = v.spell_tab;
+  renderSymbolCats();
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
   $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);
