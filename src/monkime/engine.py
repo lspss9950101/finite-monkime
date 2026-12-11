@@ -131,6 +131,9 @@ class EngineConfig:
     neutral_tone_single: bool = True  # 單字也允許輕聲和其他聲調互相校正（的／得）
     neutral_tone_cost: float = 2.5  # 論壇模擬：2 不打錯時略差、3 救回的 的／得 較少
     typo_scale: float = 1.0  # 校正成本的倍數；有 typo_rate 時依最近的打錯率自動調整（見 typo.TypoRate）
+    # 沒打聲調的音節被當成「多打一個鍵」或「覆蓋」（刪掉一個鍵）：沒打聲調時音節界線本來就看不出來，
+    # 刪掉的鍵多半是另一個字（ㄕㄅㄨ 是「是不」不是「不」）；而且少一個音節就少扣一次 toneless_penalty，要補回來
+    typo_untoned_drop: float = 8.0
     typo_valid_extra: float = 4.0  # 打出來是合法音節卻當成打錯（模糊音、隔壁鍵、聲調）的額外懲罰
 
 
@@ -276,6 +279,7 @@ class Engine:
         extra_words = getattr(extra, "words", None) or {}
         extra_prefixes = getattr(extra, "prefixes", None) or set()
         penalty = self.config.toneless_penalty
+        drop_extra = self.config.typo_untoned_drop
         typo_on = self.config.typo
         max_err = self.config.typo_max_per_word
         tone_cost = self.typos.config.tone
@@ -307,7 +311,9 @@ class Engine:
                     tones_in = [e[2] for e in new_path]
                     toneless = sum(t is None for t in tones_in)
                     ecost = sum(
-                        (e[3] + (self.config.typo_valid_extra if e[5] else 0.0)) * scale if e[4] is not None else e[3]
+                        (e[3] + (self.config.typo_valid_extra if e[5] else 0.0)) * scale
+                        + (drop_extra if e[2] is None and e[4][0] in ("over", "ins") else 0.0)
+                        if e[4] is not None else e[3]
                         for e in new_path
                     )
                     descs = tuple(e[4] for e in new_path if e[4] is not None)
