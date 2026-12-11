@@ -212,7 +212,7 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
 - 之後真的需要 HTTP（例如網頁儀表板）再加一層轉接，API 不變
 - 設定視窗直接呼叫 API；settings.json 仍保留檔案監看（給人手動改）
 
-## 設定視窗（規劃，第一版）
+## 設定視窗（第一版完成：pime/settings_ui.py；還沒做：語言列選單開啟、打錯校正與模糊音細項、預設模式）
 原生視窗：tkinter（Python 內建）＋ sv-ttk（Windows 11 外觀的小套件）。pywebview 要 pythonnet（3.13 相容性風險），PySide6 太大。
 
 - **開啟**：語言列圖示的選單「設定…」（PIME onMenu，後端用同一個 Python 另開行程，不擋住輸入法）；

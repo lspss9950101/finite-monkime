@@ -5,7 +5,7 @@
 
 ## 安裝
 1. 安裝 PIME：https://github.com/EasyIME/PIME/releases
-2. 在 repo 執行 `uv sync`
+2. 在 repo 執行 `uv sync --extra ui`（ui：設定視窗的 Windows 11 外觀 sv-ttk；不裝也能用，外觀較舊）
 3. `uv run python scripts/install_pime.py`（會跳出 UAC）
 4. Win+空白 切換到「有限猴子輸入法」；清單裡沒有的話，到「設定 > 時間與語言 > 語言與地區 > 中文（台灣）>
    語言選項 > 鍵盤」加入
@@ -47,6 +47,13 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 
 移除：`uv run python scripts/install_pime.py --uninstall`（使用者資料保留在 `%APPDATA%\finite-monkime`）。
 更新 PIME 後要重跑安裝腳本（PIME 安裝程式會覆蓋 `backends.json`）。
+
+## 設定視窗
+`uv run python -m monkime.pime.settings_ui`：外觀（含淺色／深色即時預覽、進階的 style 參數）、輸入、
+各程式的中英模式、Agent（MCP 開關）、資料（匯出入、備份還原、重設）、診斷（DLL 版本、記錄）。
+透過本機 API（named pipe）和後端溝通；輸入法還沒啟動時只能改設定與中英模式（直接寫檔）。
+
+本機 API 也可以從命令列呼叫：`uv run python -m monkime.pipe <方法> '{參數 JSON}'`（方法見 src/monkime/pime/api.py）。
 
 ## 除錯
 - 後端記錄：`%LOCALAPPDATA%\finite-monkime\pime.log`

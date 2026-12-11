@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 
 from ..learning import UserModel
 from ..store import load_file
-from .settings import USER_KEYS, Settings, _valid
+from .settings import USER_KEYS, Settings, update_file
 
 if TYPE_CHECKING:
     from .server import Server
@@ -144,24 +144,9 @@ class Api:
             raise ApiError("沒有設定檔")
         if not isinstance(values, dict):
             raise ApiError("values 要是物件")
-        bad = [k for k, v in values.items() if k not in USER_KEYS or (v is not None and not _valid(k, v))]
+        bad = update_file(sf.path, values)
         if bad:
             raise ApiError(f"這些設定不認得或值不對：{', '.join(bad)}")
-        try:
-            data = json.loads(sf.path.read_text(encoding="utf-8")) if sf.path.exists() else {}
-            if not isinstance(data, dict):
-                data = {}
-        except (OSError, ValueError):
-            data = {}  # 檔案壞了：用這次的值重寫
-        for k, v in values.items():
-            if v is None:
-                data.pop(k, None)
-            else:
-                data[k] = v
-        sf.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = sf.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, sf.path)
         sf.refresh(force=True)
         return self.settings_get()
 

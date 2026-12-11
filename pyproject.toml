@@ -11,6 +11,9 @@ rerank = [
     "numpy>=2.0",
     "onnxruntime>=1.20",
 ]
+ui = [
+    "sv-ttk>=2.6.1",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]
