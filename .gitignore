@@ -31,3 +31,4 @@ train/out_pt_s13/*
 !train/out_pt_s13/LICENSE.md
 # MCP 教給輸入法的專案用詞（各自電腦的，不進版控）
 .monkime/
+core/target/

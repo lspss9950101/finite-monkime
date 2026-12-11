@@ -14,7 +14,8 @@
 目前狀態：第 1 階段（詞庫 + unigram 整句轉換 + 評測），設計詳見 [DESIGN.md](DESIGN.md)。
 
 ## 開發
-需要 [uv](https://docs.astral.sh/uv/)。
+需要 [uv](https://docs.astral.sh/uv/) 與 [Rust](https://rustup.rs/)（引擎熱點在 `core/`，`uv sync` 時自動編譯；
+Windows 另外要 Visual Studio Build Tools 的 C++ 工具）。設 `MONKIME_PURE=1` 改用 Python 版（結果一樣，慢約 4–5 倍）。
 
 ```
 uv sync --extra ui                                   # 建立環境（ui：設定視窗用的 pywebview，選用）

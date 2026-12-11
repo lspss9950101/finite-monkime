@@ -85,6 +85,9 @@ wheels = [
 name = "monkime"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "monkime-core" },
+]
 
 [package.optional-dependencies]
 rerank = [
@@ -102,6 +105,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "monkime-core", directory = "core" },
     { name = "numpy", marker = "extra == 'rerank'", specifier = ">=2.0" },
     { name = "onnxruntime", marker = "extra == 'rerank'", specifier = ">=1.20" },
     { name = "pywebview", marker = "extra == 'ui'", specifier = ">=6.2.1" },
@@ -110,6 +114,11 @@ provides-extras = ["rerank", "ui"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
+name = "monkime-core"
+version = "0.1.0"
+source = { directory = "core" }
 
 [[package]]
 name = "numpy"

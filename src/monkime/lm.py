@@ -16,7 +16,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from .engine import Segment
+from .engine import Segment, _core
 
 DEFAULT_BIGRAM = Path(__file__).resolve().parents[2] / "data" / "chinese" / "bigram.tsv"
 BOS = "<s>"
@@ -34,17 +34,24 @@ class LMConfig:
 
 
 class BigramLM:
-    def __init__(self, uni: dict[str, int], bi: dict[str, dict[str, int]], total: int, config: LMConfig | None = None):
+    """core 有值時（Rust 版 monkime_core.Bigram，load 時讀檔）uni／bi 是空的，查詢都交給它。"""
+
+    def __init__(self, uni: dict[str, int], bi: dict[str, dict[str, int]], total: int, config: LMConfig | None = None,
+                 core=None):
         self.uni = uni
         self.bi = bi
         self.total = total
         self.config = config or LMConfig()
+        self.core = core
 
     @classmethod
-    def load(cls, path: str | Path = DEFAULT_BIGRAM, config: LMConfig | None = None) -> BigramLM | None:
+    def load(cls, path: str | Path = DEFAULT_BIGRAM, config: LMConfig | None = None, pure: bool = False) -> BigramLM | None:
+        """pure：用 Python 版（比對 Rust 版用）。"""
         path = Path(path)
         if not path.exists():
             return None
+        if _core is not None and not pure:
+            return cls({}, {}, 0, config, core=_core.Bigram.load(str(path)))
         uni: dict[str, int] = {}
         bi: dict[str, dict[str, int]] = defaultdict(dict)
         total = 0
@@ -70,6 +77,9 @@ class BigramLM:
 
     def log_ratio(self, prev: str | None, word: str) -> float:
         """log P(w|prev)/P(w)，沒有資料時 0。"""
+        if self.core is not None:
+            cfg = self.config
+            return self.core.log_ratio(prev, word, cfg.beta, cfg.floor, cfg.ceil)
         cw = self.uni.get(word)
         if not cw:
             return 0.0
@@ -90,5 +100,7 @@ class BigramLM:
 
     def predict(self, prev: str | None, n: int = 10) -> list[tuple[str, int]]:
         """下一詞預測：前一詞之後最常接的詞。"""
+        if self.core is not None:
+            return self.core.predict(prev, n)
         nxt = self.bi.get(self.context(prev), {})
         return sorted(nxt.items(), key=lambda x: -x[1])[:n]

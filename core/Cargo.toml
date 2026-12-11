@@ -1,0 +1,16 @@
+[package]
+name = "monkime-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "monkime_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py313"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
