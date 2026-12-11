@@ -61,14 +61,19 @@ class LearnConfig:
 
 Scope = tuple[str, str]  # (程式, 情境)
 
+# UserModel 裡所有 Decayed 計數表的屬性名稱（存檔用）
+TABLE_NAMES = ("uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word")
+
 
 class Decayed:
     """會隨時鐘衰減的計數表：key -> {scope -> (值, 上次更新時鐘)}。"""
 
     def __init__(self) -> None:
         self.data: dict[object, dict[Scope, list[float]]] = defaultdict(dict)
+        self.dirty: set[object] = set()  # 上次存檔後改過的鍵（store.py 只寫這些）
 
     def add(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> None:
+        self.dirty.add(key)
         cell = self.data[key].get(scope)
         if cell is None:
             self.data[key][scope] = [amount, clock]
@@ -90,6 +95,7 @@ class Decayed:
     def remove(self, predicate) -> None:
         for k in [k for k in self.data if predicate(k)]:
             del self.data[k]
+            self.dirty.add(k)
 
 
 class UserModel:
@@ -381,7 +387,7 @@ class UserModel:
             "version": 1,
             "config": asdict(self.config),
             "clock": self.clock,
-            "tables": {n: dump(getattr(self, n)) for n in ("uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word")},
+            "tables": {n: dump(getattr(self, n)) for n in TABLE_NAMES},
             "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
             "candidate_words": [[w, list(r), c] for (w, r), c in self._candidate_words.items()],
             "auto_words": sorted(self.auto_words),

@@ -6,6 +6,7 @@ import pytest
 
 from monkime import Dictionary, Engine, EnglishLexicon
 from monkime.learning import UserModel
+from monkime.store import UserStore
 from monkime.pime.keys import (
     VK_BACK,
     VK_CONTROL,
@@ -185,7 +186,7 @@ def test_composition_terminated_resets(svc):
 
 
 def test_server_protocol(engine, tmp_path):
-    shared = Shared(engine, UserModel(), tmp_path / "user_model.json")
+    shared = Shared(engine, UserModel(), UserStore(tmp_path / "user_model.sqlite"))
     server = Server(shared)
     cid = "c1"
     out = server.handle_line(cid + "|" + json.dumps({"method": "init", "id": "{guid}", "seqNum": 1}))
@@ -199,7 +200,7 @@ def test_server_protocol(engine, tmp_path):
     assert body["commitString"] == "我們" and body["seqNum"] == 99
     # 送出後要存檔；close 時強制存
     server.handle_line(cid + "|" + json.dumps({"method": "close", "seqNum": 100}))
-    assert UserModel.load(tmp_path / "user_model.json").uni
+    assert UserStore(tmp_path / "user_model.sqlite").load().uni.data
 
 
 def test_server_survives_bad_request(engine, tmp_path):
