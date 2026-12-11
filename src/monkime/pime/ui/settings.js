@@ -28,6 +28,7 @@ function go(page) {
   if (page === "stats") loadStats();
   if (page === "diag") loadDiag();
   if (page === "tutorial") setTimeout(() => $("#practice").focus(), 50);
+  if (page === "setup") startSetup();
 }
 const STAR = '<svg viewBox="0 0 24 24"><path class="star{on}" d="M12 2.6l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.4l6.6-.8z"/></svg>';
 const stars = (n, of = 3) => Array.from({length: of}, (_, i) => STAR.replace("{on}", i < n ? " on" : "")).join("");
@@ -244,6 +245,81 @@ function renderTypoSwitches() {
 }
 function renderDefaultMode() {
   document.querySelectorAll("#default-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.default_mode || "zh")));
+}
+
+// ---- 快速設定：問習慣，不問設定名稱 ----
+const FUZZY_EX = {"ㄣㄥ": "真／蒸、因／英", "ㄓㄗ": "知／資、找／早", "ㄔㄘ": "吃／疵、出／粗", "ㄕㄙ": "是／四、山／三",
+  "ㄈㄏ": "飛／灰、發／花", "ㄌㄋ": "蘭／男、你／李", "ㄢㄤ": "山／商、安／骯"};
+const SETUP = [
+  {id: "where", multi: true, title: "你主要在哪裡打字？", note: "可以複選。",
+   opts: [["code", "寫程式", "編輯器、終端機、AI agent"], ["chat", "聊天", "通訊軟體、社群"], ["docs", "寫文件", "文書、筆記、Email"]]},
+  {id: "fuzzy", multi: true, title: "下面哪幾組音你常搞混？", note: "勾的保留模糊音校正（打哪個都可以）；沒勾的關掉，比較不會被誤改。不確定就選最後一個。",
+   opts: () => [...S.fuzzyPairs.map(p => [p, `${p[0]} ↔ ${p[1]}`, FUZZY_EX[p] || ""]), ["unsure", "不確定", "全部保留"]]},
+  {id: "sel", title: "選字用哪排鍵？", note: "候選清單上的編號。",
+   opts: [["123456789", "數字 1–9", "最常見"], ["asdfghjkl", "中排 a–l", "手不用離開打字位置"]]},
+  {id: "emoji", title: "常用 emoji 或特殊符號嗎？", note: "打名稱就找得到，例如「讚」→ 👍、「箭頭」→ →。",
+   opts: [["often", "常用", "全部類別都開"], ["some", "偶爾", "開著，照你的習慣排"], ["never", "不用", "選字清單不列符號"]]},
+  {id: "log", title: "願意讓輸入法記錄打字狀況嗎？", note: "只記次數與出問題的那一小段，存在這台電腦，用來找出該先改善什麼。",
+   opts: [["ask", "記錄，也可以偶爾問我感覺", "出了嚴重問題時問一下（F1–F3 回答）"], ["log", "只記錄，不要問", ""], ["no", "不要記錄", ""]]},
+];
+const SETUP_NAMES = {default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "英數模式 Tab 替換拼字",
+  fuzzy_off: "關掉的模糊音", sel_keys: "選字鍵", symbols: "選字清單列出符號", symbol_off: "關掉的符號類別",
+  typing_log: "記錄打字狀況", ask_rating: "出問題時問我感覺"};
+let setupStep = 0, setupAns = {};
+function startSetup() {
+  setupStep = 0;
+  setupAns = {sel: S.values.sel_keys === "asdfghjkl" ? "asdfghjkl" : "123456789",
+    log: !S.values.typing_log ? "no" : S.values.ask_rating ? "ask" : "log"};
+  renderSetup();
+}
+function setupPlan() {
+  const a = setupAns, v = {}, where = new Set(a.where || []);
+  if (where.size) {
+    v.default_mode = where.has("code") && !where.has("chat") && !where.has("docs") ? "en" : "zh";
+    v.ctrl_punct = !where.has("code");  // 寫程式：Ctrl+, Ctrl+[ 等是編輯器的快捷鍵
+    v.spell_tab = where.has("code") || where.has("docs");
+  }
+  const f = new Set(a.fuzzy || []);
+  if (f.size && !f.has("unsure")) v.fuzzy_off = S.fuzzyPairs.filter(p => !f.has(p));
+  else if (f.has("unsure")) v.fuzzy_off = [];
+  if (a.sel) v.sel_keys = a.sel;
+  if (a.emoji === "often") { v.symbols = true; v.symbol_off = []; }
+  if (a.emoji === "some") v.symbols = true;
+  if (a.emoji === "never") v.symbols = false;
+  if (a.log) { v.typing_log = a.log !== "no"; v.ask_rating = a.log === "ask"; }
+  return Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(S.values[k])));
+}
+function fmtSetting(k, x) {
+  if (typeof x === "boolean") return x ? "開" : "關";
+  if (k === "default_mode") return x === "en" ? "英數" : "中文";
+  if (Array.isArray(x)) return x.length ? x.map(p => k === "fuzzy_off" ? `${p[0]}↔${p[1]}` : p).join("、") : "（無）";
+  return String(x);
+}
+function renderSetup() {
+  const n = SETUP.length, done = setupStep >= n;
+  $("#setup-steps").innerHTML = Array.from({length: n + 1}, (_, i) => `<i class="${i <= setupStep ? "on" : ""}"></i>`).join("");
+  $("#setup-back").disabled = setupStep === 0;
+  if (done) {
+    const plan = setupPlan(), keys = Object.keys(plan);
+    const tip = (setupAns.where || []).includes("code") ? `<p class="q-note">寫程式的話，也可以看看「Agent」頁：讓 AI agent 把專案用詞加進輸入法。</p>` : "";
+    $("#setup-card").innerHTML = `<h2>${keys.length ? "要改這些設定" : "目前的設定已經符合你的習慣"}</h2>
+      <p class="q-note">${keys.length ? "其他設定不變。按「套用」才會改。" : "不用改任何設定。"}</p>
+      ${keys.length ? `<ul class="changes">${keys.map(k => `<li><span>${esc(SETUP_NAMES[k] || k)}</span><span class="meta">${esc(fmtSetting(k, S.values[k]))} → <b>${esc(fmtSetting(k, plan[k]))}</b></span></li>`).join("")}</ul>` : ""}${tip}`;
+    $("#setup-next").textContent = keys.length ? "套用" : "完成";
+    return;
+  }
+  const q = SETUP[setupStep], opts = typeof q.opts === "function" ? q.opts() : q.opts;
+  const cur = q.multi ? new Set(setupAns[q.id] || []) : new Set(setupAns[q.id] ? [setupAns[q.id]] : []);
+  $("#setup-card").innerHTML = `<h2>${esc(q.title)}</h2><p class="q-note">${esc(q.note)}</p>
+    <div class="cats">${opts.map(([k, name, ex]) => `<button class="cat" data-opt="${esc(k)}" aria-pressed="${cur.has(k)}"><b>${esc(name)}</b>${ex ? `<small>${esc(ex)}</small>` : ""}</button>`).join("")}</div>`;
+  $("#setup-next").textContent = q.multi && !cur.size ? "跳過這題" : "下一題";
+}
+function setupFinish(apply) {
+  if (apply) for (const [k, x] of Object.entries(setupPlan())) setValue(k, x);
+  setValue("setup_done", true);
+  fillForm();
+  toast(apply ? "已套用設定" : "之後可以從「快速設定」重做");
+  go(Object.keys(S.progress).length ? "look" : "tutorial");
 }
 
 // ---- Agent ----
@@ -531,6 +607,24 @@ function bind() {
     else if (e.target.id === "reset-cancel") box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`;
     else if (e.target.id === "reset-go") { box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`; dataCall("data.reset", {confirm: "reset"}, r => "已清空；原本的資料備份在 " + r.backup); }
   });
+  // 快速設定
+  $("#setup-card").addEventListener("click", e => {
+    const b = e.target.closest("[data-opt]"); if (!b) return;
+    const q = SETUP[setupStep], k = b.dataset.opt;
+    if (q.multi) {
+      const cur = new Set(setupAns[q.id] || []);
+      if (k === "unsure") { cur.clear(); cur.add(k); }
+      else { cur.delete("unsure"); cur.has(k) ? cur.delete(k) : cur.add(k); }
+      setupAns[q.id] = [...cur];
+    } else setupAns[q.id] = k;
+    renderSetup();
+  });
+  $("#setup-next").addEventListener("click", () => {
+    if (setupStep >= SETUP.length) return setupFinish(Object.keys(setupPlan()).length > 0);
+    setupStep++; renderSetup();
+  });
+  $("#setup-back").addEventListener("click", () => { if (setupStep > 0) { setupStep--; renderSetup(); } });
+  $("#setup-skip").addEventListener("click", () => setupFinish(false));
   // 打字狀況
   $("#stats-refresh").addEventListener("click", loadStats);
   $("#typing-log").addEventListener("change", e => setValue("typing_log", e.target.checked));
@@ -589,8 +683,8 @@ async function init() {
   const first = LESSONS.findIndex((l, i) => !S.progress[l.id] && unlocked(i));
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "資料": "data", "診斷": "diag"};
-  go(pages[window.START_PAGE] || window.START_PAGE || (Object.keys(S.progress).length ? "look" : "tutorial"));
+  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "資料": "data", "診斷": "diag"};
+  go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }
 if (window.pywebview?.api) init(); else addEventListener("pywebviewready", init);
