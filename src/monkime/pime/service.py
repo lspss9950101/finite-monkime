@@ -110,6 +110,7 @@ class MonkimeService:
         self.spell = SpellHint(session.engine.speller, session.user)  # 英數模式的拼字提示（Tab 替換）
         # 中文模式組字中的拼字提示：目前分段 (分段文字, 修正後)；這次組字提示過的字（送出時沒採用的記一次「沒接受」）
         self._fix: tuple[str, str] | None = None
+        self._complete: str | None = None  # 補完：Tab 接在後面的文字（見 complete.py）
         self._hinted: dict[str, str] = {}
         self.english = False
         self.page = 0
@@ -310,9 +311,17 @@ class MonkimeService:
             return False
         if self.spell.wants_tab(ev):
             return True
+        self.spell.words, self.spell.complete = self._complete_words, self.cfg.complete_en
         self.spell.feed(ev)
         self._spell_hint()
         return False
+
+    def _complete_words(self) -> set[str]:
+        s = self.s
+        words = set(s.engine.project_words)
+        if s.user is not None:
+            words |= s.user.active_en_words()
+        return words
 
     def _spell_hint(self) -> None:
         text = self.spell.hint_update()
@@ -339,6 +348,10 @@ class MonkimeService:
             s.apply_fix(fixed)
             if s.user is not None:
                 s.user.spell_ignored.pop(typed.lower(), None)
+            return self._update(True)
+        if (self.composing and self._complete is not None and s.candidates is None and not s.picking
+                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # 組字中：Tab 採用補完
+            s.apply_completion(self._complete)
             return self._update(True)
         if not self.composing and self.spell.wants_tab(ev):  # 英數模式：Tab 換成修正
             self._reply["replaceBeforeCaret"] = self.spell.accept()
@@ -525,11 +538,20 @@ class MonkimeService:
     def _compose_hint(self) -> None:
         """目前分段是打錯的英文：游標旁顯示「teh → the　Tab」（DLL 的 spellHint，跟英數模式同一個小視窗）。"""
         s = self.s
-        self._fix, text = None, ""
-        if self.cfg.spell_tab and self.custom_dll and not self.english and s.keys and s.candidates is None:
-            found = s.spelling_fix(self._ignored)
+        self._fix, self._complete, text = None, None, ""
+        if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
-            if found is not None and seg is not None:
+            # 補完和拼字修正比誰離打的字近，一樣近時補完優先（兩個都用 Tab；見 complete.py）
+            extra = s.completion(en=self.cfg.complete_en, zh=self.cfg.complete_zh)
+            found = s.spelling_fix(self._ignored) if self.cfg.spell_tab else None
+            if extra and found is not None and seg is not None:
+                last = s.segments()[-1].text
+                if not prefer_completion(seg.text, last + extra if seg.text == last else None, found[1]):
+                    extra = None
+            if extra:
+                self._complete = extra
+                text = f"{s.segments()[-1].text}{extra}　Tab"
+            elif found is not None and seg is not None:
                 self._fix = found
                 self._hinted[found[0]] = found[1]
                 text = f"{seg.text} → {found[1]}　Tab"
@@ -638,7 +660,7 @@ class MonkimeService:
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
             self._window = self._reading = ""
-            if self._fix is not None or (not self.english and self.spell.shown):
+            if self._fix is not None or self._complete is not None or (not self.english and self.spell.shown):
                 self._hinted = {}
                 self._compose_hint()  # 組字結束：關掉提示
             return ret

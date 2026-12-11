@@ -512,6 +512,47 @@ class Session:
                 return word, (fix if m is None else seg.text[: m.start()] + fix + seg.text[m.end() :])
         return None
 
+    def completion(self, en: bool = True, zh: bool = True) -> str | None:
+        """補完（見 complete.py）：插入點在最後、最後一段是英文或中文時，要接在後面的文字；沒把握時 None。"""
+        from . import complete
+
+        if self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
+            return None
+        segs = self.segments()
+        if not segs:
+            return None
+        seg = segs[-1]
+        if en and seg.kind in ("en", "code"):
+            prefix = complete.en_prefix(seg.text)
+            words = set(self.engine.project_words)
+            if self.user is not None:
+                words |= self.user.active_en_words()
+            word = complete.complete_en(prefix, words)
+            return word[len(prefix):] if word else None
+        if zh and seg.kind == "zh" and self.user is not None:
+            # 學習的計數是加權過的（直接接受一次 accept_weight，同一情境再算 ctx_weight 倍）：換回「打過幾次」
+            cfg = self.user.config
+            once = cfg.accept_weight * (1.0 + cfg.ctx_weight)
+            return complete.complete_zh(
+                seg.text, lambda w: [(x, c / once) for x, c in self.user.next_words(w, n=1000)]
+            )
+        return None
+
+    def apply_completion(self, extra: str) -> None:
+        """按 Tab 採用補完：英文接在目前分段後面；中文反查成注音按鍵打進去、固定成補完的字（之後照常可以改）。"""
+        seg = self.segments()[-1]
+        if seg.kind in ("en", "code"):
+            self.apply_fix(seg.text + extra)
+            return
+        from .reverse import sentence_to_keys
+
+        start = len(self.keys)
+        self.type(sentence_to_keys(extra, self.engine.dict))
+        end = len(self.keys)
+        self.constraints = [c for c in self.constraints if c.end <= start] + [Constraint(start, end, extra)]
+        self.manual.add((start, end))
+        self._changed()
+
     def apply_fix(self, text: str) -> bool:
         """目前分段換成 text（拼字提示按 Tab）：跟從選字清單選一樣，固定下來、照常學習。"""
         seg = self.current_segment()

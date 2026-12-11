@@ -19,6 +19,40 @@ def typ(svc, text):
     return last
 
 
+def test_english_mode_completion(svc):
+    svc.s.engine.set_project_words(["set_project_words"])
+    try:
+        english(svc)
+        typ(svc, "set_pro")
+        assert svc.spell.shown == "set_project_words　Tab"
+        eaten, r = press(svc, ev(VK_TAB))
+        assert eaten and r["replaceBeforeCaret"] == {"expect": "set_pro", "text": "set_project_words"}
+        assert not svc.s.user.spell_ignored  # 補完沒接受不算「不要修正」
+        svc.cfg.complete_en = False
+        typ(svc, " set_pro")
+        assert svc.spell.shown == ""
+    finally:
+        svc.s.engine.set_project_words([])
+
+
+def test_completion_and_spelling_nearest_wins(svc):
+    # 補完和拼字修正比距離：compos → compose 差 1、composing 差 3 → 修正；composit 只剩 composition
+    svc.s.engine.set_project_words(["composing", "composition"])
+    try:
+        english(svc)
+        typ(svc, "compos")
+        assert svc.spell.shown.startswith("compos → ")  # 拼字修正（comes／compose）比 composing 近
+        typ(svc, "it")
+        assert svc.spell.shown == "composit → composite　Tab"  # composite 差 1、composition 差 3
+        typ(svc, " bop")
+        assert svc.spell.shown == ""  # 不是記過的詞的開頭、也沒有修正
+        svc.s.engine.set_project_words(["bopomofo"])
+        typ(svc, " bop")
+        assert svc.spell.shown == "bopomofo　Tab"
+    finally:
+        svc.s.engine.set_project_words([])
+
+
 def test_hint_and_tab_replace(svc):
     english(svc)
     r = typ(svc, "te")
