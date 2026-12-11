@@ -759,8 +759,14 @@ async function init() {
       if (r && r.text === want && Array.isArray(r.highlight)) hl = r.highlight;
     } catch (e) { /* 連不上輸入法：只畫還沒確認的底色 */ }
     if (my !== seq || !comp || !S.style) return;
-    const pal = S.style[imeDark() ? "dark" : "light"];
-    const span = (t, kind) => t ? `<span style="background:${pal[kind + "Bg"] || "transparent"};color:${pal[kind + "Text"] || "var(--ink)"}">${esc(t)}</span>` : "";
+    const st = S.style, pal = st[imeDark() ? "dark" : "light"];
+    const line = kind => {  // 跟 DLL 一樣畫底線（外觀頁的預覽也是這樣畫）
+      const s = st[kind + "LineStyle"] || 0;
+      if (!s) return "";
+      const style = ["", "solid", "dotted", "dashed", "wavy"][s] || "solid";
+      return `text-decoration:underline ${style} ${pal[kind + "Line"] || "currentColor"};text-decoration-thickness:${st[kind + "LineBold"] ? 2 : 1}px;text-underline-offset:3px;`;
+    };
+    const span = (t, kind) => t ? `<span style="background:${pal[kind + "Bg"] || "transparent"};color:${pal[kind + "Text"] || "var(--ink)"};${line(kind)}">${esc(t)}</span>` : "";
     const v = input.value;
     const c = v.slice(start, start + want.length) === want ? want : v.slice(start);
     const [a, b] = hl || [0, 0];

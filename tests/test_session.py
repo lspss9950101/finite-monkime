@@ -522,6 +522,19 @@ def test_zhuyin_symbols_as_candidate_and_toggle(engine):
     assert seen == ["1qa", "ㄅㄆㄇ", first]
 
 
+def test_zhuyin_segment_lists_itself_first(engine):
+    # 換成注音之後再選字：目前的文字在第一個，第二個起是中文（按住 Alt 選回「為」不會被當成沒動）
+    s = typed(engine, "jo4")
+    s.cursor = 0
+    s.open_candidates()
+    s.select([c.kind for c in s.candidates].index("zhuyin"))
+    s.pick_begin()
+    assert [c.text for c in s.candidates[:2]] == ["ㄨㄟˋ", "為"]
+    s.pick_move(1)
+    s.pick_commit()
+    assert s.text == "為"
+
+
 def test_shrink_splits_reordered_syllable(engine):
     # 沒有聲調鍵可以切的一個音節，也要能縮短（以前「追」切不開）
     s = typed(engine, "jo5 ")
