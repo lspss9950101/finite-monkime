@@ -1,0 +1,136 @@
+"""產生 src/monkime/symbols_unicode.txt：Unicode CLDR 的符號與 emoji 名稱（台灣正體中文＋英文）。
+
+    uv run python scripts/build_symbols.py [--cache user_data/cldr]
+
+來源（Unicode License v3，可以隨產品散布，授權全文一起放在 symbols_unicode.LICENSE）：
+- CLDR annotations／annotationsDerived（cldr-json）：每個符號的名稱（tts）與關鍵字
+- emoji-test.txt：把 emoji 補成完整形式（加 U+FE0F，才會顯示成彩色 emoji 而不是文字符號）
+
+輸出一行一個符號：符號<Tab>主要名稱（逗號分隔）<Tab>關鍵字（逗號分隔）。
+主要名稱在選字清單排在前面；關鍵字（例如「臉」對到上百個 emoji）排在最後。
+不收膚色變化（太多，選基本的就好）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "src" / "monkime" / "symbols_unicode.txt"
+LICENSE_OUT = ROOT / "src" / "monkime" / "symbols_unicode.LICENSE"
+CLDR = "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json"
+SOURCES = {
+    "zh-base.json": f"{CLDR}/cldr-annotations-full/annotations/zh-Hant/annotations.json",
+    "zh-derived.json": f"{CLDR}/cldr-annotations-derived-full/annotationsDerived/zh-Hant/annotations.json",
+    "en-base.json": f"{CLDR}/cldr-annotations-full/annotations/en/annotations.json",
+    "en-derived.json": f"{CLDR}/cldr-annotations-derived-full/annotationsDerived/en/annotations.json",
+    "emoji-test.txt": "https://unicode.org/Public/emoji/latest/emoji-test.txt",
+    "LICENSE": "https://raw.githubusercontent.com/unicode-org/cldr-json/main/LICENSE",
+    "package.json": f"{CLDR}/cldr-annotations-full/package.json",
+}
+SKIN = re.compile("[\U0001f3fb-\U0001f3ff]")
+# 打得出來的名稱：中文字、英數、空白與少數連接符號
+TYPABLE = re.compile(r"^[\w㐀-鿿豈-﫿' &+\-.]+$")
+
+
+def fetch(cache: Path) -> None:
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, url in SOURCES.items():
+        path = cache / name
+        if not path.exists():
+            print("下載", url)
+            req = urllib.request.Request(url, headers={"User-Agent": "finite-monkime-build"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                path.write_bytes(r.read())
+
+
+def annotations(cache: Path, lang: str) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for kind, key in (("base", "annotations"), ("derived", "annotationsDerived")):
+        data = json.loads((cache / f"{lang}-{kind}.json").read_text(encoding="utf-8"))
+        out.update(data[key]["annotations"])
+    return out
+
+
+def qualified(cache: Path) -> tuple[dict[str, str], list[str]]:
+    """未加 FE0F 的形式 -> 完整形式；以及 emoji 的標準順序。"""
+    full: dict[str, str] = {}
+    order: list[str] = []
+    for line in (cache / "emoji-test.txt").read_text(encoding="utf-8").splitlines():
+        if "; fully-qualified" not in line:
+            continue
+        seq = "".join(chr(int(c, 16)) for c in line.split(";")[0].split())
+        order.append(seq)
+        full.setdefault(seq.replace("️", ""), seq)
+    return full, order
+
+
+def names_from(entry: dict | None, english: bool) -> tuple[list[str], list[str]]:
+    if not entry:
+        return [], []
+    primary, keywords = [], []
+    for tts in entry.get("tts", []):
+        if "：" in tts or ":" in tts:  # 「旗子：台灣」→「台灣國旗」「台灣旗」；其他組合的名稱當關鍵字
+            head, _, tail = re.split(r"[：:]\s*", tts, maxsplit=1)[0], "", re.split(r"[：:]\s*", tts, maxsplit=1)[1]
+            if head in ("旗子", "flag"):
+                primary += [f"{tail}國旗", f"{tail}旗"] if not english else [f"{tail} flag", f"flag {tail}"]
+                keywords.append(tail)
+            else:
+                keywords.append(tts.replace("：", " ").replace(":", " "))
+        else:
+            primary.append(tts)
+    keywords += entry.get("default", [])
+    if english:  # 多字的英文名稱另外收不含空白的寫法（thumbs up → thumbsup）
+        primary += [n.replace(" ", "") for n in primary if " " in n]
+        keywords += [n.replace(" ", "") for n in keywords if " " in n]
+
+    def clean(xs: list[str]) -> list[str]:
+        seen, out = set(), []
+        for x in xs:
+            x = " ".join(x.split())
+            if x and TYPABLE.match(x) and x.lower() not in seen and (english or not x.isascii() or len(x) > 1):
+                seen.add(x.lower())
+                out.append(x)
+        return out
+
+    p = clean(primary)
+    return p, [k for k in clean(keywords) if k.lower() not in {x.lower() for x in p}]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cache", type=Path, default=ROOT / "user_data" / "cldr")
+    args = ap.parse_args()
+    fetch(args.cache)
+    zh, en = annotations(args.cache, "zh"), annotations(args.cache, "en")
+    full, order = qualified(args.cache)
+    rank = {s: i for i, s in enumerate(order)}
+    rows = []
+    for sym in zh.keys() | en.keys():
+        if SKIN.search(sym):
+            continue
+        shown = full.get(sym.replace("️", ""), sym)
+        zp, zk = names_from(zh.get(sym), english=False)
+        ep, ek = names_from(en.get(sym), english=True)
+        primary, keywords = zp + ep, zk + ek
+        if primary or keywords:
+            rows.append((rank.get(shown, -1), ord(sym[0]), shown, primary, keywords))
+    # 非 emoji 的符號照碼位排在前面，emoji 照標準順序（表情、人、動物…）
+    rows.sort(key=lambda r: (r[0] >= 0, r[0], r[1]))
+    version = json.loads((args.cache / "package.json").read_text(encoding="utf-8"))["version"]
+    header = (
+        f"# Unicode CLDR {version} 的符號與 emoji 名稱（台灣正體中文＋英文），由 scripts/build_symbols.py 產生，不要手改\n"
+        "# Copyright © 1991-2024 Unicode, Inc. Unicode License v3，見 symbols_unicode.LICENSE\n"
+        "# 格式：符號<Tab>主要名稱<Tab>關鍵字\n"
+    )
+    OUT.write_text(header + "".join(f"{s}\t{','.join(p)}\t{','.join(k)}\n" for _, _, s, p, k in rows), encoding="utf-8")
+    LICENSE_OUT.write_bytes((args.cache / "LICENSE").read_bytes())
+    print(f"{OUT.relative_to(ROOT)}：{len(rows)} 個符號（{sum(r[0] >= 0 for r in rows)} 個 emoji）")
+
+
+if __name__ == "__main__":
+    main()

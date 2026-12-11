@@ -48,10 +48,15 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 移除：`uv run python scripts/install_pime.py --uninstall`（使用者資料保留在 `%APPDATA%\finite-monkime`）。
 更新 PIME 後要重跑安裝腳本（PIME 安裝程式會覆蓋 `backends.json`）。
 
-## 特殊符號
+## 符號與 emoji
 
-打符號的名稱再開選字清單（↓），符號就在清單裡：「箭頭」→ → ← ⇒…、「度」→ °、「約等於」→ ≈、`arrow`、`check` → ✓。
-內建的表在 `src/monkime/symbols.txt`；自己的表放在資料夾的 `symbols.txt`（格式一樣：`符號<Tab>名稱,名稱`），排在內建的前面，存檔就生效。
+打名稱再開選字清單（↓），符號就在清單裡：「箭頭」→ → ← ⇒…、「度」→ °、「讚」→ 👍、「台灣國旗」→ 🇹🇼、`heart` → ♥ ❤️。
+名稱不用記得很準：「右箭頭」找得到「朝右箭頭」、「約等於」找得到「約略等於」、`thumb`、`arow` 也行；
+「哈哈」這類關鍵字對到的排在清單最後。
+
+- 內建：手寫的 `src/monkime/symbols.txt`（常用符號、台灣慣用說法）＋ Unicode CLDR 的名稱與關鍵字
+  `src/monkime/symbols_unicode.txt`（約 2300 個符號與 emoji，`scripts/build_symbols.py` 產生，Unicode License v3）
+- 自己的表放在資料夾的 `symbols.txt`（格式：`符號<Tab>名稱,名稱<Tab>關鍵字,關鍵字`），排在內建的前面，存檔就生效
 
 ## 設定視窗
 `uv run python -m monkime.pime.settings_ui [--page 教學]`：新手教學（八關互動練習，照著打、過關拿星星）、外觀（含淺色／深色即時預覽、進階的 style 參數）、輸入、

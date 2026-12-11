@@ -1,0 +1,2319 @@
+# Unicode CLDR 49.0.0 的符號與 emoji 名稱（台灣正體中文＋英文），由 scripts/build_symbols.py 產生，不要手改
+# Copyright © 1991-2024 Unicode, Inc. Unicode License v3，見 symbols_unicode.LICENSE
+# 格式：符號<Tab>主要名稱<Tab>關鍵字
+!	驚嘆符號,exclamation mark,exclamationmark	驚嘆,驚訝,bang,exclamation,mark,point
+#	井字號,hash sign,hashsign	井號,雜湊,雜湊標記,hash,hashtag,lb,number,pound,sign
+$	美元,dollar	元,比索,錢,money,peso,USD
+%	百分率,percent	百分,百分比,cent,per,per-cent
+&	& 符號,ampersand	且,及,和,and,et
+'	撇號,typewriter apostrophe,typewriterapostrophe	單引號,引號,apostrophe,quote,single,typewriter
+)	右括號,close parenthesis,closeparenthesis	圓括弧,圓括號,括弧,括號,bracket,close,paren,parens,parenthesis,round
+*	星號,asterisk	星星,萬用字元,star,wildcard
++	加號,plus sign,plussign	加,加法,add,plus,sign
+,	逗點,comma	逗號
+-	連字暨減號,hyphen-minus	一槓,一橫,減號,連字號,dash,hyphen,minus
+.	句點,period	點,dot,full,stop
+/	正斜線,slash	斜線,oblique,solidus,stroke,virgule,whack
+:	冒號,colon	
+;	分號,semicolon	semi-colon
+<	小於,less-than	標籤,開始標籤,less,open,tag,than
+=	等號,equal	相等,等於,equals
+>	大於,greater-than	標籤,結束標籤,close,greater,tag,than
+?	問號,question mark,questionmark	疑問,mark,question
+@	小老鼠符號,at-sign	小老鼠,ampersat,arobase,arroba,at,commercial,mark,sign,strudel
+[	左方括號,open square bracket,opensquarebracket	括弧,括號,方型括弧,bracket,crotchet,open,square
+\	反斜線,backslash	反,斜線,reverse,solidus,whack
+]	右方括號,close square bracket,closesquarebracket	括弧,括號,方型括弧,bracket,close,crotchet,square
+^	脫字號,circumflex accent,circumflexaccent	插入符,插入號,脫字元,脫字符,脫字符號,accent,caret,chevron,circumflex,control,hat,pointer,power,sign,wedge,xor
+_	底線,low line,lowline	底橫線,橫線,線,dash,line,low,underdash,underline
+`	重音符,grave accent,graveaccent	抑音符,音符,accent,grave,tone
+{	左大括號,open curly bracket,opencurlybracket	大括孤,大括號,花括弧,花括號,brace,bracket,curly,gullwing,open
+|	豎線,vertical line,verticalline	分隔號,垂直,謝費爾,豎,bar,line,pike,pipe,sheffer,stick,stroke,vbar,vertical
+}	右大括號,close curly bracket,closecurlybracket	大括孤,大括號,花括弧,花括號,brace,bracket,close,curly,gullwing
+~	波狀符號,tilde	波浪號,波狀
+¡	倒驚嘆號,inverted exclamation mark,invertedexclamationmark	倒置,驚嘆號,驚訝,bang,exclamation,inverted,mark,point
+¢	分,cent	
+£	英鎊符號,pound	英國,英鎊,貨幣,currency,EGP,GBP
+¤	未知貨幣,Unknown Currency,UnknownCurrency	
+¥	日幣符號,yen	日圓,日幣,日本,貨幣,CNY,currency,JPY,yuan
+§	分節符號,section	段落,部分,章節,paragraph,part,silcrow
+¨	分音符,diaeresis	元音變化符,tréma,umlaut
+«	左書名號,left guillemet,leftguillemet	左,括號,角形,angle,brackets,carets,chevron,guillemet,left,quote
+¬	非,negation	否定,not
+°	度,degree	度數,度時,酒精度,hour,proof
+±	正負號,plus-minus	加減
+²	上標數字 2,superscript two,superscripttwo	上標,平方,squared,superscript,two
+³	上標數字 3,superscript three,superscriptthree	上標,立方,cubed,superscript,three
+´	尖音符,acute accent,acuteaccent	銳音符,音符,accent,acute,tone
+µ	微米符號,micro sign,microsign	測量,measure,micro,sign
+¶	段落標記,paragraph mark,paragraphmark	標記,段落,段落符號,alinea,mark,paragraph,paraph,pilcrow
+·	間隔號,middle dot,middledot	中點,點,dot,interpunct,middle,middot
+¹	上標數字 1,superscript one,superscriptone	上標,one,superscript
+»	右書名號,right guillemet,rightguillemet	右,括號,角形,angle,brackets,carets,chevron,guillemet,quote,right
+¿	倒問號,inverted question mark,invertedquestionmark	倒置,問號,疑問,inverted,mark,question
+×	乘號,multiplication sign,multiplicationsign	乘,乘法,multiplication,multiply,sign,times
+÷	除法符號,division sign,divisionsign	除,除法,除號,divide,division,obelus,sign
+֏	亞美尼亞德拉姆,Armenian Dram,ArmenianDram	
+؋	阿富汗尼,Afghan Afghani,AfghanAfghani	
+،	阿拉伯逗號,arabic comma,arabiccomma	逗號,阿拉伯,arabic,comma
+؛	阿拉伯冒號,arabic semicolon,arabicsemicolon	冒號,阿拉伯,arabic,semi-colon,semicolon
+؟	阿拉伯問號,arabic question mark,arabicquestionmark	問號,疑問,阿拉伯,arabic,mark,question
+৳	孟加拉塔卡,Bangladeshi Taka,BangladeshiTaka	
+฿	泰銖,Thai Baht,ThaiBaht	
+៛	柬埔寨瑞爾,Cambodian Riel,CambodianRiel	
+‐	連字符,hyphen	破折號,連字號,dash
+–	連接號,en dash,endash	標點,dash,en
+—	破折號,em dash,emdash	標點,dash,em
+―	橫線,horizontal bar,horizontalbar	橫槓,破折號,bar,dash,horizontal,line
+‘	左單引號,left apostrophe,leftapostrophe	單引號,引號,撇號,智慧引號,apostrophe,left,quote,single,smart
+’	右單引號,right apostrophe,rightapostrophe	單引號,引號,撇號,智慧引號,apostrophe,quote,right,single,smart
+‚	半形逗號,low right apostrophe,lowrightapostrophe	撇號,逗號,apostrophe,low,quote,right
+“	左雙引號,left quotation mark,leftquotationmark	引號,智慧引號,雙引號,double,left,mark,quotation,quote,smart
+”	右雙引號,right quotation mark,rightquotationmark	引號,智慧引號,雙引號,double,mark,quotation,quote,right,smart
+„	右低雙引號,low right quotation mark,lowrightquotationmark	低雙引號,引號,智慧引號,雙引號,double,low,mark,quotation,quote,right,smart
+†	劍標,dagger sign,daggersign	短劍號,dagger,obelisk,obelus,sign
+‡	雙劍標,double dagger sign,doubledaggersign	劍標,短劍號,雙,dagger,double,obelisk,obelus,sign
+•	項目號,bullet	點,dot
+…	省略號,ellipsis	點點點,dots,omission
+‧	連字點,hyphenation point,hyphenationpoint	連字號,間隔號,dash,hyphen,hyphenation,point
+‰	千分率,per mille,permille	千分比,mil,mille,per,permil
+′	角分符號,prime	
+″	角秒符號,double prime,doubleprime	角分符號,double,prime
+‴	三上標,triple prime,tripleprime	角分符號,prime,triple
+‸	脱字符,caret	
+※	參照標記,reference mark,referencemark	參照,參照符號,mark,reference
+‽	疑問驚歎號,interrobang	interabang
+‾	頂線,overline	overstrike,vinculum
+⁂	星群符號,asterism	dinkus,stars
+⁄	分數斜線,fraction slash,fractionslash	fraction,slash,stroke,virgule
+⁻	上標負數,superscript minus,superscriptminus	上標,負數,minus,superscript
+₡	哥斯大黎加科朗,Costa Rican Colón,CostaRicanColón	
+₢	克魯塞羅,cruzeiro	BRB,currency
+₣	法國法郎,french franc,frenchfranc	currency,franc,french
+₤	里拉,lira	currency
+₥	密爾,mill	mil
+₦	奈及利亞奈拉,Nigerian Naira,NigerianNaira	
+₧	西班牙陪士特,Spanish Peseta,SpanishPeseta	
+₨	盧比,rupee	currency
+₩	韓元,won	韓圓,KPW,KRW
+₪	以色列新謝克爾,Israeli New Shekel,IsraeliNewShekel	
+₫	越南盾,Vietnamese Dong,VietnameseDong	
+€	歐元符號,euro	歐元,歐洲,貨幣,currency,EUR
+₭	寮國基普,Laotian Kip,LaotianKip	
+₮	蒙古圖格里克,Mongolian Tugrik,MongolianTugrik	
+₰	德國便士,german penny,germanpenny	currency,german,penny,pfennig
+₱	比索,peso	披索
+₲	巴拉圭瓜拉尼,Paraguayan Guarani,ParaguayanGuarani	
+₳	奧斯特拉爾,austral	ARA,currency
+₴	烏克蘭格里夫納,Ukrainian Hryvnia,UkrainianHryvnia	
+₵	迦納塞地,Ghanaian Cedi,GhanaianCedi	
+₶	圖爾里弗爾,livre tournois,livretournois	currency,livre,tournois
+₷	斯貝斯米羅,spesmilo	currency
+₸	哈薩克堅戈,Kazakhstani Tenge,KazakhstaniTenge	
+₹	印度盧比,indian rupee,indianrupee	盧比,貨幣,currency,indian,rupee
+₺	土耳其里拉,Turkish Lira,TurkishLira	
+₼	亞塞拜然馬納特,Azerbaijani Manat,AzerbaijaniManat	
+₽	盧布,ruble	貨幣,currency
+₾	喬治亞拉里,Georgian Lari,GeorgianLari	
+₿	比特幣,bitcoin	BTC
+℗	錄音著作權,sound recording copyright,soundrecordingcopyright	著作權,錄音,copyright,recording,sound
+←	朝左箭頭,left-pointing arrow,left-pointingarrow	朝左,箭頭,arrow,left,left-pointing
+↑	朝上箭頭,up-pointing arrow,up-pointingarrow	朝上,箭頭,arrow,up,up-pointing
+→	朝右箭頭,right-pointing arrow,right-pointingarrow	朝右,箭頭,arrow,right,right-pointing
+↓	朝下箭頭,down-pointing arrow,down-pointingarrow	朝下,箭頭,arrow,down,down-pointing
+↚	帶有刪除線的向左箭頭,leftwards arrow stroke,leftwardsarrowstroke	arrow,leftwards,stroke
+↛	帶有刪除線的向右箭頭,rightwards arrow stroke,rightwardsarrowstroke	arrow,rightwards,stroke
+↜	向左波浪箭頭,leftwards wave arrow,leftwardswavearrow	arrow,leftwards,wave
+↝	向右波浪箭頭,rightwards wave arrow,rightwardswavearrow	arrow,rightwards,wave
+↞	向左雙頭箭頭,leftwards two headed arrow,leftwardstwoheadedarrow	arrow,headed,leftwards,two
+↟	向上雙頭箭頭,upwards two headed arrow,upwardstwoheadedarrow	arrow,headed,two,upwards
+↠	向右雙頭箭頭,rightwards two headed arrow,rightwardstwoheadedarrow	arrow,headed,rightwards,two
+↡	向下雙頭箭頭,downwards two headed arrow,downwardstwoheadedarrow	arrow,downwards,headed,two
+↢	帶有尾巴的向左箭頭,leftwards arrow tail,leftwardsarrowtail	arrow,leftwards,tail
+↣	帶有尾巴的向右箭頭,rightwards arrow tail,rightwardsarrowtail	arrow,rightwards,tail
+↤	尾部帶槓的向左箭頭,leftwards arrow from bar,leftwardsarrowfrombar	arrow,bar,from,leftwards
+↥	尾部帶槓的向上箭頭,upwards arrow from bar,upwardsarrowfrombar	arrow,bar,from,upwards
+↦	尾部帶槓的向右箭頭,rightwards arrow from bar,rightwardsarrowfrombar	arrow,bar,from,rightwards
+↧	尾部帶槓的向下箭頭,downwards arrow from bar,downwardsarrowfrombar	arrow,bar,downwards,from
+↨	處於基線的上下箭頭,up down arrow with base,updownarrowwithbase	arrow,base,down,up,with
+↫	尾部帶環的向左箭頭,leftwards arrow loop,leftwardsarrowloop	arrow,leftwards,loop
+↬	尾部帶環的向右箭頭,rightwards arrow loop,rightwardsarrowloop	arrow,loop,rightwards
+↭	左右波浪箭頭,left right wave arrow,leftrightwavearrow	arrow,left,right,wave
+↮	帶有刪除線的左右箭頭,left right arrow stroke,leftrightarrowstroke	arrow,left,right,stroke
+↯	向下鋸齒形箭頭,downwards zigzag arrow,downwardszigzagarrow	arrow,downwards,zigzag
+↰	頭朝左的向上箭頭,upwards arrow tip leftwards,upwardsarrowtipleftwards	arrow,leftwards,tip,upwards
+↱	頭朝右的向上箭頭,upwards arrow tip rightwards,upwardsarrowtiprightwards	arrow,rightwards,tip,upwards
+↲	頭朝左的向下箭頭,downwards arrow tip leftwards,downwardsarrowtipleftwards	arrow,downwards,leftwards,tip
+↳	頭朝右的向下箭頭,downwards arrow tip rightwards,downwardsarrowtiprightwards	arrow,downwards,rightwards,tip
+↴	角朝下的向右箭頭,rightwards arrow corner downwards,rightwardsarrowcornerdownwards	arrow,corner,downwards,rightwards
+↵	角朝左的向下箭頭,downwards arrow corner leftwards,downwardsarrowcornerleftwards	arrow,corner,downwards,leftwards
+↶	逆時針上半圓箭頭,anticlockwise top semicircle arrow,anticlockwisetopsemicirclearrow	anticlockwise,arrow,semicircle,top
+↷	順時針上半圓箭頭,clockwise top semicircle arrow,clockwisetopsemicirclearrow	arrow,clockwise,semicircle,top
+↸	指向長槓的西北箭頭,north west arrow long bar,northwestarrowlongbar	arrow,bar,long,north,west
+↹	leftwards over rightwards arrow bars,leftwardsoverrightwardsarrowbars	arrow,bar,bars,leftwards,over,rightwards
+↺	逆時針開口循環箭頭,anticlockwise open circle arrow,anticlockwiseopencirclearrow	anticlockwise,arrow,circle,open
+↻	順時針開口循環箭頭,clockwise open circle arrow,clockwiseopencirclearrow	arrow,circle,clockwise,open
+↼	倒鉤在上的向左魚叉,leftwards harpoon barb upwards,leftwardsharpoonbarbupwards	barb,harpoon,leftwards,upwards
+↽	倒鉤在下的向左魚叉,leftwards harpoon barb downwards,leftwardsharpoonbarbdownwards	barb,downwards,harpoon,leftwards
+↾	倒鉤在右的向上魚叉,upwards harpoon barb rightwards,upwardsharpoonbarbrightwards	barb,harpoon,rightwards,upwards
+↿	倒鉤在左的向上魚叉,upwards harpoon barb leftwards,upwardsharpoonbarbleftwards	barb,harpoon,leftwards,upwards
+⇀	倒鉤在上的向右魚叉,rightwards harpoon barb upwards,rightwardsharpoonbarbupwards	barb,harpoon,rightwards,upwards
+⇁	倒鉤在下的向右魚叉,rightwards harpoon barb downwards,rightwardsharpoonbarbdownwards	barb,downwards,harpoon,rightwards
+⇂	倒鉤在右的向下魚叉,downwards harpoon barb rightwards,downwardsharpoonbarbrightwards	barb,downwards,harpoon,rightwards
+⇃	倒鉤在左的向下魚叉,downwards harpoon barb leftwards,downwardsharpoonbarbleftwards	barb,downwards,harpoon,leftwards
+⇄	rightwards arrow over leftwards arrow,rightwardsarrowoverleftwardsarrow	arrow,leftwards,over,rightwards
+⇅	上下並列箭頭,up-pointing and down-pointing arrows,up-pointinganddown-pointingarrows	朝上,朝下,箭頭,and,arrow,arrows,down,down-pointing,up,up-pointing
+⇆	左右相疊箭頭,left-pointing over right-pointing arrows,left-pointingoverright-pointingarrows	右,左,箭頭,arrow,arrows,left,left-pointing,over,right,right-pointing
+⇇	兩個向左箭頭,leftwards paired arrows,leftwardspairedarrows	arrows,leftwards,paired
+⇈	兩個向上箭頭,upwards paired arrows,upwardspairedarrows	arrows,paired,upwards
+⇉	兩個向右箭頭,rightwards paired arrows,rightwardspairedarrows	arrows,paired,rightwards
+⇊	兩個向下箭頭,downwards paired arrows,downwardspairedarrows	arrows,downwards,paired
+⇋	leftwards harpoon over rightwards harpoon,leftwardsharpoonoverrightwardsharpoon	harpoon,leftwards,over,rightwards
+⇌	rightwards harpoon over leftwards harpoon,rightwardsharpoonoverleftwardsharpoon	harpoon,leftwards,over,rightwards
+⇍	帶有刪除線的向左雙箭頭,leftwards double arrow stroke,leftwardsdoublearrowstroke	arrow,double,leftwards,stroke
+⇎	帶有刪除線的左右雙箭頭,left right double arrow stroke,leftrightdoublearrowstroke	arrow,double,left,right,stroke
+⇏	帶有刪除線的向右雙箭頭,rightwards double arrow stroke,rightwardsdoublearrowstroke	arrow,double,rightwards,stroke
+⇐	向左雙箭頭,leftwards double arrow,leftwardsdoublearrow	arrow,double,leftwards
+⇑	向上雙箭頭,upwards double arrow,upwardsdoublearrow	arrow,double,upwards
+⇒	向右雙箭頭,rightwards double arrow,rightwardsdoublearrow	arrow,double,rightwards
+⇓	向下雙箭頭,downwards double arrow,downwardsdoublearrow	arrow,double,downwards
+⇔	左右雙箭頭,left right double arrow,leftrightdoublearrow	arrow,double,left,right
+⇖	西北雙箭頭,north west double arrow,northwestdoublearrow	arrow,double,north,west
+⇗	東北雙箭頭,north east double arrow,northeastdoublearrow	arrow,double,east,north
+⇘	東南雙箭頭,south east double arrow,southeastdoublearrow	arrow,double,east,south
+⇙	西南雙箭頭,south west double arrow,southwestdoublearrow	arrow,double,south,west
+⇚	向左三箭頭,leftwards triple arrow,leftwardstriplearrow	arrow,leftwards,triple
+⇛	向右三箭頭,rightwards triple arrow,rightwardstriplearrow	arrow,rightwards,triple
+⇜	向左曲線箭頭,leftwards squiggle arrow,leftwardssquigglearrow	arrow,leftwards,squiggle
+⇝	向右曲線箭頭,rightwards squiggle arrow,rightwardssquigglearrow	arrow,rightwards,squiggle
+⇞	帶有雙刪除線的向上箭頭,upwards arrow double stroke,upwardsarrowdoublestroke	arrow,double,stroke,upwards
+⇟	帶有雙刪除線的向下箭頭,downwards arrow double stroke,downwardsarrowdoublestroke	arrow,double,downwards,stroke
+⇠	向左虛線箭頭,leftwards dashed arrow,leftwardsdashedarrow	arrow,dashed,leftwards
+⇡	向上虛線箭頭,upwards dashed arrow,upwardsdashedarrow	arrow,dashed,upwards
+⇢	向右虛線箭頭,rightwards dashed arrow,rightwardsdashedarrow	arrow,dashed,rightwards
+⇣	向下虛線箭頭,downwards dashed arrow,downwardsdashedarrow	arrow,dashed,downwards
+⇤	頭部帶槓的向左箭頭,leftwards arrow bar,leftwardsarrowbar	arrow,bar,leftwards
+⇥	頭部帶槓的向右箭頭,rightwards arrow bar,rightwardsarrowbar	arrow,bar,rightwards
+⇦	向左空心箭頭,leftwards hollow arrow,leftwardshollowarrow	arrow,hollow,leftwards
+⇧	向上空心箭頭,upwards hollow arrow,upwardshollowarrow	arrow,hollow,upwards
+⇨	向右空心箭頭,rightwards hollow arrow,rightwardshollowarrow	arrow,hollow,rightwards
+⇩	向下空心箭頭,downwards hollow arrow,downwardshollowarrow	arrow,downwards,hollow
+⇪	尾部帶槓的向上空心箭頭,upwards hollow arrow from bar,upwardshollowarrowfrombar	arrow,bar,from,hollow,upwards
+⇵	downwards arrow leftwards upwards arrow,downwardsarrowleftwardsupwardsarrow	arrow,downwards,leftwards,upwards
+∀	全稱量詞符號,for all,forall	all,any,for,given,universal
+∂	偏導數符號,partial differential,partialdifferential	differential,partial
+∃	存在量詞符號,there exists,thereexists	exists,there
+∅	空集,empty set,emptyset	empty,mathematics,operator,set
+∆	遞增,increment	三角形,triangle
+∇	遞減,nabla	倒三角形,triangle
+∈	屬於,element of,elementof	包含,contains,element,membership,of,set
+∉	不屬於,not an element,notanelement	an,element,not
+∋	包含,contains as member,containsasmember	as,contains,element,member
+∎	證明完畢,end proof,endproof	end,halmos,proof,q.e.d.,qed,tombstone
+∏	n 元求積,n-ary product,n-aryproduct	logic,n-ary,product
+∑	n 元求和,n-ary summation,n-arysummation	mathematics,n-ary,summation
+−	減號,minus sign,minussign	減,減法,minus,sign,subtract
+∓	負正號,minus-or-plus	plus-minus
+∕	除法斜線,division slash,divisionslash	division,slash,stroke,virgule
+∗	星號運算子,asterisk operator,asteriskoperator	asterisk,operator,star
+∘	環運算子,ring operator,ringoperator	composition,operator,ring
+∙	項目符號運算子,bullet operator,bulletoperator	bullet,operator
+√	平方根,square root,squareroot	基數,根號,radical,radix,root,square,surd
+∝	正比,proportional	proportionality
+∞	無限符號,infinity sign,infinitysign	無限,infinity,sign
+∟	直角,right angle,rightangle	angle,mathematics,right
+∠	銳角,angle	acute
+∣	整除,divides	divisor
+∥	平行,parallel	
+∧	邏輯且,logical and,logicaland	ac,and,atque,logical,wedge
+∩	交集,intersection	集,set
+∪	聯集,union	集,collection,set
+∫	積分,integral	calculus
+∬	雙重積分,double integral,doubleintegral	calculus,double,integral
+∮	路徑積分,contour integral,contourintegral	contour,integral
+∴	所以,therefore	logic
+∵	因為,because	logic
+∶	比率,ratio	
+∷	比例,proportion	proportionality
+∼	波浪號,tilde operator,tildeoperator	operator,tilde
+∽	反向波浪號,reversed tilde,reversedtilde	reversed,tilde
+∾	逆向橫躺式 S,inverted lazy s,invertedlazys	inverted,lazy,s
+≃	漸近相等,asymptotically equal,asymptoticallyequal	asymptote,asymptotically,equal,mathematics
+≅	約等於,approximately equal,approximatelyequal	approximately,congruence,equal,equality,isomorphism,mathematics
+≈	約略等於,almost equal,almostequal	等於,約略,almost,approximate,approximation,equal
+≌	全等於,all equal,allequal	all,equal,equality,mathematics
+≒	大約等於,approximately equal the image,approximatelyequaltheimage	approximately,equal,image,the
+≖	有環的等號,ring in equal,ringinequal	equal,equality,in,mathematics,ring
+≠	不等號,not equal,notequal	不等,不等於,equal,inequality,inequation,not
+≡	全等,identical to,identicalto	同餘,恆等,exact,identical,to,triple
+≣	完全相等,strictly equivalent,strictlyequivalent	equality,equivalent,mathematics,strictly
+≤	小於或等於,less-than or equal,less-thanorequal	不等於,等於,equal,equals,inequality,less-than,or
+≥	大於或等於,greater-than or equal,greater-thanorequal	不等於,等於,equal,equals,greater-than,inequality,or
+≦	小於在等於上,less-than over equal,less-thanoverequal	equal,inequality,less-than,mathematics,over
+≧	大於在等於上,greater-than over equal,greater-thanoverequal	equal,greater-than,inequality,mathematics,over
+≪	遠小於,much less-than,muchless-than	inequality,less-than,mathematics,much
+≫	遠大於,much greater-than,muchgreater-than	greater-than,inequality,mathematics,much
+≬	之間,between	
+≮	不小於,not less-than,notless-than	inequality,less-than,mathematics,not
+≯	不大於,not greater-than,notgreater-than	greater-than,inequality,mathematics,not
+≳	大於等於,greater-than equivalent,greater-thanequivalent	equivalent,greater-than,inequality,mathematics
+≺	先行於,precedes	mathematics,operator,set
+≻	後接於,succeeds	mathematics,operator,set
+⊁	不後接於,does not succeed,doesnotsucceed	does,mathematics,not,operator,set,succeed
+⊂	子集,subset of,subsetof	集,of,set,subset
+⊃	母集,superset	mathematics,operator,set
+⊆	子集等於,subset equal,subsetequal	equal,subset
+⊇	母集等於,superset equal,supersetequal	equal,equality,mathematics,superset
+⊕	帶圓圈的加號,circled plus,circledplus	circled,plus
+⊖	帶圓圈的減號,circled minus,circledminus	circled,difference,erosion,minus,symmetric
+⊗	帶圓圈的乘號,circled times,circledtimes	circled,product,tensor,times
+⊘	帶圓圈的除號,circled division slash,circleddivisionslash	circled,division,division-like,mathematics,slash
+⊙	帶圓圈的句點運算子,circled dot operator,circleddotoperator	circled,dot,operator,XNOR
+⊚	帶圓圈的環運算子,circled ring operator,circledringoperator	circled,operator,ring
+⊛	帶圓圈的星號運算子,circled asterisk operator,circledasteriskoperator	asterisk,circled,operator
+⊞	帶方框加號,squared plus,squaredplus	addition-like,mathematics,plus,squared
+⊟	帶方框減號,squared minus,squaredminus	mathematics,minus,squared,subtraction-like
+⊥	倒 T,up tack,uptack	eet,falsum,tack,up
+⊮	不強制,does not force,doesnotforce	does,force,not
+⊰	關係下先行於,precedes under relation,precedesunderrelation	mathematics,operator,precedes,relation,set,under
+⊱	關係下後接於,succeeds under relation,succeedsunderrelation	mathematics,operator,relation,set,succeeds,under
+⊶	原點,original	
+⊹	赫密特共軛矩陣,hermitian conjugate matrix,hermitianconjugatematrix	conjugate,hermitian,mathematics,matrix,self-adjoint,square
+⊿	直角三角形,right triangle,righttriangle	mathematics,right,right-angled,triangle
+⋁	n 元邏輯或,n-ary logical or,n-arylogicalor	disjunction,logic,logical,n-ary,or
+⋂	n 元交集,n-ary intersection,n-aryintersection	intersection,mathematics,n-ary,operator,set
+⋃	n 元聯集,n-ary union,n-aryunion	mathematics,n-ary,operator,set,union
+⋅	句點運算子,dot operator,dotoperator	dot,operator
+⋆	星運算子,star operator,staroperator	operator,star
+⋈	自然合併,natural join,naturaljoin	binary,bowtie,join,natural,operator
+⋒	雙交集,double intersection,doubleintersection	double,intersection,mathematics,operator,set
+⋘	遠遠小於,very much less-than,verymuchless-than	inequality,less-than,mathematics,much,very
+⋙	遠遠大於,very much greater-than,verymuchgreater-than	greater-than,inequality,mathematics,much,very
+⋭	不包含為正規子群或等於,does not contain as normal subgroup equal,doesnotcontainasnormalsubgroupequal	as,contain,does,equal,group,mathematics,normal,not,subgroup,theory
+⋮	垂直省略號,vertical ellipsis,verticalellipsis	ellipsis,mathematics,vertical
+⋯	中線水平省略號,midline horizontal ellipsis,midlinehorizontalellipsis	ellipsis,horizontal,midline
+⋰	右上對角省略號,up right diagonal ellipsis,uprightdiagonalellipsis	diagonal,ellipsis,mathematics,right,up
+⋱	右下對角省略號,down right diagonal ellipsis,downrightdiagonalellipsis	diagonal,down,ellipsis,mathematics,right
+■	實心方塊,filled square,filledsquare	filled,square
+□	空心方塊,hollow square,hollowsquare	hollow,square
+▢	空心圓角方塊,hollow square with rounded corners,hollowsquarewithroundedcorners	corners,hollow,rounded,square,with
+▣	空心方塊內有實心方塊,hollow square containing filled square,hollowsquarecontainingfilledsquare	containing,filled,hollow,square
+▤	方塊內填滿水平線,square with horizontal fill,squarewithhorizontalfill	fill,horizontal,square,with
+▥	方塊內填滿垂直線,square with vertical fill,squarewithverticalfill	fill,square,vertical,with
+▦	方塊內填滿交叉線,square orthogonal crosshatch fill,squareorthogonalcrosshatchfill	crosshatch,fill,orthogonal,square
+▧	方塊內填滿左上右下斜線,square upper left lower right fill,squareupperleftlowerrightfill	fill,left,lower,right,square,upper
+▨	方塊內填滿右上左下斜線,square upper right lower left fill,squareupperrightlowerleftfill	fill,left,lower,right,square,upper
+▩	方塊內填滿對角交叉線,square diagonal crosshatch fill,squarediagonalcrosshatchfill	crosshatch,diagonal,fill,square
+▬	實心矩形,filled rectangle,filledrectangle	filled,rectangle
+▭	空心矩形,hollow rectangle,hollowrectangle	hollow,rectangle
+▮	實心垂直矩形,filled vertical rectangle,filledverticalrectangle	filled,rectangle,vertical
+▰	實心平行四邊形,filled parallelogram,filledparallelogram	filled,parallelogram
+▲	實心正三角形,filled up-pointing triangle,filledup-pointingtriangle	三角形,實心,朝上,箭頭,arrow,filled,triangle,up,up-pointing
+△	空心正三角形,hollow up-pointing triangle,hollowup-pointingtriangle	hollow,triangle,up-pointing
+▴	小實心正三角形,filled up-pointing small triangle,filledup-pointingsmalltriangle	filled,small,triangle,up-pointing
+▵	小空心正三角形,hollow up-pointing small triangle,hollowup-pointingsmalltriangle	hollow,small,triangle,up-pointing
+▷	空心右指三角形,hollow right-pointing triangle,hollowright-pointingtriangle	hollow,right-pointing,triangle
+▸	實心右指小三角形,filled right-pointing small triangle,filledright-pointingsmalltriangle	filled,right-pointing,small,triangle
+▹	空心右指小三角形,hollow right-pointing small triangle,hollowright-pointingsmalltriangle	hollow,right-pointing,small,triangle
+►	實心右指指標,filled right-pointing pointer,filledright-pointingpointer	filled,pointer,right-pointing
+▻	空心右指指標,hollow right-pointing pointer,hollowright-pointingpointer	hollow,pointer,right-pointing
+▼	實心倒三角形,filled down-pointing triangle,filleddown-pointingtriangle	三角形,實心,朝下,箭頭,arrow,down,down-pointing,filled,triangle
+▽	空心倒三角形,hollow down-pointing triangle,hollowdown-pointingtriangle	down-pointing,hollow,triangle
+▾	小實心倒三角形,filled down-pointing small triangle,filleddown-pointingsmalltriangle	down-pointing,filled,small,triangle
+▿	小空心倒三角形,hollow down-pointing small triangle,hollowdown-pointingsmalltriangle	down-pointing,hollow,small,triangle
+◁	空心左指三角形,hollow left-pointing triangle,hollowleft-pointingtriangle	hollow,left-pointing,triangle
+◂	實心左指小三角形,filled left-pointing small triangle,filledleft-pointingsmalltriangle	filled,left-pointing,small,triangle
+◃	空心左指小三角形,hollow left-pointing small triangle,hollowleft-pointingsmalltriangle	hollow,left-pointing,small,triangle
+◄	實心左指指標,filled left-pointing pointer,filledleft-pointingpointer	filled,left-pointing,pointer
+◅	空心左指指標,hollow left-pointing pointer,hollowleft-pointingpointer	hollow,left-pointing,pointer
+◆	實心菱形,filled diamond,filleddiamond	diamond,filled
+◇	空心菱形,hollow diamond,hollowdiamond	diamond,hollow
+◈	空心菱形內有實心菱形,hollow diamond containing filled diamond,hollowdiamondcontainingfilleddiamond	containing,diamond,filled,hollow
+◉	空心圓內有實心圓,hollow circle containing filled circle,hollowcirclecontainingfilledcircle	cicles,circle,circled,concentric,containing,dot,filled,fisheye,hollow,ward
+◊	菱形,lozenge	鑽石,diamond,rhombus
+○	空心圓,hollow circle,hollowcircle	圓,環,circle,hollow,ring
+◌	點線圓形,dotted circle,dottedcircle	circle,dotted
+◍	圓形內填滿垂直線,circle with vertical fill,circlewithverticalfill	circle,fill,vertical,with
+◎	同心圓,concentric circles,concentriccircles	circle,circles,concentric,double,target
+●	實心圓,filled circle,filledcircle	圓,circle,filled
+◐	圓形左半填滿,circle left half filled,circlelefthalffilled	circle,filled,half,left
+◑	圓形右半填滿,circle right half filled,circlerighthalffilled	circle,filled,half,right
+◒	圓形下半填滿,circle lower half filled,circlelowerhalffilled	circle,filled,half,lower
+◓	圓形上半填滿,circle upper half filled,circleupperhalffilled	circle,filled,half,upper
+◔	圓形右上象限填滿,circle upper right quadrant filled,circleupperrightquadrantfilled	circle,filled,quadrant,right,upper
+◕	圓形左上象限未填滿,circle all but upper left quadrant filled,circleallbutupperleftquadrantfilled	all,but,circle,filled,left,quadrant,upper
+◖	實心左半圓,left half filled circle,lefthalffilledcircle	circle,filled,half,left
+◗	實心右半圓,right half filled circle,righthalffilledcircle	circle,filled,half,right
+◘	反白項目符號,inverse bullet,inversebullet	bullet,inverse
+◙	實心方塊內有空心圓,filled square containing hollow circle,filledsquarecontaininghollowcircle	circle,containing,filled,hollow,inverse,square
+◜	左上象限圓弧,upper left quadrant circular arc,upperleftquadrantcirculararc	arc,circular,left,quadrant,upper
+◝	右上象限圓弧,upper right quadrant circular arc,upperrightquadrantcirculararc	arc,circular,quadrant,right,upper
+◞	右下象限圓弧,lower right quadrant circular arc,lowerrightquadrantcirculararc	arc,circular,lower,quadrant,right
+◟	左下象限圓弧,lower left quadrant circular arc,lowerleftquadrantcirculararc	arc,circular,left,lower,quadrant
+◠	上半圓,upper half circle,upperhalfcircle	circle,half,upper
+◡	下半圓,lower half circle,lowerhalfcircle	circle,half,lower
+◢	實心右下三角形,filled lower right triangle,filledlowerrighttriangle	filled,lower,right,triangle
+◣	實心左下三角形,filled lower left triangle,filledlowerlefttriangle	filled,left,lower,triangle
+◤	實心左上三角形,filled upper left triangle,filledupperlefttriangle	filled,left,triangle,upper
+◥	實心右上三角形,filled upper right triangle,filledupperrighttriangle	filled,right,triangle,upper
+◦	空心項目符號,hollow bullet,hollowbullet	bullet,hollow
+◯	大空心圓,large hollow circle,largehollowcircle	圓,環,circle,hollow,large,ring
+◳	空心方塊右上象限,hollow square upper right quadrant,hollowsquareupperrightquadrant	hollow,quadrant,right,square,upper
+◷	空心圓右上象限,hollow circle with upper right quadrant,hollowcirclewithupperrightquadrant	circle,hollow,quadrant,right,upper,with
+◿	右下三角形,lower right triangle,lowerrighttriangle	lower,right,triangle
+♪	八分音符,eighth note,eighthnote	音樂,音符,eighth,music,note
+♭	降記號,flat	符號,音樂,bemolle,music,note
+♯	升記號,sharp	符號,音樂,dièse,diesis,music,note
+⨧	加號下標 2,plus subscript two,plussubscripttwo	plus,subscript,two
+⨯	向量外積,vector cross product,vectorcrossproduct	cross,product,vector
+⨼	內積,interior product,interiorproduct	interior,product
+⩣	邏輯或雙下横線,logical or double underbar,logicalordoubleunderbar	double,logical,or,underbar
+⩽	小於斜等號,less-than slanted equal,less-thanslantedequal	equal,less-than,slanted
+⪍	小於在相似等上方,less-than above similar equal,less-thanabovesimilarequal	above,equal,less-than,similar
+⪚	雙線等號大於,double-line equal greater-than,double-lineequalgreater-than	double-line,equal,greater-than,inequality,mathematics
+⪺	後接於在幾乎不等於上,succeeds above not almost equal,succeedsabovenotalmostequal	above,almost,equal,not,succeeds
+、	頓號,ideographic comma,ideographiccomma	表意,comma,ideographic
+。	句號,ideographic period,ideographicperiod	全形句號,句點,full,ideographic,period,stop
+〈	左單書名號,open angle bracket,openanglebracket	單書名號,書名號,篇名號,angle,bracket,brackets,chevron,diamond,open,pointy,tuple
+〉	右單書名號,close angle bracket,closeanglebracket	單書名號,書名號,篇名號,angle,bracket,brackets,chevron,close,diamond,pointy,tuple
+《	左雙書名號,open double angle bracket,opendoubleanglebracket	書名號,雙書名號,angle,bracket,double,open
+》	右雙書名號,close double angle bracket,closedoubleanglebracket	書名號,雙書名號,angle,bracket,close,double
+「	上引號,open corner bracket,opencornerbracket	引號,bracket,corner,open
+」	下引號,close corner bracket,closecornerbracket	引號,bracket,close,corner
+『	雙上引號,open hollow corner bracket,openhollowcornerbracket	雙引號,bracket,corner,hollow,open
+』	雙下引號,close hollow corner bracket,closehollowcornerbracket	雙引號,bracket,close,corner,hollow
+【	左方頭括號,open black lens bracket,openblacklensbracket	夾注號,實心方頭括號,方頭括號,black,bracket,lens,lenticular,open
+】	右方頭括號,close black lens bracket,closeblacklensbracket	夾注號,實心方頭括號,方頭括號,black,bracket,close,lens,lenticular
+〔	左六角括號,open tortoise shell bracket,opentortoiseshellbracket	六角括弧,六角括號,bracket,open,shell,tortoise
+〕	右六角括號,close tortoise shell bracket,closetortoiseshellbracket	六角括弧,六角括號,左六角括號,bracket,close,shell,tortoise
+〖	左空心方頭括號,open hollow lens bracket,openhollowlensbracket	括號,方頭括號,空心方頭括號,bracket,hollow,lens,lenticular,open
+〗	右空心方頭括號,close hollow lens bracket,closehollowlensbracket	括號,方頭括號,空心方頭括號,bracket,close,hollow,lens,lenticular
+・	片假名中點,katakana middle dot,katakanamiddledot	中點,片假名,間隔號,dot,dots,interpunct,katakana,middle,middot
+﷼	里亞爾,rial	currency
+🦰	紅髮,red hair,redhair	薑黃,ginger,hair,red,redhead
+🦱	卷髮,curly hair,curlyhair	圓蓬,捲髮,長捲髮,afro,curly,hair,ringlets
+🦲	禿頭,bald	光頭,剃頭,化療,沒頭髮,chemotherapy,hair,hairless,no,shaven
+🦳	白髮,white hair,whitehair	灰色,白色,老,頭髮,gray,hair,old,white
+😀	笑臉,grinning face,grinningface	微笑,欣喜,笑容,臉,露齒而笑,cheerful,cheery,face,grin,grinning,happy,laugh,nice,smile,smiling,teeth
+😃	大笑,grinning face with big eyes,grinningfacewithbigeyes	呵呵,咧嘴大笑,哈哈,笑臉,臉,awesome,big,eyes,face,grin,grinning,happy,mouth,open,smile,smiling,teeth,yay
+😄	呵呵,grinning face with smiling eyes,grinningfacewithsmilingeyes	哈哈,笑臉,臉,eye,eyes,face,grin,grinning,happy,laugh,lol,mouth,open,smile,smiling
+😁	嘻嘻,beaming face with smiling eyes,beamingfacewithsmilingeyes	笑臉,笑顏逐開,臉,露齒而笑,beaming,eye,eyes,face,grin,grinning,happy,nice,smile,smiling,teeth
+😆	狂笑,grinning squinting face,grinningsquintingface	呵呵,哈哈,好笑,笑口大開,笑臉,臉,closed,eyes,face,grinning,haha,hahaha,happy,laugh,lol,mouth,open,rofl,smile,smiling,squinting
+😅	汗,grinning face with sweat,grinningfacewithsweat	冒冷汗,笑臉冒冷汗,緊張,臉,苦笑,cold,dejected,excited,face,grinning,mouth,nervous,open,smile,smiling,stress,stressed,sweat
+🤣	笑翻了,rolling on the floor laughing,rollingonthefloorlaughing	lol,哭笑不得,捧腹,笑,笑到眼淚出來,翻,臉,crying,face,floor,funny,haha,happy,hehe,hilarious,joy,laugh,lmao,lol,rofl,roflmao,rolling,tear
+😂	感動,face with tears of joy,facewithtearsofjoy	呵呵,哈哈,哭笑不得,喜極而泣,大笑,好笑,極度滑稽,滑稽,臉,crying,face,feels,funny,haha,happy,hehe,hilarious,joy,laugh,lmao,lol,rofl,roflmao,tear
+🙂	呆呆笑,slightly smiling face,slightlysmilingface	微笑,快樂,笑臉,臉,face,happy,slightly,smile,smiling
+🙃	顛倒臉,upside-down face,upside-downface	亂了套,臉,臉上下顛倒,face,hehe,smile,upside-down
+🫠	融化的臉,melting face,meltingface	哈哈,大笑,尷尬,液態的臉,溶解的臉,炎熱,熱,融化,融化中,諷刺,disappear,dissolve,embarrassed,face,haha,heat,hot,liquid,lol,melt,melting,sarcasm,sarcastic
+🫫	裂開的臉,cracking face,crackingface	崩塌,掩蓋,揭開,破碎,緊張,變形,韌性,breaking,crumbling,masking,resilience,reveal,tension,transformation
+😉	眨眼,winking face,winkingface	傷心,臉,表情,調情,face,flirt,heartbreaker,sexy,slide,tease,wink,winking,winks
+😊	微笑,smiling face with smiling eyes,smilingfacewithsmilingeyes	眼睛也在笑,笑臉,臉,blush,eye,eyes,face,glad,satisfied,smile,smiling
+😇	天使笑臉,smiling face with halo,smilingfacewithhalo	光暈,天真無邪,純真笑臉,臉,angel,angelic,angels,blessed,face,fairy,fairytale,fantasy,halo,happy,innocent,peaceful,smile,smiling,spirit,tale
+🥰	三個愛心的笑臉,smiling face with hearts,smilingfacewithhearts	一見鐘情,三顆心的笑臉,喜歡,愛,愛慕,戀愛了,我愛你,笑,笑臉,臉,迷戀,3,adore,crush,face,heart,hearts,ily,love,romance,smile,smiling,you
+😍	花痴,smiling face with heart-eyes,smilingfacewithheart-eyes	心花怒放,戀愛中,臉,143,bae,eye,face,feels,heart-eyes,hearts,ily,kisses,love,romance,romantic,smile,xoxo
+🤩	眼冒星星,star-struck	星星,滿眼星光,眼睛,笑臉,臉,讚嘆,追星,露齒笑,excited,eyes,face,grinning,smile,star,starry-eyed,wow
+😘	親親飛吻,face blowing a kiss,faceblowingakiss	女朋友,我愛你,擁抱親吻,男朋友,臉,親親,飛吻,adorbs,bae,blowing,face,flirt,heart,ily,kiss,love,lover,miss,muah,romantic,smooch,xoxo,you
+😗	親親,kissing face,kissingface	嘟嘴,我愛你,擁抱親吻,臉,表情,親嘴,親臉,143,date,dating,face,flirt,ily,kiss,love,smooch,smooches,xoxo,you
+☺️	輕鬆笑臉,smiling face,smilingface	快樂,放鬆一笑,臉,face,happy,outlined,relaxed,smile,smiling
+😚	瞇眼親親,kissing face with closed eyes,kissingfacewithclosedeyes	臉,親親,閉眼親吻,143,bae,blush,closed,date,dating,eye,eyes,face,flirt,ily,kisses,kissing,smooches,xoxo
+😙	笑臉親親,kissing face with smiling eyes,kissingfacewithsmilingeyes	笑著親臉,臉,親親,143,closed,date,dating,eye,eyes,face,flirt,ily,kiss,kisses,kissing,love,night,smile,smiling
+🥲	微笑帶淚,smiling face with tear,smilingfacewithtear	感動,感恩,感激,流淚,淚,痛苦,表情符號,開心,驕傲,高興,鬆一口氣,face,glad,grateful,happy,joy,pain,proud,relieved,smile,smiley,smiling,tear,touched
+😋	口水,face savoring food,facesavoringfood	回味,夠味,好吃,臉,delicious,eat,face,food,full,hungry,savor,smile,smiling,tasty,um,yum,yummy
+😛	嘿嘿,face with tongue,facewithtongue	吐舌頭,臉,awesome,cool,face,nice,party,stuck-out,sweet,tongue
+😜	吐舌頭,winking face with tongue,winkingfacewithtongue	嘿嘿,眨眼吐舌,臉,頑皮,crazy,epic,eye,face,funny,joke,loopy,nutty,party,stuck-out,tongue,wacky,weirdo,wink,winking,yolo
+🤪	發瘋,zany face,zanyface	大小眼,瘋狂的臉,瘋臉,crazy,eye,eyes,face,goofy,large,small,zany
+😝	眨眼吐舌頭,squinting face with tongue,squintingfacewithtongue	OMG,吐舌頭,嘿嘿,我的媽,臉,closed,eye,eyes,face,gross,horrible,omg,squinting,stuck-out,taste,tongue,whatever,yolo
+🤑	發財,money-mouth face,money-mouthface	臉,見錢眼開,face,money,money-mouth,mouth,paid
+🤗	抱抱,smiling face with open hands,smilingfacewithopenhands	擁抱,臉,face,hands,hug,hugging,open,smiling
+🤭	手蓋住嘴巴,face with hand over mouth,facewithhandovermouth	傻笑,咯咯,哎喲,掩嘴笑,驚喜,face,giggle,giggling,hand,mouth,oops,realization,secret,shock,sudden,surprise,whoops
+🫢	張眼摀嘴的臉,face with open eyes and hand over mouth,facewithopeneyesandhandovermouth	不敢相信,倒抽氣,嚇到,天啊,尷尬,敬畏,說不出話,驚嚇,驚奇,驚訝,amazement,awe,disbelief,embarrass,eyes,face,gasp,hand,mouth,omg,open,over,quiet,scared,shock,surprise
+🫣	一眼偷看的臉,face with peeking eye,facewithpeekingeye	偷看,偷瞄,凝視,害怕,害羞,注視,窺視,著迷,躲藏,躲起來,難為情,captivated,embarrass,eye,face,hide,hiding,peek,peeking,peep,scared,shy,stare
+🤫	噓,shushing face,shushingface	安靜,face,quiet,shh,shush,shushing
+🤔	思考,thinking face,thinkingface	沈思,臉,表情,chin,consider,face,hmm,ponder,pondering,thinking,wondering
+🫡	敬禮的臉,saluting face,salutingface	尊重,敬禮,是,是的,祝好運,遵命,部隊,陽光,face,good,luck,OK,respect,salute,saluting,sir,troops,yes
+🤐	閉嘴,zipper-mouth face,zipper-mouthface	不能講,住嘴,嘴上拉鍊,臉,face,keep,mouth,quiet,secret,shut,zip,zipper,zipper-mouth
+🤨	挑眉驚訝,face with raised eyebrow,facewithraisedeyebrow	不相信,不贊同,意外,懷疑,提眉,揚眉,臉,disapproval,disbelief,distrust,emoji,eyebrow,face,hmm,mild,raised,skeptic,skeptical,skepticism,surprise,what
+😐	無語,neutral face,neutralface	無反應,臉,表情,面無表情,awkward,blank,deadpan,expressionless,face,fine,jealous,meh,neutral,oh,shade,straight,unamused,unhappy,unimpressed,whatever
+😑	面無表情,expressionless face,expressionlessface	撲克臉,無語,臉,awkward,dead,expressionless,face,fine,inexpressive,jealous,meh,not,oh,omg,straight,uh,unhappy,unimpressed,whatever
+😶	沉默,face without mouth,facewithoutmouth	安靜,無嘴的臉,無語,臉,表情,面無表親,awkward,blank,expressionless,face,mouth,mouthless,mute,quiet,secret,silence,silent,speechless
+🫥	虛線的臉,dotted line face,dottedlineface	內向,失望,沮喪,無所謂,躲起來,透明人,隨便,隱形,depressed,disappear,dotted,face,hidden,hide,introvert,invisible,line,meh,whatever,wtv
+😶‍🌫️	茫茫然,face in clouds,faceinclouds	一頭霧水,absentminded,clouds,face,fog,head
+😏	冷笑,smirking face,smirkingface	假笑,臉,boss,dapper,face,flirt,homie,kidding,leer,shade,slick,sly,smirk,smug,snicker,suave,suspicious,swag
+😒	不高興,unamused face,unamusedface	不開心,嫉妒,臉,...,bored,face,fine,jealous,jel,jelly,pissed,smh,ugh,uhh,unamused,unhappy,weird,whatever
+🙄	翻白眼,face with rolling eyes,facewithrollingeyes	不屑,臉,鄙視,隨便,eyeroll,eyes,face,rolling,shade,ugh,whatever
+😬	咬牙,grimacing face,grimacingface	咬牙切齒,臉,露齒而笑,鬼臉,awk,awkward,dentist,face,grimace,grimacing,grinning,smile,smiling
+😮‍💨	鬆一口氣,face exhaling,faceexhaling	倒抽一口氣,吹,吹氣,呻吟,嘆氣,累,表情符號,blow,blowing,exhale,exhaling,exhausted,face,gasp,groan,relief,sigh,smiley,smoke,whisper,whistle
+🤥	鼻子變長了,lying face,lyingface	小木偶,臉,說謊,變,長,鼻,face,liar,lie,lying,pinocchio
+🫨	動搖的表情,shaking face,shakingface	動搖,地震,抖動,搖動,表情,震動,crazy,daze,earthquake,face,omg,panic,shaking,shock,surprise,vibrate,whoa,wow
+🙂‍↔️	左右搖頭,head shaking horizontally,headshakinghorizontally	head,horizontally,no,shake,shaking
+🙂‍↕️	上下點頭,head shaking vertically,headshakingvertically	head,nod,shaking,vertically,yes
+😌	鬆了口氣,relieved face,relievedface	放下心,放鬆,臉,解脫,calm,face,peace,relief,relieved,zen
+😔	沉思,pensive face,pensiveface	思考,深思,臉,awful,bored,dejected,died,disappointed,face,losing,lost,pensive,sad,sucks
+😪	睏,sleepy face,sleepyface	打瞌睡,掉淚,臉,面臉倦容,crying,face,good,night,sad,sleep,sleeping,sleepy,tired
+🤤	流口水,drooling face,droolingface	口,垂涎,水,流,臉,drooling,face
+😴	睡著了,sleeping face,sleepingface	夜裏,小歇,想睡,打呼,打瞌睡,晚安,睡臉,累了,臉,bed,bedtime,face,good,goodnight,nap,night,sleep,sleeping,tired,whatever,yawn,zzz
+🫩	臉上有眼袋,face with bags under eyes,facewithbagsundereyes	疲勞的,睏了,筋疲力盡,bags,bored,exhausted,eyes,face,fatigued,late,sleepy,tired,weary
+😷	口罩,face with medical mask,facewithmedicalmask	戴口罩的臉,牙醫,生病,病菌,皮膚科,臉,醫生,cold,dentist,dermatologist,doctor,dr,face,germs,mask,medical,medicine,sick
+🤒	含溫度計,face with thermometer,facewiththermometer	溫度計,生病,臉,face,ill,sick,thermometer
+🤕	包繃帶,face with head-bandage,facewithhead-bandage	受傷,臉,頭綁繃帶的臉,bandage,face,head-bandage,hurt,injury,ouch
+🤢	想吐,nauseated face,nauseatedface	吐,噁心,想,臉,face,gross,nasty,nauseated,sick,vomit
+🤮	狂吐中,face vomiting,facevomiting	吐,吐臉,嘔吐,噁心,病懨懨,難受,barf,ew,face,gross,puke,sick,spew,throw,up,vomit,vomiting
+🤧	打噴嚏,sneezing face,sneezingface	保重,噴,嚏,感冒,打,臉,face,fever,flu,gesundheit,sick,sneeze,sneezing
+🥵	熱臉,hot face,hotface	中暑,冒汗,吐舌,好熱,死去,流汗,熱,發熱,發燒,臉,臉紅,dying,face,feverish,heat,hot,panting,red-faced,stroke,sweating,tongue
+🥶	冷臉,cold face,coldface	冰凍,冷,冷面,凍傷,凍瘡,很冷,結霜,臉,臉色發青,藍色,藍色的臉,blue,blue-faced,cold,face,freezing,frostbite,icicles,subzero,teeth
+🥴	頭昏眼花,woozy face,woozyface	喝多了,喝醉,嘴巴波浪,大小眼,微醺,波浪嘴,雙眼不平,頭昏,頭暈,dizzy,drunk,eyes,face,intoxicated,mouth,tipsy,uneven,wavy,woozy
+😵	頭暈目眩,face with crossed-out eyes,facewithcrossed-outeyes	困惑,臉,表情,頭昏,crossed-out,dead,dizzy,eyes,face,feels,knocked,out,sick,tired
+😵‍💫	目眩頭暈,face with spiral eyes,facewithspiraleyes	不懂,催眠,呃,哇,困惑,天啊,暈,暈眩,煩惱,眩暈,頭暈,confused,dizzy,eyes,face,hypnotized,omg,smiley,spiral,trouble,whoa,woah,woozy
+🤯	一個頭兩個大,exploding head,explodinghead	爆炸頭,驚嚇,blown,explode,exploding,head,mind,mindblown,no,shocked,way
+🤠	牛仔,cowboy hat face,cowboyhatface	仔,牛,臉,cowboy,cowgirl,face,hat
+🥳	慶祝的表情,partying face,partyingface	喝采,帽子,慶祝,歡呼,派對,生日,紙喇叭,臉,興奮,bday,birthday,celebrate,celebration,excited,face,happy,hat,hooray,horn,party,partying
+🥸	假扮的臉,disguised face,disguisedface	人,假扮,假鼻子,偽裝,眉毛,眼鏡,間諜,鬍子,disguise,eyebrow,face,glasses,incognito,moustache,mustache,nose,person,spy,tache,tash
+😎	墨鏡,smiling face with sunglasses,smilingfacewithsunglasses	太陽眼鏡,戴著墨鏡的笑臉,眼鏡,臉,自吹自擂,酷,awesome,beach,bright,bro,chilling,cool,face,rad,relaxed,shades,slay,smile,style,sunglasses,swag,win
+🤓	搞怪,nerd face,nerdface	宅,怪人,當阿宅,臉,brainy,clever,expert,face,geek,gifted,glasses,intelligent,nerd,smart
+🧐	單片眼鏡,face with monocle,facewithmonocle	古板臉,奢華,有錢人,病厭厭,老古板,classy,face,fancy,monocle,rich,stuffy,wealthy
+😕	困擾,confused face,confusedface	不確定,困惑面容,臉,面有難色,befuddled,confused,confusing,dunno,face,frown,hm,meh,not,sad,sorry,sure
+🫤	歪嘴的臉,face with diagonal mouth,facewithdiagonalmouth	不確定,受挫,困惑,失望,懷疑,挫折,無所謂,疑惑,隨便,confused,confusion,diagonal,disappointed,doubt,doubtful,face,frustrated,frustration,meh,mouth,skeptical,unsure,whatever,wtv
+😟	擔心,worried face,worriedface	憂心忡忡,臉,anxious,butterflies,face,nerves,nervous,sad,stress,stressed,surprised,worried,worry
+🙁	不開心,slightly frowning face,slightlyfrowningface	壞心情,微慍,皺眉,臉,face,frown,frowning,sad,slightly
+☹️	不滿意,frowning face,frowningface	不爽,悲哀,皺眉,臉,face,frown,frowning,sad
+😮	驚訝,face with open mouth,facewithopenmouth	不可能,啊,我不信,臉,believe,face,forgot,mouth,omg,open,shocked,surprised,sympathy,unbelievable,unreal,whoa,wow,you
+😯	哦,hushed face,hushedface	意外,臉,說不出話來,驚訝,epic,face,hushed,omg,stunned,surprised,whoa,woah
+😲	震驚,astonished face,astonishedface	怎麼可能,我的天,臉,驚,astonished,cost,face,no,omg,shocked,totally,way
+😳	愛慕,flushed face,flushedface	不可置信,太扯了,害羞,怎麼可能,臉,臉紅,茫然,amazed,awkward,crazy,dazed,dead,disbelief,embarrassed,face,flushed,geez,heat,hot,impressed,jeez,what,wow
+🫪	變形的臉,distorted face,distortedface	恐慌,慌張,焦慮,脆弱,腫脹,驚喜,驚嚇,anxiety,bloated,panic,shocked,surprised,vulnerable
+🥺	請求的臉,pleading face,pleadingface	大眼睛,懇求,拜託,求求你,無辜臉,請求臉孔,begging,big,eyes,face,mercy,not,pleading,please,pretty,puppy,sad,why
+🥹	強忍淚水的臉,face holding back tears,faceholdingbacktears	仰慕,傷心,哭泣,喜極而泣,悲傷,感受,感激,感謝,抗拒,拜託,生氣,窩心,難為情,難過,驕傲,admiration,aww,back,cry,embarrassed,face,feelings,grateful,gratitude,holding,joy,please,proud,resist,sad,tears
+😦	啊,frowning face with open mouth,frowningfacewithopenmouth	始料未及,張嘴皺眉,目瞪口呆,臉,caught,face,frown,frowning,guard,mouth,open,scared,scary,surprise,what,wow
+😧	痛,anguished face,anguishedface	痛苦,臉,難受,anguished,face,forgot,scared,scary,stressed,surprise,unhappy,what,wow
+😨	可怕,fearful face,fearfulface	害怕,幾乎落淚的臉,憂心,責備,afraid,anxious,blame,face,fear,fearful,scared,worried
+😰	冒汗,anxious face with sweat,anxiousfacewithsweat	發冷,緊張,臉色發青,面有菜色,anxious,blue,cold,eek,face,mouth,nervous,open,rushed,scared,sweat,yikes
+😥	流汗,sad but relieved face,sadbutrelievedface	倖免於難,失望卻解脫,好險,沮喪,臉,鬆了口氣,anxious,call,close,complicated,disappointed,face,not,relieved,sad,sweat,time,whew
+😢	淚,crying face,cryingface	哭臉,想念,流淚,糟透了,臉,awful,cry,crying,face,feels,miss,sad,tear,triste,unhappy
+😭	哭,loudly crying face,loudlycryingface	哭臉,大哭,淚,淚流滿面,臉,bawling,cry,crying,face,loudly,sad,sob,tear,tears,unhappy
+😱	嚇死了,face screaming in fear,facescreaminginfear	尖叫,恐怖,驚叫,epic,face,fear,fearful,munch,scared,scream,screamer,screaming,shocked,surprised,woah
+😖	困惑,confounded face,confoundedface	侷促不安,滿臉困惑,焦頭爛額,臉,annoyed,confounded,confused,cringe,distraught,face,feels,frustrated,mad,sad
+😣	痛苦,persevering face,perseveringface	堅忍,專心,忍痛中,忍耐,臉,頭痛,concentrate,concentration,face,focus,headache,persevere,persevering
+😞	失望,disappointed face,disappointedface	很糟,沮喪,臉,輸了,awful,blame,dejected,disappointed,face,fail,losing,sad,unhappy
+😓	冷汗,downcast face with sweat,downcastfacewithsweat	冒冷汗的臉,臉,表情,close,cold,downcast,face,feels,headache,nervous,sad,scared,sweat,yikes
+😩	weary face,wearyface	疲勞,疲憊,累,臉,crying,face,fail,feels,hungry,mad,nooo,sad,sleepy,tired,unhappy,weary
+😫	累,tired face,tiredface	嘆氣,滿臉倦容,疲勞,疲憊,臉,cost,face,feels,nap,sad,sneeze,tired
+🥱	呵欠,yawning face,yawningface	小睡,想睡,想睡的臉,晚上,無聊,疲勞,瞌睡連連,都好,bedtime,bored,face,goodnight,nap,night,sleep,sleepy,tired,whatever,yawn,yawning,zzz
+😤	傲慢,face with steam from nose,facewithsteamfromnose	怒氣沖沖,揚眉吐氣,氣瘋了,生氣,發怒,臉,anger,angry,face,feels,fume,fuming,furious,fury,mad,nose,steam,triumph,unhappy,won
+😡	生氣,enraged face,enragedface	怒,漲紅了臉,發火,發飆,臉,anger,angry,enraged,face,feels,mad,maddening,pouting,rage,red,shade,unhappy,upset
+😠	不爽,angry face,angryface	火大,生氣,臉,責怪,anger,angry,blame,face,feels,frustrated,mad,maddening,rage,shade,unhappy,upset
+🤬	嘴上有符號的表情,face with symbols on mouth,facewithsymbolsonmouth	不爽,發怒,發誓,詛咒,censor,cursing,cussing,face,mad,mouth,pissed,swearing,symbols
+😈	惡魔的笑,smiling face with horns,smilingfacewithhorns	邪惡的笑,陰暗地笑,demon,devil,evil,face,fairy,fairytale,fantasy,horns,purple,shade,smile,smiling,tale
+👿	惡魔,angry face with horns,angryfacewithhorns	怒氣惡臉,臉,表情,邪惡,angry,demon,devil,evil,face,fairy,fairytale,fantasy,horns,imp,mischievous,purple,shade,tale
+💀	骷髏頭,skull	怪物,頭骨,骷髏,body,dead,death,face,fairy,fairytale,lmao,monster,tale,yolo
+☠️	交叉骷髏頭,skull and crossbones,skullandcrossbones	死亡,海盜,頭殼,骷髏頭,bone,crossbones,dead,death,face,monster,skull
+💩	大便,pile of poo,pileofpoo	便便,臭臭,bs,comic,doo,dung,face,fml,monster,pile,poo,poop,smelly,smh,stink,stinks,stinky,turd
+🤡	小丑,clown face,clownface	丑,小,臉,clown,face
+👹	魔鬼,ogre	妖怪,惡鬼,表情,面具,食人巨妖,creature,devil,face,fairy,fairytale,fantasy,mask,monster,scary,tale
+👺	天狗,goblin	妖怪,小妖怪,怪物,面具,angry,creature,face,fairy,fairytale,fantasy,mask,mean,monster,tale
+👻	鬼,ghost	幽靈,萬聖節,鬧鬼,鬼臉,boo,creature,excited,face,fairy,fairytale,fantasy,halloween,haunting,monster,scary,silly,tale
+👽	外星人,alien	ET,幽浮,creature,extraterrestrial,face,fairy,fairytale,fantasy,monster,space,tale,ufo
+👾	怪物,alien monster,alienmonster	外星怪物,幽浮,電玩,alien,creature,extraterrestrial,face,fairy,fairytale,fantasy,game,gamer,games,monster,pixelated,space,tale,ufo
+🤖	機器人,robot	face,monster
+😺	哈哈,grinning cat,grinningcat	呵呵,笑口大開,笑口常開,笑臉,animal,cat,face,grinning,mouth,open,smile,smiling
+😸	微笑的貓臉,grinning cat with smiling eyes,grinningcatwithsmilingeyes	笑臉,animal,cat,eye,eyes,face,grin,grinning,smile,smiling
+😹	感動的貓臉,cat with tears of joy,catwithtearsofjoy	又哭又笑,喜極而泣,臉,animal,cat,face,joy,laugh,laughing,lol,tear,tears
+😻	花痴的貓臉,smiling cat with heart-eyes,smilingcatwithheart-eyes	心眼的貓臉,心花怒放,臉,animal,cat,eye,face,heart,heart-eyes,love,smile,smiling
+😼	微笑貓臉,cat with wry smile,catwithwrysmile	冷嘲,動物,嘲笑的貓臉,嘲諷,笑,臉,貓,animal,cat,face,ironic,smile,wry
+😽	親親的貓臉,kissing cat,kissingcat	動物,臉,親親,閉眼親親的貓臉,animal,cat,closed,eye,eyes,face,kiss,kissing
+🙀	累的貓臉,weary cat,wearycat	意外,疲勞,疲憊,累,animal,cat,face,oh,surprised,weary
+😿	哭的貓臉,crying cat,cryingcat	動物,哭,哭臉,淚,臉,animal,cat,cry,crying,face,sad,tear
+😾	生氣的貓臉,pouting cat,poutingcat	噘嘴的貓臉,怒,生氣,發火,發飆,animal,cat,face,pouting
+🙈	非禮勿視,see-no-evil monkey,see-no-evilmonkey	不看,動物,我的天,遮眼,embarrassed,evil,face,forbidden,forgot,gesture,hide,monkey,no,omg,prohibited,scared,secret,smh,watch
+🙉	非禮勿聽,hear-no-evil monkey,hear-no-evilmonkey	不聽,不許聽,秘密,遮耳,animal,ears,evil,face,forbidden,gesture,hear,listen,monkey,no,not,prohibited,secret,shh,tmi
+🙊	非禮勿言,speak-no-evil monkey,speak-no-evilmonkey	動物,摀嘴,禁言,animal,evil,face,forbidden,gesture,monkey,no,not,oops,prohibited,quiet,secret,speak,stealth
+💌	情書,love letter,loveletter	情人節,愛的箴言,heart,letter,love,mail,romance,valentine
+💘	丘比特,heart with arrow,heartwitharrow	愛,愛神的箭,戀愛,143,adorbs,arrow,cupid,date,emotion,heart,ily,love,romance,valentine
+💝	愛的禮物,heart with ribbon,heartwithribbon	情人節,送你一顆心,143,anniversary,emotion,heart,ily,kisses,ribbon,valentine,xoxo
+💖	開心,sparkling heart,sparklingheart	吻,放閃,晚安,閃亮,143,emotion,excited,good,heart,ily,kisses,morning,night,sparkle,sparkling,xoxo
+💗	心動,growing heart,growingheart	心撲通跳,我愛你,緊張,143,emotion,excited,growing,heart,heartpulse,ily,kisses,muah,nervous,pulse,xoxo
+💓	心跳,beating heart,beatingheart	心,愛,愛心跳動,143,beating,cardio,emotion,heart,heartbeat,ily,love,pulsating,pulse
+💞	心之舞,revolving hearts,revolvinghearts	我愛你,舞動的心,週年紀念,143,adorbs,anniversary,emotion,heart,hearts,revolving
+💕	心心相印,two hearts,twohearts	我愛你,相愛,143,anniversary,date,dating,emotion,heart,hearts,ily,kisses,love,loving,two,xoxo
+💟	心在框框裡,heart decoration,heartdecoration	心在框框裏,心型,我愛你,紫心,143,decoration,emotion,heart,hearth,purple,white
+❣️	心嘆號,heart exclamation,heartexclamation	心型驚嘆號,bang,exclamation,heart,heavy,mark,punctuation
+💔	心碎,broken heart,brokenheart	破碎的心,break,broken,crushed,emotion,heart,heartbroken,lonely,sad
+❤️‍🔥	火熱的心,heart on fire,heartonfire	奉獻,心型,愛,慾望,burn,fire,heart,love,lust,sacred
+❤️‍🩹	療心,mending heart,mendingheart	健康,恢復,療傷,healthier,heart,improving,mending,recovering,recuperating,well
+❤️	愛心,red heart,redheart	心型,emotion,heart,love,red
+🩷	粉紅心,pink heart,pinkheart	可愛,喜歡,心型,愛,粉紅,143,adorable,cute,emotion,heart,ily,like,love,pink,special,sweet
+🧡	橘心,orange heart,orangeheart	心型,橘色,橘色心,143,heart,orange
+💛	黃心,yellow heart,yellowheart	心型,愛,我愛你,143,cardiac,emotion,heart,ily,love,yellow
+💚	綠心,green heart,greenheart	心型,我愛你,143,emotion,green,heart,ily,love,romantic
+💙	藍心,blue heart,blueheart	心型,143,blue,emotion,heart,ily,love,romance
+🩵	淺藍心,light blue heart,lightblueheart	心型,淺藍,藍綠,青綠,143,blue,cute,cyan,emotion,heart,ily,light,like,love,sky,special,teal
+💜	紫心,purple heart,purpleheart	心型,愛,我愛你,143,bestest,emotion,heart,ily,love,purple
+🤎	褐心,brown heart,brownheart	咖啡色,心,愛心,褐,褐色,143,brown,heart
+🖤	黑心,black heart,blackheart	心,邪惡,黑,black,evil,heart,wicked
+🩶	灰色愛心,grey heart,greyheart	心型,暗灰色,灰,石板色,銀,143,emotion,gray,grey,heart,ily,love,silver,slate,special
+🤍	白心,white heart,whiteheart	心,愛心,白,白色,143,heart,white
+💋	唇印,kiss mark,kissmark	吻,性感,約會,親親,dating,emotion,heart,kiss,kissing,lips,mark,romance,sexy
+💯	滿分,hundred points,hundredpoints	100分,絕對,100,a+,agree,clearly,definitely,faithful,fleek,full,hundred,keep,perfect,point,score,TRUE,truth,yup
+💢	怒,anger symbol,angersymbol	火大,爆青筋,anger,angry,comic,mad,symbol,upset
+🫯	打鬥的雲,fight cloud,fightcloud	不同意,戰鬥,搏鬥,爭論,辯論,騷動,鬥毆,argument,brawl,debate,disagreement,fight,ruckus,wrestle
+💥	碰撞,collision	引爆,炸彈,爆炸,bomb,boom,collide,comic,explode
+💫	暈頭轉向,dizzy	星星,流星,頭暈目眩,comic,shining,shooting,star,stars
+💦	出汗,sweat droplets,sweatdroplets	水珠,汗,訓練,comic,drip,droplet,droplets,drops,splashing,squirt,sweat,water,wet,work,workout
+💨	揚塵而去,dashing away,dashingaway	放屁,away,cloud,comic,dash,dashing,fart,fast,go,gone,gotta,running,smoke
+🕳️	洞,hole	坑洞
+💬	對話框,speech balloon,speechballoon	泡泡框,簡訊,輸入,輸入氣球,balloon,bubble,comic,dialog,message,sms,speech,talk,text,typing
+👁️‍🗨️	眼睛對話框,eye in speech bubble,eyeinspeechbubble	對話框,balloon,bubble,eye,speech,witness
+🗨️	黑色對話框,left speech bubble,leftspeechbubble	對話框,balloon,bubble,dialog,left,speech
+🗯️	爆炸對話框,right anger bubble,rightangerbubble	對話框,anger,angry,balloon,bubble,mad,right
+💭	心聲對話框,thought balloon,thoughtballoon	對話框,balloon,bubble,cartoon,cloud,comic,daydream,decisions,dream,idea,invent,invention,realize,think,thoughts,wonder
+💤	睡著,ZZZ	zz,想睡,打呼,滑稽,睡了,累癱了,comic,good,goodnight,night,sleep,sleeping,sleepy,tired
+👋	揮手,waving hand,wavinghand	再見,手,手勢,拜拜,是你嗎,該走了,閃人,bye,cya,g2g,greetings,gtg,hand,hello,hey,hi,later,outtie,ttfn,ttyl,wave,yo,you
+🤚	豎起手掌,raised back of hand,raisedbackofhand	反手,手,手掌,掌,豎,back,backhand,hand,raised
+🖐️	停止,hand with fingers splayed,handwithfingerssplayed	對外張開五指,finger,fingers,hand,raised,splayed,stop
+✋	舉手,raised hand,raisedhand	手,招手,擊掌,5,five,hand,high,raised,stop
+🖖	你好,vulcan salute,vulcansalute	瓦肯式敬禮,finger,hand,hands,salute,Vulcan
+🫱	向右的手,rightwards hand,rightwardshand	伸手,右,右手,向右,手,握,握手,hand,handshake,hold,reach,right,rightward,rightwards,shake
+🫲	向左的手,leftwards hand,leftwardshand	伸手,向左,左,左手,手,握,握手,hand,handshake,hold,left,leftward,leftwards,reach,shake
+🫳	手掌向下,palm down hand,palmdownhand	手,打發,掉了,掉落,撿起,撿起來,放下,趕走,dismiss,down,drop,dropped,hand,palm,pick,shoo,up
+🫴	手掌向上,palm up hand,palmuphand	不知道,來,出示,召喚,告訴我,手,拿,接住,給予,舉起,過來,beckon,catch,come,hand,hold,know,lift,me,offer,palm,tell
+🫷	手向左推,leftwards pushing hand,leftwardspushinghand	停,向左,拒絕,推,擊掌,等一下,block,five,halt,hand,high,hold,leftward,leftwards,pause,push,pushing,refuse,slap,stop,wait
+🫸	手向右推,rightwards pushing hand,rightwardspushinghand	停,向右,拒絕,推,擊掌,等一下,block,five,halt,hand,high,hold,pause,push,pushing,refuse,rightward,rightwards,slap,stop,wait
+👌	OK 手勢,OK hand,OKhand	OK,了解,好,手指,沒問題,當然,awesome,bet,dope,fleek,fosho,got,gotcha,hand,legit,OK,okay,pinch,rad,sure,sweet,three
+🤌	捏手指,pinched fingers,pinchedfingers	什麼,呃,手勢,捏,疑問,等一下,耐心,蛤,閉嘴,fingers,gesture,hand,hold,huh,interrogation,patience,pinched,relax,sarcastic,ugh,what,zip
+🤏	捏,pinching hand,pinchinghand	一點點,小,少量,很少,手指,amount,bit,fingers,hand,little,pinching,small,sort
+✌️	勝利,victory hand,victoryhand	勝利手勢,耶,hand,peace,v,victory
+🤞	祝好運,crossed fingers,crossedfingers	加油,好,祝,運,cross,crossed,finger,fingers,hand,luck
+🫰	食指和拇指交叉的手,hand with index finger and thumb crossed,handwithindexfingerandthumbcrossed	彈響指,愛,愛心,手,昂貴,貴的,錢,crossed,expensive,finger,hand,heart,index,love,money,snap,thumb
+🤟	愛你手勢,love-you gesture,love-yougesture	ILY,三指,愛你,我愛你,手,fingers,gesture,hand,ILY,love,love-you,three,you
+🤘	ROCK,sign of the horns,signofthehorns	手指,搖滾手勢,搖滾精神,繼續搖滾,finger,hand,horns,rock-on,sign
+🤙	打給我,call me hand,callmehand	打,打電話,通電話,電話,call,hand,hang,loose,me,Shaka
+👈	左,backhand index pointing left,backhandindexpointingleft	反手,手,手指向左,指,backhand,finger,hand,index,left,point,pointing
+👉	右,backhand index pointing right,backhandindexpointingright	手,指,指向右方,backhand,finger,hand,index,point,pointing,right
+👆	上,backhand index pointing up,backhandindexpointingup	手,手指,手指向上,指,食指,食指向上,backhand,finger,hand,index,point,pointing,up
+🖕	中指,middle finger,middlefinger	比中指,finger,hand,middle
+👇	下,backhand index pointing down,backhandindexpointingdown	手,手指,指,指頭向下,食指向下,backhand,down,finger,hand,index,point,pointing
+☝️	注意,index pointing up,indexpointingup	提示,提醒,食指,finger,hand,index,point,pointing,this,up
+🫵	食指朝向觀眾,index pointing at the viewer,indexpointingattheviewer	你,對準,您,戳,手,手指,指,指向,at,finger,hand,index,pointing,poke,viewer,you
+👍	讚,thumbs up,thumbsup	OK,好棒,好耶,我喜歡,我愛,拇指,棒,正點,當然,+1,good,hand,like,thumb,up,yes
+👎	遜,thumbs down,thumbsdown	不可以,好爛,拇指向下,-1,bad,dislike,down,good,hand,no,nope,thumb,thumbs
+🫹	拇指向左指,leftwards thumb sign,leftwardsthumbsign	中立,左,握把,這,那,點,grip,left,neutral,point,that,this
+🫺	拇指向右指,rightwards thumb sign,rightwardsthumbsign	中立,右,握把,這,那,點,grip,neutral,point,right,that,this
+✊	拳頭,raised fist,raisedfist	團結,握拳,舉拳,clenched,fist,hand,punch,raised,solidarity
+👊	出拳,oncoming fist,oncomingfist	拳頭,擊拳同意,絕對贊成,absolutely,agree,boom,bro,bruh,bump,clenched,correct,fist,hand,knuckle,oncoming,pound,punch,rock,ttyl
+🤛	握右拳,left-facing fist,left-facingfist	右,拳,握,fist,left-facing,leftwards
+🤜	握左拳,right-facing fist,right-facingfist	左,拳,握,握拳,fist,right-facing,rightwards
+👏	鼓掌,clapping hands,clappinghands	做得好,恭賀,拍手,贊同,applause,approval,awesome,clap,congrats,congratulations,excited,good,great,hand,homie,job,nice,prayed,well,yay
+🙌	歡呼,raising hands,raisinghands	慶祝,舉雙手,celebration,gesture,hand,hands,hooray,praise,raised,raising
+🫶	雙手心形,heart hands,hearthands	愛,愛你,愛心,手,hands,heart,love,you
+👐	攤開手,open hands,openhands	手,雙手,hand,hands,hug,jazz,open,swerve
+🤲	雙手掌朝上,palms up together,palmsuptogether	合掌向上,祈禱,禱告,cupped,dua,hands,palms,pray,prayer,together,up,wish
+🤝	握手,handshake	成交,手,握,講定,agreement,deal,hand,meeting,shake
+🙏	感恩,folded hands,foldedhands	感激,謝謝,阿彌陀佛,雙手合一,appreciate,ask,beg,blessed,bow,cmon,five,folded,gesture,hand,high,please,pray,thanks,thx
+✍️	寫,writing hand,writinghand	手寫,書寫,記錄,hand,write,writing
+💅	指甲油,nail polish,nailpolish	修指甲,沒事了,無聊,美甲,bored,care,cosmetics,done,makeup,manicure,nail,polish,whatever
+🤳	自拍,selfie	拍,相機,自,camera,phone
+💪	肌肉,flexed biceps,flexedbiceps	二頭肌,強壯,arm,beast,bench,biceps,bodybuilder,bro,curls,flex,gains,gym,jacked,muscle,press,ripped,strong,weightlift
+🦾	機械手臂,mechanical arm,mechanicalarm	義肢,行動不便,accessibility,arm,mechanical,prosthetic
+🦿	機械腳,mechanical leg,mechanicalleg	義肢,行動不便,accessibility,leg,mechanical,prosthetic
+🦵	腿,leg	四肢,曲腿,腳,膝蓋,踢,bent,foot,kick,knee,limb
+🦶	腳,foot	腳踝,跺腳,踢,踩,ankle,feet,kick,stomp
+👂	耳朵,ear	傾聽,聽,身體部位,body,ears,hear,hearing,listen,listening,sound
+🦻	戴助聽器的耳朵,ear with hearing aid,earwithhearingaid	耳聾,聽障,行動不便,accessibility,aid,ear,hard,hearing
+👃	鼻子,nose	味道,氣味,聞到,身體部位,body,noses,nosey,odor,smell,smells
+🧠	腦,brain	大腦,聰明,腦袋,intelligent,smart
+🫀	心臟,anatomical heart,anatomicalheart	器官,心,心跳,紅色,脈搏,anatomical,beat,cardiology,heart,heartbeat,organ,pulse,real,red
+🫁	肺,lungs	呼吸,器官,breath,breathe,exhalation,inhalation,lung,organ,respiration
+🦷	牙齒,tooth	牙醫,珍珠色,白色,dentist,pearly,teeth,white
+🦴	骨頭,bone	如願骨,狗,骨架,bones,dog,skeleton,wishbone
+👀	雙眼,eyes	兩隻大眼睛,看,窺視,身體部位,body,eye,face,googly,look,looking,omg,peep,see,seeing
+👁️	眼睛,eye	單眼,身體部位,1,body,one
+👅	舌頭,tongue	吸吮,舔,身體部位,body,lick,slurp
+👄	嘴巴,mouth	口紅,嘴唇,親吻,身體部位,beauty,body,kiss,kissing,lips,lipstick
+🫦	咬唇,biting lip,bitinglip	不舒服,吻,嘴唇,害怕,性感,憂慮,擔憂,焦慮,緊張,anxious,bite,biting,fear,flirt,flirting,kiss,lip,lipstick,nervous,sexy,uncomfortable,worried,worry
+👶	小寶寶,baby	初生兒,小嬰兒,懷孕,臉,babies,children,goo,infant,newborn,pregnant,young
+🧒	小孩,child	兒童,孩子,bright-eyed,grandchild,kid,young,younger
+👦	男孩,boy	bright-eyed,child,grandson,kid,son,young,younger
+👧	女孩,girl	眼睛明亮,眼睛發光,辮子,bright-eyed,child,daughter,granddaughter,kid,Virgo,young,younger,zodiac
+🧑	大人,person	成人,adult
+👱	金髮人	人物,金髮,person blond hair,blond,blond-haired,human,person,personblondhair
+👨	男人,man	兄弟,男,男性,男朋友,adult,bro
+🧔	蓄鬍的人	大鬍男,鬍子,鬍鬚,person beard,beard,bearded,person,whiskers,personbeard
+🧔‍♂️		男人 蓄鬍的人,男人,鬍子,man beard,beard,bearded,man,whiskers,manbeard
+🧔‍♀️		女人 蓄鬍的人,女人,鬍子,woman beard,beard,bearded,whiskers,woman,womanbeard
+👨‍🦰		男人 紅髮,兄弟,男,男人,男性,男朋友,紅髮,man red hair,adult,bro,man,red hair,manredhair,redhair
+👨‍🦱		男人 卷髮,兄弟,卷髮,男,男人,男性,男朋友,man curly hair,adult,bro,curly hair,man,mancurlyhair,curlyhair
+👨‍🦳		男人 白髮,兄弟,男,男人,男性,男朋友,白髮,man white hair,adult,bro,man,white hair,manwhitehair,whitehair
+👨‍🦲		男人 禿頭,兄弟,男,男人,男性,男朋友,禿頭,man bald,adult,bald,bro,man,manbald
+👩	女人,woman	女,女性,adult,lady
+👩‍🦰		女人 紅髮,女,女人,女性,紅髮,woman red hair,adult,lady,red hair,woman,womanredhair,redhair
+🧑‍🦰		大人 紅髮,大人,成人,紅髮,person red hair,adult,person,red hair,personredhair,redhair
+👩‍🦱		女人 卷髮,卷髮,女,女人,女性,woman curly hair,adult,curly hair,lady,woman,womancurlyhair,curlyhair
+🧑‍🦱		大人 卷髮,卷髮,大人,成人,person curly hair,adult,curly hair,person,personcurlyhair,curlyhair
+👩‍🦳		女人 白髮,女,女人,女性,白髮,woman white hair,adult,lady,white hair,woman,womanwhitehair,whitehair
+🧑‍🦳		大人 白髮,大人,成人,白髮,person white hair,adult,person,white hair,personwhitehair,whitehair
+👩‍🦲		女人 禿頭,女,女人,女性,禿頭,woman bald,adult,bald,lady,woman,womanbald
+🧑‍🦲		大人 禿頭,大人,成人,禿頭,person bald,adult,bald,person,personbald
+👱‍♀️	金髮女	女,金髮,woman blond hair,blond,blond-haired,blonde,hair,woman,womanblondhair
+👱‍♂️	金髮男	男,金髮,man blond hair,blond,blond-haired,hair,man,manblondhair
+🧓	長者,older person,olderperson	老,老人,老男人,adult,elderly,grandparent,old,person,wise
+👴	老爺爺,old man,oldman	有智慧,祖父,老頭,臉,adult,bald,elderly,gramps,grandfather,grandpa,man,old,wise
+👵	老奶奶,old woman,oldwoman	祖母,老太太,adult,elderly,grandma,grandmother,granny,lady,old,wise,woman
+🙍	皺眉,person frowning,personfrowning	不爽,不高興,人物,眉頭深鎖,表情,annoyed,disappointed,disgruntled,disturbed,frown,frowning,frustrated,gesture,irritated,person,upset
+🙍‍♂️	男生皺眉,man frowning,manfrowning	不爽,男,皺眉,表情,annoyed,disappointed,disgruntled,disturbed,frown,frowning,frustrated,gesture,irritated,man,upset
+🙍‍♀️	女生皺眉,woman frowning,womanfrowning	女,皺眉,表情,annoyed,disappointed,disgruntled,disturbed,frown,frowning,frustrated,gesture,irritated,upset,woman
+🙎	生氣的人,person pouting,personpouting	不爽,不高興,人物,噘嘴,噘嘴的女人,生氣,皺眉,表情,disappointed,downtrodden,frown,grimace,person,pouting,scowl,sulk,upset,whine
+🙎‍♂️	男生噘嘴,man pouting,manpouting	噘嘴,生氣,disappointed,downtrodden,frown,grimace,man,pouting,scowl,sulk,upset,whine
+🙎‍♀️	女生噘嘴,woman pouting,womanpouting	噘嘴,生氣,disappointed,downtrodden,frown,grimace,pouting,scowl,sulk,upset,whine,woman
+🙅	不行,person gesturing NO,persongesturingNO	NG,不正確,人物,禁止,答錯,錯誤,forbidden,gesture,hand,NO,not,person,prohibit
+🙅‍♂️	男生手比叉,man gesturing NO,mangesturingNO	NG,不行,叉,打叉,禁止,forbidden,gesture,hand,man,NO,not,prohibit
+🙅‍♀️	女生手比叉,woman gesturing NO,womangesturingNO	NG,不行,叉,禁止,forbidden,gesture,hand,NO,not,prohibit,woman
+🙆	可以,person gesturing OK,persongesturingOK	OK,OMG,人物,圈,我的天,正確,答對,運動,exercise,gesture,gesturing,hand,OK,omg,person
+🙆‍♂️	男生手比圈,man gesturing OK,mangesturingOK	OK,可以,圈,好,我的天,exercise,gesture,gesturing,hand,man,OK,omg
+🙆‍♀️	女生手比圈,woman gesturing OK,womangesturingOK	OK,可以,圈,exercise,gesture,gesturing,hand,OK,omg,woman
+💁	服務台人員,person tipping hand,persontippinghand	人物,俏皮,分髮,嘲諷,服務員,給小費,髮夾,fetch,flick,flip,gossip,hand,person,sarcasm,sarcastic,sassy,seriously,tipping,whatever
+💁‍♂️	男生抬手,man tipping hand,mantippinghand	嘲諷,小費,男,調皮,隨便,fetch,flick,flip,gossip,hand,man,sarcasm,sarcastic,sassy,seriously,tipping,whatever
+💁‍♀️	女生抬手,woman tipping hand,womantippinghand	女,小費,fetch,flick,flip,gossip,hand,sarcasm,sarcastic,sassy,seriously,tipping,whatever,woman
+🙋	嗨,person raising hand,personraisinghand	+1,你好,打招呼,舉手,舉手的人,舉手的女人,贊成,這裡,選我,gesture,hand,here,know,me,person,pick,question,raise,raising
+🙋‍♂️	男生舉手,man raising hand,manraisinghand	作手勢,嗨,我知道,打招呼,有問題,男,舉手,gesture,hand,here,know,man,me,pick,question,raise,raising
+🙋‍♀️	女生舉手,woman raising hand,womanraisinghand	嗨,女,打招呼,舉手,gesture,hand,here,know,me,pick,question,raise,raising,woman
+🧏	聽障人士,deaf person,deafperson	耳朵,耳聾,聽不見,聽力,accessibility,deaf,ear,gesture,hear,person
+🧏‍♂️	聽障男子,deaf man,deafman	男,聽障,accessibility,deaf,ear,gesture,hear,man
+🧏‍♀️	聽障女子,deaf woman,deafwoman	女,聽障,accessibility,deaf,ear,gesture,hear,woman
+🙇	鞠躬,person bowing,personbowing	下跪,不好意思,原諒,姿勢,姿態,對不起,後悔,抱歉,道歉,apology,ask,beg,bow,bowing,favor,forgive,gesture,meditate,meditation,person,pity,regret,sorry
+🙇‍♂️	男生鞠躬,man bowing,manbowing	不好意思,男,道歉,apology,ask,beg,bow,bowing,favor,forgive,gesture,man,meditate,meditation,pity,regret,sorry
+🙇‍♀️	女生鞠躬,woman bowing,womanbowing	不好意思,女,沈思,道歉,靜思,apology,ask,beg,bow,bowing,favor,forgive,gesture,meditate,meditation,pity,regret,sorry,woman
+🤦	哦不,person facepalming,personfacepalming	不敢相信,喔不,噢不,天啊,怎麼會,捂臉,無言,難以置信,震驚,again,bewilder,disbelief,exasperation,facepalm,no,not,oh,omg,person,shock,smh
+🤦‍♂️	男生遮臉,man facepalming,manfacepalming	不敢相信,喔不,噢不,天啊,完了,拜託不要,捂臉,無言,難以置信,again,bewilder,disbelief,exasperation,facepalm,man,no,not,oh,omg,shock,smh
+🤦‍♀️	女生遮臉,woman facepalming,womanfacepalming	不敢相信,喔不,噢不,天啊,女,捂臉,無言,難以置信,震驚,again,bewilder,disbelief,exasperation,facepalm,no,not,oh,omg,shock,smh,woman
+🤷	聳肩,person shrugging,personshrugging	不知道,不關心,懷疑,我猜,攤手,聳,肩,說不定,隨便,doubt,dunno,guess,idk,ignorance,indifference,knows,maybe,person,shrug,shrugging,whatever,who
+🤷‍♂️	男生聳肩,man shrugging,manshrugging	不在乎,不知道,可能,大概,應該,我猜,男,聳肩,都好,隨便,doubt,dunno,guess,idk,ignorance,indifference,knows,man,maybe,shrug,shrugging,whatever,who
+🤷‍♀️	女生聳肩,woman shrugging,womanshrugging	不在乎,不知道,可能,大概,應該,我猜,聳肩,都好,隨便,doubt,dunno,guess,idk,ignorance,indifference,knows,maybe,shrug,shrugging,whatever,who,woman
+🧑‍⚕️	醫護人員,health worker,healthworker	治療,護士,醫生,醫護,doctor,health,healthcare,nurse,therapist,worker
+👨‍⚕️	男醫生,man health worker,manhealthworker	男,護士,醫生,doctor,health,healthcare,man,nurse,therapist,worker
+👩‍⚕️	女醫生,woman health worker,womanhealthworker	女,治療師,護士,醫生,doctor,health,healthcare,nurse,therapist,woman,worker
+🧑‍🎓	學生,student	畢業,graduate
+👨‍🎓	男畢業生,man student,manstudent	學生,男,畢業,graduate,man,student
+👩‍🎓	女畢業生,woman student,womanstudent	女,學生,畢業,graduate,student,woman
+🧑‍🏫	老師,teacher	教師,教授,instructor,lecturer,professor
+👨‍🏫	男老師,man teacher,manteacher	教授,男,老師,講師,instructor,lecturer,man,professor,teacher
+👩‍🏫	女老師,woman teacher,womanteacher	女,教授,老師,講師,instructor,lecturer,professor,teacher,woman
+🧑‍⚖️	法官,judge	正義,justice,law,scales
+👨‍⚖️	男法官,man judge,manjudge	法官,男,judge,justice,law,man,scales
+👩‍⚖️	女法官,woman judge,womanjudge	女,法官,judge,justice,law,scales,woman
+🧑‍🌾	農民,farmer	園丁,農人,農夫,gardener,rancher
+👨‍🌾	農夫,man farmer,manfarmer	園丁,男,農民,farmer,gardener,man,rancher
+👩‍🌾	農婦,woman farmer,womanfarmer	園丁,女,農民,farmer,gardener,rancher,woman
+🧑‍🍳	廚師,cook	烹飪,chef
+👨‍🍳	男廚師,man cook,mancook	主廚,大廚,廚師,男,chef,cook,man
+👩‍🍳	女廚師,woman cook,womancook	主廚,大廚,女,廚師,chef,cook,woman
+🧑‍🔧	技工,mechanic	修理,工人,師傅,electrician,plumber,tradesperson
+👨‍🔧	男技工,man mechanic,manmechanic	技工,機械技師,男,電工,黑手,electrician,man,mechanic,plumber,tradesperson
+👩‍🔧	女技工,woman mechanic,womanmechanic	女,技工,機械技師,水管工人,黑手,electrician,mechanic,plumber,tradesperson,woman
+🧑‍🏭	工廠作業員,factory worker,factoryworker	作業員,工廠,工業,焊接,assembly,factory,industrial,worker
+👨‍🏭	工廠男作業員,man factory worker,manfactoryworker	作業員,工廠,男,男工人,assembly,factory,industrial,man,worker
+👩‍🏭	工廠女作業員,woman factory worker,womanfactoryworker	作業員,女,工廠,assembly,factory,industrial,woman,worker
+🧑‍💼	上班族,office worker,officeworker	商務,白領,經理,architect,business,manager,office,white-collar,worker
+👨‍💼	男性上班族,man office worker,manofficeworker	上班族,建築師,男,白領,architect,business,man,manager,office,white-collar,worker
+👩‍💼	女性上班族,woman office worker,womanofficeworker	上班族,女,白領,經理,architect,business,manager,office,white-collar,woman,worker
+🧑‍🔬	科學家,scientist	化學家,工程師,物理學家,生物學家,biologist,chemist,engineer,mathematician,physicist
+👨‍🔬	男科學家,man scientist,manscientist	化學家,工程師,數學家,物理學家,生物學家,男,科學家,biologist,chemist,engineer,man,mathematician,physicist,scientist
+👩‍🔬	女科學家,woman scientist,womanscientist	化學家,女,工程師,數學家,物理學家,科學家,biologist,chemist,engineer,mathematician,physicist,scientist,woman
+🧑‍💻	工程師,technologist	發明家,程式設計師,軟體,開發人員,coder,computer,developer,inventor,software
+👨‍💻	男工程師,man technologist,mantechnologist	工程師,男,發明家,程式工程師,軟體工程師,coder,computer,developer,inventor,man,software,technologist
+👩‍💻	女工程師,woman technologist,womantechnologist	城市工程師,女,工程師,軟體工程師,coder,computer,developer,inventor,software,technologist,woman
+🧑‍🎤	歌手,singer	搖滾,明星,演員,藝人,actor,entertainer,rock,rockstar,star
+👨‍🎤	男歌手,man singer,mansinger	搖滾,明星,歌手,男,actor,entertainer,man,rock,rockstar,singer,star
+👩‍🎤	女歌手,woman singer,womansinger	女,搖滾,明星,歌手,actor,entertainer,rock,rockstar,singer,star,woman
+🧑‍🎨	藝術家,artist	調色盤,palette
+👨‍🎨	男藝術家,man artist,manartist	男,藝術家,調色盤,artist,man,palette
+👩‍🎨	女藝術家,woman artist,womanartist	女,藝術家,調色盤,artist,palette,woman
+🧑‍✈️	機長,pilot	飛機,plane
+👨‍✈️	男機長,man pilot,manpilot	機師,機長,男,飛行員,man,pilot,plane
+👩‍✈️	女機長,woman pilot,womanpilot	女,女機師,機長,飛行員,pilot,plane,woman
+🧑‍🚀	太空人,astronaut	火箭,rocket,space
+👨‍🚀	男太空人,man astronaut,manastronaut	太空人,火箭人,男,astronaut,man,rocket,space
+👩‍🚀	女太空人,woman astronaut,womanastronaut	太空人,女,astronaut,rocket,space,woman
+🧑‍🚒	消防員,firefighter	消防車,fire,firetruck
+👨‍🚒	男消防員,man firefighter,manfirefighter	消防員,消防車,男,fire,firefighter,firetruck,man
+👩‍🚒	女消防員,woman firefighter,womanfirefighter	女,消防員,fire,firefighter,firetruck,woman
+👮	警察,police officer,policeofficer	執法,法律,罰單,臨檢,調查,警官,警方,巡邏,逮捕,apprehend,arrest,citation,cop,law,officer,over,police,pulled,undercover
+👮‍♂️	男警,man police officer,manpoliceofficer	男,警察,apprehend,arrest,citation,cop,law,man,officer,over,police,pulled,undercover
+👮‍♀️	女警,woman police officer,womanpoliceofficer	執法,法律,罰單,臨檢,調查,警官,警察,巡邏,逮捕,apprehend,arrest,citation,cop,law,officer,over,police,pulled,undercover,woman
+🕵️	偵探,detective	間諜,sleuth,spy
+🕵️‍♂️	男偵探,man detective,mandetective	偵探,男,detective,man,sleuth,spy
+🕵️‍♀️	女偵探,woman detective,womandetective	偵探,女,detective,sleuth,spy,woman
+💂	衛兵,guard	憲兵,白金漢宮,buckingham,helmet,london,palace
+💂‍♂️	男衛兵,man guard,manguard	憲兵,男,衛兵,buckingham,guard,helmet,london,man,palace
+💂‍♀️	女衛兵,woman guard,womanguard	女,憲兵,白金漢宮,衛兵,buckingham,guard,helmet,london,palace,woman
+🥷	忍者,ninja	刺客,士兵,戰爭,打鬥,技巧,武者,隱身,assassin,fight,fighter,hidden,person,secret,skills,sly,soldier,stealth,war
+👷	建築工人,construction worker,constructionworker	安全帽,工地,男人,維修,頭盔,build,construction,fix,hardhat,hat,man,person,rebuild,remodel,repair,work,worker
+👷‍♂️	男建築工人,man construction worker,manconstructionworker	建築工人,男,build,construction,fix,hardhat,hat,man,rebuild,remodel,repair,work,worker
+👷‍♀️	女建築工人,woman construction worker,womanconstructionworker	女,建築工人,build,construction,fix,hardhat,hat,man,rebuild,remodel,repair,woman,work,worker
+🫅	戴皇冠的人,person with crown,personwithcrown	君主,國王,王冠,王室,皇后,皇室,皇家,貴族,crown,monarch,noble,person,regal,royal,royalty
+🤴	王子,prince	王,皇室,皇家,crown,fairy,fairytale,fantasy,king,royal,royalty,tale
+👸	公主,princess	后冠,皇冠,皇后,童話,crown,fairy,fairytale,fantasy,queen,royal,royalty,tale
+👳	戴頭巾的人,person wearing turban,personwearingturban	人物,纏頭巾,person,turban,wearing
+👳‍♂️	纏頭男人,man wearing turban,manwearingturban	戴頭巾,男,man,turban,wearing
+👳‍♀️	纏頭女人,woman wearing turban,womanwearingturban	女,戴頭巾,纏頭巾,turban,wearing,woman
+👲	戴瓜皮帽的人,person with skullcap,personwithskullcap	員外,師爺,瓜皮帽,cap,Chinese,gua,guapi,hat,mao,person,pi,skullcap
+🧕	包頭巾的女子,woman with headscarf,womanwithheadscarf	披肩頭紗,面紗,頭巾,頭巾女,bandana,head,headscarf,hijab,kerchief,mantilla,tichel,woman
+🤵	穿燕尾服的人,person in tuxedo,personintuxedo	新郎,正式,燕尾服,formal,person,tuxedo,wedding
+🤵‍♂️	穿燕尾服的男人,man in tuxedo,manintuxedo	燕尾服,男人,formal,groom,man,tuxedo,wedding
+🤵‍♀️	穿燕尾服的女子,woman in tuxedo,womanintuxedo	女子,燕尾服,formal,tuxedo,wedding,woman
+👰	披著頭紗的人,person with veil,personwithveil	新娘,結婚,頭紗,person,veil,wedding
+👰‍♂️	披著頭紗的男人,man with veil,manwithveil	男人,頭紗,man,veil,wedding
+👰‍♀️	披著頭紗的女子,woman with veil,womanwithveil	女子,頭紗,bride,veil,wedding,woman
+🤰	孕婦,pregnant woman,pregnantwoman	懷孕,pregnant,woman
+🫃	懷孕的男人,pregnant man,pregnantman	吃太飽的男人,懷孕,肚子,膨脹,臃腫,belly,bloated,full,man,overeat,pregnant
+🫄	懷孕的人,pregnant person,pregnantperson	吃太飽,懷孕,肚子,膨脹,臃腫,belly,bloated,full,overeat,person,pregnant,stuffed
+🤱	哺乳,breast-feeding	乳房,嬰兒,育嬰,餵母奶,baby,breast,feeding,mom,mother,nursing,woman
+👩‍🍼	正在哺乳的媽媽,woman feeding baby,womanfeedingbaby	保姆,哺乳,媽媽,嬰兒,小北鼻,新生兒,母親,餵奶,馬麻,baby,feed,feeding,mom,mother,nanny,newborn,nursing,woman
+👨‍🍼	正在餵奶的爸爸,man feeding baby,manfeedingbaby	保姆,嬰兒,小北鼻,新生兒,父親,爸爸,男人,男性,餵奶,baby,dad,father,feed,feeding,man,nanny,newborn,nursing
+🧑‍🍼	正在哺乳的人,person feeding baby,personfeedingbaby	保姆,哺乳,媽媽,嬰兒,小北鼻,小寶貝,新生兒,爸爸,餵奶,baby,feed,feeding,nanny,newborn,nursing,parent
+👼	天使,baby angel,babyangel	兒童,孩子,小天使,angel,baby,church,face,fairy,fairytale,fantasy,tale
+🎅	聖誕老人,Santa Claus,SantaClaus	爸爸,聖誕,聖誕老公公,celebration,Christmas,claus,fairy,fantasy,father,holiday,merry,santa,tale,xmas
+🤶	聖誕老奶奶,Mrs. Claus,Mrs.Claus	媽媽,童話,聖誕節,celebration,Christmas,claus,fairy,fantasy,holiday,merry,mother,Mrs,santa,tale,xmas
+🧑‍🎄	跨性別聖誕老人,Mx Claus,MxClaus	節日,耶誕快樂,耶誕節,耶誕老人,聖誕,聖誕快樂,聖誕老人,celebration,Christmas,claus,fairy,fantasy,holiday,merry,Mx,santa,tale,xmas
+🦸	超級英雄,superhero	正派,英雄,超人,超能力,good,hero,superpower
+🦸‍♂️	超人,man superhero,mansuperhero	天賦,男人,英雄,超能力,good,hero,man,superhero,superpower
+🦸‍♀️	女超人,woman superhero,womansuperhero	天賦,女英雄,英雄,超能力,good,hero,heroine,superhero,superpower,woman
+🦹	超級反派,supervillain	壞,惡棍,犯罪,罪犯,超級惡棍,超能力,邪惡,bad,criminal,evil,superpower,villain
+🦹‍♂️	男超級反派,man supervillain,mansupervillain	反派,犯罪,男人,超能力,邪惡,bad,criminal,evil,man,superpower,supervillain,villain
+🦹‍♀️	女超級反派,woman supervillain,womansupervillain	反派,女人,犯罪,超能力,邪惡,bad,criminal,evil,superpower,supervillain,villain,woman
+🧙	魔術師,mage	巫師,男巫,著魔,魔咒,fantasy,magic,play,sorcerer,sorceress,sorcery,spell,summon,witch,wizard
+🧙‍♂️	男巫,man mage,manmage	fantasy,mage,magic,man,play,sorcerer,sorceress,sorcery,spell,summon,witch,wizard
+🧙‍♀️	女巫師,woman mage,womanmage	fantasy,mage,magic,play,sorcerer,sorceress,sorcery,spell,summon,witch,wizard,woman
+🧚	仙女,fairy	仙子,翅膀,fairytale,fantasy,myth,person,pixie,tale,wings
+🧚‍♂️	男妖精,man fairy,manfairy	fairy,fairytale,fantasy,man,myth,Oberon,person,pixie,Puck,tale,wings
+🧚‍♀️	女妖精,woman fairy,womanfairy	fairy,fairytale,fantasy,myth,person,pixie,tale,Titania,wings,woman
+🧛	吸血鬼,vampire	尖牙,毒牙,牙齒,blood,Dracula,fangs,halloween,scary,supernatural,teeth,undead
+🧛‍♂️	男吸血鬼,man vampire,manvampire	blood,fangs,halloween,man,scary,supernatural,teeth,undead,vampire
+🧛‍♀️	女吸血鬼,woman vampire,womanvampire	blood,fangs,halloween,scary,supernatural,teeth,undead,vampire,woman
+🧜	人魚,merperson	三叉戟,傳說,塞壬,海中,海底,童話,美人魚,龍宮,creature,fairytale,folklore,ocean,sea,siren,trident
+🧜‍♂️	男人魚,merman	creature,fairytale,folklore,Neptune,ocean,Poseidon,sea,siren,trident,Triton
+🧜‍♀️	美人魚,mermaid	creature,fairytale,folklore,merwoman,ocean,sea,siren,trident
+🧝	小精靈,elf	勒苟拉斯,魔戒風,elves,enchantment,fantasy,folklore,magic,magical,myth
+🧝‍♂️	男精靈,man elf,manelf	elf,elves,enchantment,fantasy,folklore,magic,magical,man,myth
+🧝‍♀️	女精靈,woman elf,womanelf	elf,elves,enchantment,fantasy,folklore,magic,magical,myth,woman
+🧞	精靈,genie	傑尼,djinn,fantasy,jinn,lamp,myth,rub,wishes
+🧞‍♂️	藍精靈,man genie,mangenie	djinn,fantasy,genie,jinn,lamp,man,myth,rub,wishes
+🧞‍♀️	女藍精靈,woman genie,womangenie	djinn,fantasy,genie,jinn,lamp,myth,rub,wishes,woman
+🧟	殭屍,zombie	嚇人,萬聖節,行屍走肉,apocalypse,dead,halloween,horror,scary,undead,walking
+🧟‍♂️	男殭屍,man zombie,manzombie	apocalypse,dead,halloween,horror,man,scary,undead,walking,zombie
+🧟‍♀️	女殭屍,woman zombie,womanzombie	apocalypse,dead,halloween,horror,scary,undead,walking,woman,zombie
+🧌	巨人,troll	山怪,幻想,怪物,怪獸,戳,童話,網路白目,fairy,fantasy,monster,tale,trolling
+🫈	毛怪,hairy creature,hairycreature	大腳怪,大腳野人,巨大,林中野人,森林,毛茸茸,神秘,雪怪,bigfoot,cryptid,forest,giant,hairy,sasquatch,woodwose,yeti
+💆	按摩,person getting massage,persongettingmassage	人物,做臉,放鬆,沙龍,療程,舒爽,護膚,頭痛,馬殺雞,face,getting,headache,massage,person,relax,relaxing,salon,soothe,spa,tension,therapy,treatment
+💆‍♂️	男生按摩,man getting massage,mangettingmassage	按摩,放鬆,沙龍,男,頭痛,馬殺雞,face,getting,headache,man,massage,relax,relaxing,salon,soothe,spa,tension,therapy,treatment
+💆‍♀️	女生按摩,woman getting massage,womangettingmassage	女,按摩,馬殺雞,face,getting,headache,massage,relax,relaxing,salon,soothe,spa,tension,therapy,treatment,woman
+💇	理髮,person getting haircut,persongettinghaircut	人物,剪頭髮,沙龍,美容,美髮師,設計師,造型,髮型,髮廊,barber,beauty,chop,cosmetology,cut,groom,hair,haircut,parlor,person,shears,style
+💇‍♂️	男生理髮,man getting haircut,mangettinghaircut	剪頭髮,理髮,男,barber,beauty,chop,cosmetology,cut,groom,hair,haircut,man,parlor,person,shears,style
+💇‍♀️	女生理髮,woman getting haircut,womangettinghaircut	剪頭髮,女,理髮,barber,beauty,chop,cosmetology,cut,groom,hair,haircut,parlor,person,shears,style,woman
+🚶	行人,person walking,personwalking	人物,大搖大擺,步伐,男子走路,走路,路人,踏步,amble,gait,hike,man,pace,pedestrian,person,stride,stroll,walk,walking
+🚶‍♂️	男行人,man walking,manwalking	走路,路人,amble,gait,hike,man,pace,pedestrian,stride,stroll,walk,walking
+🚶‍♀️	女行人,woman walking,womanwalking	漫步,走路,路人,閒逛,amble,gait,hike,man,pace,pedestrian,stride,stroll,walk,walking,woman
+🚶‍➡️		行人 面右,人物,大搖大擺,步伐,男子走路,行人,走路,路人,踏步,面右,person walking facing right,amble,facing,gait,hike,man,pace,pedestrian,person,right,stride,stroll,walk,walking,personwalkingfacingright
+🚶‍♀️‍➡️		女行人 面右,女行人,漫步,走路,路人,閒逛,面右,woman walking facing right,amble,facing,gait,hike,man,pace,pedestrian,right,stride,stroll,walk,walking,woman,womanwalkingfacingright
+🚶‍♂️‍➡️		男行人 面右,男行人,走路,路人,面右,man walking facing right,amble,facing,gait,hike,man,pace,pedestrian,right,stride,stroll,walk,walking,manwalkingfacingright
+🧍	站著的人,person standing,personstanding	人,站立,站著,person,stand,standing
+🧍‍♂️	站著的男子,man standing,manstanding	男,站立,man,stand,standing
+🧍‍♀️	站著的女子,woman standing,womanstanding	女,站立,stand,standing,woman
+🧎	跪著的人,person kneeling,personkneeling	人,跪,跪下,kneel,kneeling,knees,person
+🧎‍♂️	跪著的男子,man kneeling,mankneeling	男,跪,kneel,kneeling,knees,man
+🧎‍♀️	跪著的女子,woman kneeling,womankneeling	女,跪,kneel,kneeling,knees,woman
+🧎‍➡️		跪著的人 面右,人,跪,跪下,跪著的人,面右,person kneeling facing right,facing,kneel,kneeling,knees,person,right,personkneelingfacingright
+🧎‍♀️‍➡️		跪著的女子 面右,女,跪,跪著的女子,面右,woman kneeling facing right,facing,kneel,kneeling,knees,right,woman,womankneelingfacingright
+🧎‍♂️‍➡️		跪著的男子 面右,男,跪,跪著的男子,面右,man kneeling facing right,facing,kneel,kneeling,knees,man,right,mankneelingfacingright
+🧑‍🦯	拿導盲手杖的人,person with white cane,personwithwhitecane	盲人,行動不便,accessibility,blind,cane,person,probing,white
+🧑‍🦯‍➡️		拿導盲手杖的人 面右,拿導盲手杖的人,盲人,行動不便,面右,person with white cane facing right,accessibility,blind,cane,facing,person,probing,right,white,personwithwhitecanefacingright
+👨‍🦯	拿導盲手杖的男子,man with white cane,manwithwhitecane	人,男,男子,盲人,行動不便,accessibility,blind,cane,man,probing,white
+👨‍🦯‍➡️		拿導盲手杖的男子 面右,人,拿導盲手杖的男子,男,男子,盲人,行動不便,面右,man with white cane facing right,accessibility,blind,cane,facing,man,probing,right,white,manwithwhitecanefacingright
+👩‍🦯	拿導盲手杖的女子,woman with white cane,womanwithwhitecane	人,女,女子,盲人,行動不便,accessibility,blind,cane,probing,white,woman
+👩‍🦯‍➡️		拿導盲手杖的女子 面右,人,女,女子,拿導盲手杖的女子,盲人,行動不便,面右,woman with white cane facing right,accessibility,blind,cane,facing,probing,right,white,woman,womanwithwhitecanefacingright
+🧑‍🦼	坐電動輪椅的人,person in motorized wheelchair,personinmotorizedwheelchair	行動不便,輪椅,accessibility,motorized,person,wheelchair
+🧑‍🦼‍➡️		坐電動輪椅的人 面右,坐電動輪椅的人,行動不便,輪椅,面右,person in motorized wheelchair facing right,accessibility,facing,motorized,person,right,wheelchair,personinmotorizedwheelchairfacingright
+👨‍🦼	坐電動輪椅的男子,man in motorized wheelchair,maninmotorizedwheelchair	人,男,男子,行動不便,輪椅,電動輪椅,accessibility,man,motorized,wheelchair
+👨‍🦼‍➡️		坐電動輪椅的男子 面右,人,坐電動輪椅的男子,男,男子,行動不便,輪椅,電動輪椅,面右,man in motorized wheelchair facing right,accessibility,facing,man,motorized,right,wheelchair,maninmotorizedwheelchairfacingright
+👩‍🦼	坐電動輪椅的女子,woman in motorized wheelchair,womaninmotorizedwheelchair	人,女,女子,行動不便,輪椅,電動輪椅,accessibility,motorized,wheelchair,woman
+👩‍🦼‍➡️		坐電動輪椅的女子 面右,人,坐電動輪椅的女子,女,女子,行動不便,輪椅,電動輪椅,面右,woman in motorized wheelchair facing right,accessibility,facing,motorized,right,wheelchair,woman,womaninmotorizedwheelchairfacingright
+🧑‍🦽	坐輪椅的人,person in manual wheelchair,personinmanualwheelchair	行動不便,輪椅,accessibility,manual,person,wheelchair
+🧑‍🦽‍➡️		坐輪椅的人 面右,坐輪椅的人,行動不便,輪椅,面右,person in manual wheelchair facing right,accessibility,facing,manual,person,right,wheelchair,personinmanualwheelchairfacingright
+👨‍🦽	坐輪椅的男子,man in manual wheelchair,maninmanualwheelchair	人,男,男子,行動不便,輪椅,accessibility,man,manual,wheelchair
+👨‍🦽‍➡️		坐輪椅的男子 面右,人,坐輪椅的男子,男,男子,行動不便,輪椅,面右,man in manual wheelchair facing right,accessibility,facing,man,manual,right,wheelchair,maninmanualwheelchairfacingright
+👩‍🦽	坐輪椅的女子,woman in manual wheelchair,womaninmanualwheelchair	人,女,女子,行動不便,輪椅,accessibility,manual,wheelchair,woman
+👩‍🦽‍➡️		坐輪椅的女子 面右,人,坐輪椅的女子,女,女子,行動不便,輪椅,面右,woman in manual wheelchair facing right,accessibility,facing,manual,right,wheelchair,woman,womaninmanualwheelchairfacingright
+🏃	跑者,person running,personrunning	人物,快跑,移動,衝,跑步,跑過來,跑馬拉松,速度,fast,hurry,marathon,move,person,quick,race,racing,run,rush,speed
+🏃‍♂️	男跑者,man running,manrunning	男,跑,馬拉松,fast,hurry,man,marathon,move,quick,race,racing,run,rush,speed
+🏃‍♀️	女跑者,woman running,womanrunning	女,跑,馬拉松,fast,hurry,marathon,move,quick,race,racing,run,rush,speed,woman
+🏃‍➡️		跑者 面右,人物,快跑,移動,衝,跑步,跑者,跑過來,跑馬拉松,速度,面右,person running facing right,facing,fast,hurry,marathon,move,person,quick,race,racing,right,run,rush,speed,personrunningfacingright
+🏃‍♀️‍➡️		女跑者 面右,女,女跑者,跑,面右,馬拉松,woman running facing right,facing,fast,hurry,marathon,move,quick,race,racing,right,run,rush,speed,woman,womanrunningfacingright
+🏃‍♂️‍➡️		男跑者 面右,男,男跑者,跑,面右,馬拉松,man running facing right,facing,fast,hurry,man,marathon,move,quick,race,racing,right,run,rush,speed,manrunningfacingright
+🧑‍🩰	芭蕾舞者,ballet dancer,balletdancer	舞者,芭蕾,ballet,dancer
+💃	舞者,woman dancing,womandancing	佛羅明哥,女舞者,探戈,跳舞,跳舞去,dance,dancer,dancing,elegant,festive,flair,flamenco,groove,salsa,tango,woman
+🕺	男人跳著舞,man dancing,mandancing	佛朗明哥舞,去跳舞,探戈,男,男舞者,舞,莎莎舞,跳,跳舞,dance,dancer,dancing,elegant,festive,flair,flamenco,groove,man,salsa,tango
+🕴️	穿西裝的人,person in suit levitating,personinsuitlevitating	穿著正式,西裝,business,levitating,person,suit
+👯	兔女郎,people with bunny ears,peoplewithbunnyears	兔耳,死黨,走趴,跳舞,閨蜜,雙胞胎,高衩,bestie,bff,bunny,counterpart,dancer,double,ear,identical,pair,party,partying,people,soulmate,twin,twinsies
+👯‍♂️	雙人兔男郎,men with bunny ears,menwithbunnyears	兔耳,戴兔耳朵,跳舞,bestie,bff,bunny,counterpart,dancer,double,ear,identical,men,pair,party,partying,people,soulmate,twin,twinsies
+👯‍♀️	雙人兔女郎,women with bunny ears,womenwithbunnyears	兔耳,跳舞,bestie,bff,bunny,counterpart,dancer,double,ear,identical,pair,party,partying,people,soulmate,twin,twinsies,women
+🧖	做蒸氣浴的人,person in steamy room,personinsteamyroom	土耳其浴,桑拿,蒸汽浴,day,luxurious,pamper,person,relax,room,sauna,spa,steam,steambath,unwind
+🧖‍♂️	做蒸氣浴的男子,man in steamy room,maninsteamyroom	day,luxurious,man,pamper,relax,room,sauna,spa,steam,steambath,unwind
+🧖‍♀️	做蒸氣浴的女子,woman in steamy room,womaninsteamyroom	day,luxurious,pamper,relax,room,sauna,spa,steam,steambath,unwind,woman
+🧗	攀岩的人,person climbing,personclimbing	攀岩,攀岩者,攀爬,爬山,climb,climber,climbing,mountain,person,rock,scale,up
+🧗‍♂️	攀岩男子,man climbing,manclimbing	climb,climber,climbing,man,mountain,rock,scale,up
+🧗‍♀️	攀岩女子,woman climbing,womanclimbing	climb,climber,climbing,mountain,rock,scale,up,woman
+🤺	西洋劍,person fencing,personfencing	擊劍,運動,fencer,fencing,person,sword
+🏇	賽馬,horse racing,horseracing	馬,騎馬,horse,jockey,racehorse,racing,riding,sport
+⛷️	滑雪者,skier	滑雪,ski,snow
+🏂	滑雪板,snowboarder	滑雪,ski,snow,snowboard,sport
+🏌️	打高爾夫,person golfing,persongolfing	人物,小白球,揮桿,進洞,運動,高爾夫,高爾夫練習場,ball,birdie,caddy,driving,golf,golfing,green,person,pga,putt,range,tee
+🏌️‍♂️	男生打高爾夫,man golfing,mangolfing	男,高爾夫,ball,birdie,caddy,driving,golf,golfing,green,man,pga,putt,range,tee
+🏌️‍♀️	女生打高爾夫,woman golfing,womangolfing	女,高爾夫,高爾夫練習場,ball,birdie,caddy,driving,golf,golfing,green,pga,putt,range,tee,woman
+🏄	衝浪,person surfing,personsurfing	人物,水上運動,海,海灘,衝浪板,衝浪者,運動,beach,ocean,person,sport,surf,surfer,surfing,swell,waves
+🏄‍♂️	男生衝浪,man surfing,mansurfing	男,衝浪,beach,man,ocean,sport,surf,surfer,surfing,swell,waves
+🏄‍♀️	女生衝浪,woman surfing,womansurfing	女,衝浪,衝浪女,beach,ocean,person,sport,surf,surfer,surfing,swell,waves
+🚣	划艇,person rowing boat,personrowingboat	人物,划船,小船,碧潭,船槳,運動,boat,canoe,cruise,fishing,lake,oar,paddle,person,raft,river,row,rowboat,rowing
+🚣‍♂️	男生划船,man rowing boat,manrowingboat	划船,男,boat,canoe,cruise,fishing,lake,man,oar,paddle,raft,river,row,rowboat,rowing
+🚣‍♀️	女生划船,woman rowing boat,womanrowingboat	划船,女,boat,canoe,cruise,fishing,lake,oar,paddle,raft,river,row,rowboat,rowing,woman
+🏊	游泳,person swimming,personswimming	人物,泳者,游泳選手,自由式,運動,鐵人三項,freestyle,person,sport,swim,swimmer,swimming,triathlon
+🏊‍♂️	男生游泳,man swimming,manswimming	游泳,男,freestyle,man,sport,swim,swimmer,swimming,triathlon
+🏊‍♀️	女生游泳,woman swimming,womanswimming	女,游泳,運動,freestyle,man,sport,swim,swimmer,swimming,triathlon
+⛹️	打球,person bouncing ball,personbouncingball	人物,比賽,球,籃球,罰球,運動,運動員,運球,選手,athletic,ball,basketball,bouncing,championship,dribble,net,person,player,throw
+⛹️‍♂️	男生打球,man bouncing ball,manbouncingball	球,男,athletic,ball,basketball,bouncing,championship,dribble,man,net,player,throw
+⛹️‍♀️	女生打球,woman bouncing ball,womanbouncingball	女,打籃球,玩彈力球,球,athletic,ball,basketball,bouncing,championship,dribble,net,player,throw,woman
+🏋️	舉重,person lifting weights,personliftingweights	人物,健身,槓片,槓鈴,運動,重訓,重量訓練,barbell,bodybuilder,deadlift,lifter,lifting,person,powerlifting,weight,weightlifter,weights,workout
+🏋️‍♂️	男生舉重,man lifting weights,manliftingweights	男,舉重,barbell,bodybuilder,deadlift,lifter,lifting,man,powerlifting,weight,weightlifter,weights,workout
+🏋️‍♀️	女生舉重,woman lifting weights,womanliftingweights	女,舉重,鍛鍊,barbell,bodybuilder,deadlift,lifter,lifting,powerlifting,weight,weightlifter,weights,woman,workout
+🚴	騎自行車,person biking,personbiking	單車,腳踏車,自由車,自行車,自行車騎士,運動,鐵馬,騎登山車,騎車,bicycle,bicyclist,bike,biking,cycle,cyclist,person,riding,sport
+🚴‍♂️	男自行車手,man biking,manbiking	男,腳踏車,自行車,騎車,bicycle,bicyclist,bike,biking,cycle,cyclist,man,riding,sport
+🚴‍♀️	女自行車手,woman biking,womanbiking	女,腳踏車,自行車,騎腳踏車,騎車,bicycle,bicyclist,bike,biking,cycle,cyclist,riding,sport,woman
+🚵	騎登山車,person mountain biking,personmountainbiking	單車,登山車,腳踏車,自行車,自行車騎士,運動,鐵馬,騎自行車,騎車,bicycle,bicyclist,bike,biking,cycle,cyclist,mountain,person,riding,sport
+🚵‍♂️	男登山車手,man mountain biking,manmountainbiking	男,登山車,bicycle,bicyclist,bike,biking,cycle,cyclist,man,mountain,riding,sport
+🚵‍♀️	女登山車手,woman mountain biking,womanmountainbiking	女,登山車,bicycle,bicyclist,bike,biking,cycle,cyclist,mountain,riding,sport,woman
+🤸	側翻,person cartwheeling,personcartwheeling	倒立,活潑,筋斗,興奮,跟斗,運動,運動員,開心,體操,active,cartwheel,cartwheeling,excited,flip,gymnastics,happy,person,somersault
+🤸‍♂️	男生側翻,man cartwheeling,mancartwheeling	倒立,活潑,筋斗,翻跟斗,興奮,跟斗,運動,運動員,開心,體操,active,cartwheel,cartwheeling,excited,flip,gymnastics,happy,man,somersault
+🤸‍♀️	女生側翻,woman cartwheeling,womancartwheeling	倒立,活潑,筋斗,翻跟斗,興奮,跟斗,運動,運動員,開心,體操,active,cartwheel,cartwheeling,excited,flip,gymnastics,happy,somersault,woman
+🤼	摔角手,people wrestling,peoplewrestling	單挑,拼了,搏鬥,摔角,比賽,競賽,角力,運動員,釘孤枝,combat,duel,grapple,people,ring,tournament,wrestle,wrestling
+🤼‍♂️	男子摔角,men wrestling,menwrestling	單挑,拼了,搏鬥,摔角,比賽,競賽,角力,運動員,釘孤枝,combat,duel,grapple,men,ring,tournament,wrestle,wrestling
+🤼‍♀️	女子摔角,women wrestling,womenwrestling	單挑,拼了,搏鬥,摔角,比賽,競賽,角力,運動員,釘孤枝,combat,duel,grapple,ring,tournament,women,wrestle,wrestling
+🤽	水球運動,person playing water polo,personplayingwaterpolo	人物,水上,水球,游泳,運動,person,playing,polo,sport,swimming,water,waterpolo
+🤽‍♂️	男生打水球,man playing water polo,manplayingwaterpolo	人物,水球,游泳,男,運動,man,playing,polo,sport,swimming,water,waterpolo
+🤽‍♀️	女生打水球,woman playing water polo,womanplayingwaterpolo	人物,女,水球,游泳,運動,playing,polo,sport,swimming,water,waterpolo,woman
+🤾	手球,person playing handball,personplayinghandball	丟球,人物,扔,投擲,接,球類,運動,運動員,athletics,ball,catch,chuck,handball,hurl,lob,person,pitch,playing,sport,throw,toss
+🤾‍♂️	男生打手球,man playing handball,manplayinghandball	手球,男,athletics,ball,catch,chuck,handball,hurl,lob,man,pitch,playing,sport,throw,toss
+🤾‍♀️	女生打手球,woman playing handball,womanplayinghandball	丟球,人物,女,手球,扔,投擲,接,運動,運動員,athletics,ball,catch,chuck,handball,hurl,lob,pitch,playing,sport,throw,toss,woman
+🤹	雜耍,person juggling,personjuggling	人物,多才多藝,平衡,平衡感,技藝,特技,表演,act,balance,balancing,handle,juggle,juggling,manage,multitask,person,skill
+🤹‍♂️	男生玩雜耍,man juggling,manjuggling	人物,多才多藝,平衡,男,表演,雜耍,act,balance,balancing,handle,juggle,juggling,man,manage,multitask,skill
+🤹‍♀️	女生玩雜耍,woman juggling,womanjuggling	多工處理,女,雜耍,act,balance,balancing,handle,juggle,juggling,manage,multitask,skill,woman
+🧘	盤坐,person in lotus position,personinlotusposition	冥想,打坐,放鬆,瑜珈,盤腿,蓮花座,靜坐,cross,legged,legs,lotus,meditation,peace,person,position,relax,serenity,yoga,yogi,zen
+🧘‍♂️	盤坐男子,man in lotus position,maninlotusposition	cross,legged,legs,lotus,man,meditation,peace,position,relax,serenity,yoga,yogi,zen
+🧘‍♀️	盤坐女子,woman in lotus position,womaninlotusposition	cross,legged,legs,lotus,meditation,peace,position,relax,serenity,woman,yoga,yogi,zen
+🛀	盆浴,person taking bath,persontakingbath	洗澡,bath,bathtub,person,taking,tub
+🛌	睡覺,person in bed,personinbed	夜裡,打瞌睡,旅館,晚安,睡眠時,要睡著了,bed,bedtime,good,goodnight,hotel,nap,night,person,sleep,tired,zzz
+🧑‍🤝‍🧑	握手的人,people holding hands,peopleholdinghands	人,情侶,握手,牽手,牽手的人,牽牽,bae,bestie,bff,couple,dating,flirt,friends,hand,hold,people,twins
+👭	兩個女人,women holding hands,womenholdinghands	LGBT,兩個女人手拉手,女兒,女朋友,好朋友,姐妹,姐妹淘,手拉手,bae,bestie,bff,couple,dating,flirt,friends,girls,hand,hold,sisters,twins,women
+👫	一男一女,woman and man holding hands,womanandmanholdinghands	一男一女手拉手,手拉手,相戀,約會,調情,bae,bestie,bff,couple,dating,flirt,friends,hand,hold,man,twins,woman
+👬	兩個男人,men holding hands,menholdinghands	LGBT,兩個男人手拉手,手拉手,雙胞胎,bae,bestie,bff,boys,brothers,couple,dating,flirt,friends,hand,hold,men,twins
+💏	親,kiss	女朋友,寶貝,愛情,接吻,男朋友,約會,anniversary,babe,bae,couple,date,dating,heart,love,mwah,person,romance,together,xoxo
+👩‍❤️‍💋‍👨		親 女人 男人,女人,女朋友,寶貝,愛情,接吻,男人,男朋友,約會,親,anniversary,babe,bae,couple,date,dating,heart,kiss,love,man,mwah,person,romance,together,woman,xoxo
+👨‍❤️‍💋‍👨		親 男人 男人,女朋友,寶貝,愛情,接吻,男人,男朋友,約會,親,anniversary,babe,bae,couple,date,dating,heart,kiss,love,man,mwah,person,romance,together,xoxo
+👩‍❤️‍💋‍👩		親 女人 女人,女人,女朋友,寶貝,愛情,接吻,男朋友,約會,親,anniversary,babe,bae,couple,date,dating,heart,kiss,love,mwah,person,romance,together,woman,xoxo
+💑	相愛,couple with heart,couplewithheart	一對,男女,anniversary,babe,bae,couple,dating,heart,kiss,love,person,relationship,romance,together,you
+👩‍❤️‍👨		相愛 女人 男人,一對,女人,男人,男女,相愛,anniversary,babe,bae,couple,dating,heart,kiss,love,man,person,relationship,romance,together,woman,you
+👨‍❤️‍👨		相愛 男人 男人,一對,男人,男女,相愛,anniversary,babe,bae,couple,dating,heart,kiss,love,man,person,relationship,romance,together,you
+👩‍❤️‍👩		相愛 女人 女人,一對,女人,男女,相愛,anniversary,babe,bae,couple,dating,heart,kiss,love,person,relationship,romance,together,woman,you
+👨‍👩‍👦		家庭 男人 女人 男孩,女人,家庭,男人,男孩,親子,boy,child,family,man,woman
+👨‍👩‍👧		家庭 男人 女人 女孩,女人,女孩,家庭,男人,親子,child,family,girl,man,woman
+👨‍👩‍👧‍👦		家庭 男人 女人 女孩 男孩,女人,女孩,家庭,男人,男孩,親子,boy,child,family,girl,man,woman
+👨‍👩‍👦‍👦		家庭 男人 女人 男孩 男孩,女人,家庭,男人,男孩,親子,boy,child,family,man,woman
+👨‍👩‍👧‍👧		家庭 男人 女人 女孩 女孩,女人,女孩,家庭,男人,親子,child,family,girl,man,woman
+👨‍👨‍👦		家庭 男人 男人 男孩,家庭,男人,男孩,親子,boy,child,family,man
+👨‍👨‍👧		家庭 男人 男人 女孩,女孩,家庭,男人,親子,child,family,girl,man
+👨‍👨‍👧‍👦		家庭 男人 男人 女孩 男孩,女孩,家庭,男人,男孩,親子,boy,child,family,girl,man
+👨‍👨‍👦‍👦		家庭 男人 男人 男孩 男孩,家庭,男人,男孩,親子,boy,child,family,man
+👨‍👨‍👧‍👧		家庭 男人 男人 女孩 女孩,女孩,家庭,男人,親子,child,family,girl,man
+👩‍👩‍👦		家庭 女人 女人 男孩,女人,家庭,男孩,親子,boy,child,family,woman
+👩‍👩‍👧		家庭 女人 女人 女孩,女人,女孩,家庭,親子,child,family,girl,woman
+👩‍👩‍👧‍👦		家庭 女人 女人 女孩 男孩,女人,女孩,家庭,男孩,親子,boy,child,family,girl,woman
+👩‍👩‍👦‍👦		家庭 女人 女人 男孩 男孩,女人,家庭,男孩,親子,boy,child,family,woman
+👩‍👩‍👧‍👧		家庭 女人 女人 女孩 女孩,女人,女孩,家庭,親子,child,family,girl,woman
+👨‍👦		家庭 男人 男孩,家庭,男人,男孩,親子,boy,child,family,man
+👨‍👦‍👦		家庭 男人 男孩 男孩,家庭,男人,男孩,親子,boy,child,family,man
+👨‍👧		家庭 男人 女孩,女孩,家庭,男人,親子,child,family,girl,man
+👨‍👧‍👦		家庭 男人 女孩 男孩,女孩,家庭,男人,男孩,親子,boy,child,family,girl,man
+👨‍👧‍👧		家庭 男人 女孩 女孩,女孩,家庭,男人,親子,child,family,girl,man
+👩‍👦		家庭 女人 男孩,女人,家庭,男孩,親子,boy,child,family,woman
+👩‍👦‍👦		家庭 女人 男孩 男孩,女人,家庭,男孩,親子,boy,child,family,woman
+👩‍👧		家庭 女人 女孩,女人,女孩,家庭,親子,child,family,girl,woman
+👩‍👧‍👦		家庭 女人 女孩 男孩,女人,女孩,家庭,男孩,親子,boy,child,family,girl,woman
+👩‍👧‍👧		家庭 女人 女孩 女孩,女人,女孩,家庭,親子,child,family,girl,woman
+🗣️	說話的人影,speaking head,speakinghead	剪影,說話,face,head,silhouette,speak,speaking
+👤	肖像剪影,bust in silhouette,bustinsilhouette	剪影,神秘,陰影,bust,mysterious,shadow,silhouette
+👥	雙人肖像剪影,busts in silhouette,bustsinsilhouette	剪影,朋友,每個人,bff,bust,busts,everyone,friend,friends,people,silhouette
+🫂	擁抱的人,people hugging,peoplehugging	再見,友情,安慰,愛,抱抱,掰掰,擁抱,謝謝,道別,comfort,embrace,farewell,friendship,goodbye,hello,hug,hugging,love,people,thanks
+👪	家庭,family	親子,child
+🧑‍🧑‍🧒		家庭 兩大一小,adult,child,family
+🧑‍🧑‍🧒‍🧒		家庭 兩大兩小,adult,child,family
+🧑‍🧒		家庭 一大一小,adult,child,family
+🧑‍🧒‍🧒		家庭 一大兩小,adult,child,family
+👣	腳印,footprints	在路上,裸足,赤腳,足跡,barefoot,clothing,footprint,omw,print,walk
+🫆	指紋,fingerprint	安全,法醫,身份,clue,crime,detective,forensics,identity,mystery,print,safety,trace
+🐵	猴子頭,monkey face,monkeyface	動物,猴,animal,banana,face,monkey
+🐒	猴子,monkey	動物,猴,香蕉,animal,banana
+🦍	大猩猩,gorilla	動物,猩猩,animal
+🦧	猩猩,orangutan	人猿,動物,猴子,animal,ape,monkey
+🐶	狗頭,dog face,dogface	寵物,小狗,狗,狗臉,adorbs,animal,dog,face,pet,puppies,puppy
+🐕	狗,dog	動物,animal,animals,dogs,pet
+🦮	導盲犬,guide dog,guidedog	導盲,視障,行動不便,accessibility,animal,blind,dog,guide
+🐕‍🦺	服務犬,service dog,servicedog	服務,狗,行動不便,輔助,accessibility,animal,assistance,dog,service
+🐩	貴賓犬,poodle	捲毛狗,貴賓狗,animal,dog,fluffy
+🐺	狼,wolf	動物,狼面,animal,face
+🦊	狐狸,fox	動物,animal,face
+🦝	浣熊,raccoon	好奇,淘氣,狡猾,animal,curious,sly
+🐱	貓頭,cat face,catface	動物,貓,animal,cat,face,kitten,kitty,pet
+🐈	貓,cat	小貓,animal,animals,cats,kitten,pet
+🐈‍⬛	黑貓,black cat,blackcat	不幸,動物,喵,萬聖節,貓,貓咪,黑,黑色,animal,black,cat,feline,halloween,meow,unlucky
+🦁	獅子,lion	獅,獅子座,alpha,animal,face,Leo,mane,order,rawr,roar,safari,strong,zodiac
+🐯	老虎頭,tiger face,tigerface	巧虎,虎,虎面,animal,big,cat,face,predator,tiger
+🐅	老虎,tiger	動物,掠食動物,虎,animal,big,cat,predator,zoo
+🐆	花豹,leopard	豹,豹子,animal,big,cat,predator,zoo
+🐴	馬頭,horse face,horseface	動物,盛裝馬術,馬,馬術,animal,dressage,equine,face,farm,horse,horses
+🫎	麋鹿,moose	動物,哺乳動物,駝鹿,麋,alces,animal,antlers,elk,mammal
+🫏	驢,donkey	傻子,動物,哺乳動物,白癡,笨蛋,頑固,騾,驢子,animal,ass,burro,hinny,mammal,mule,stubborn
+🐎	馬,horse	動物,賽馬,馬術,animal,equestrian,farm,racehorse,racing
+🦄	獨角獸,unicorn	face
+🦓	斑馬,zebra	動物,條紋,animal,stripe
+🦌	鹿,deer	動物,animal
+🦬	野牛,bison	動物,水牛,牧群,animal,buffalo,herd,wisent
+🐮	牛頭,cow face,cowface	牛,animal,cow,face,farm,milk,moo
+🐂	公牛,ox	動物,牛,金牛座,animal,animals,bull,farm,Taurus,zodiac
+🐃	水牛,water buffalo,waterbuffalo	動物,牛,animal,buffalo,water,zoo
+🐄	乳牛,cow	動物,牛,animal,animals,farm,milk,moo
+🐷	豬頭,pig face,pigface	豬,animal,bacon,face,farm,pig,pork
+🐖	豬,pig	動物,培根,豬肉,animal,bacon,farm,pork,sow
+🐗	野豬,boar	動物,豬,animal,pig
+🐽	豬鼻子,pig nose,pignose	animal,face,farm,nose,pig,smell,snout
+🐏	公羊,ram	動物,白羊座,羊,animal,Aries,horns,male,sheep,zodiac,zoo
+🐑	綿羊,ewe	動物,毛茸茸,羊,羊毛,animal,baa,farm,female,fluffy,lamb,sheep,wool
+🐐	山羊,goat	動物,摩羯座,羊,animal,Capricorn,farm,milk,zodiac
+🐪	單峰駱駝,camel	動物,駱駝,animal,desert,dromedary,hump,one
+🐫	雙峰駱駝,two-hump camel,two-humpcamel	動物,雙蜂駱駝,駱駝,animal,bactrian,camel,desert,hump,two,two-hump
+🦙	羊駝,llama	動物,小羊駝,毛,羊毛,羊駝毛,美野生羊駝,alpaca,animal,guanaco,vicuña,wool
+🦒	長頸鹿,giraffe	animal,spots
+🐘	大象,elephant	象,animal
+🦣	毛象,mammoth	動物,巨大,猛瑪象,絕種,象牙,長毛象,animal,extinction,large,tusk,wooly
+🦏	犀牛,rhinoceros	動物,animal
+🦛	河馬,hippopotamus	動物,animal,hippo
+🐭	老鼠頭,mouse face,mouseface	動物,耗子,鼠,animal,face,mouse
+🐁	小老鼠,mouse	動物,耗子,鼠,animal,animals
+🐀	老鼠,rat	動物,耗子,鼠,animal
+🐹	倉鼠,hamster	寵物鼠,animal,face,pet
+🐰	兔子頭,rabbit face,rabbitface	兔,兔子臉,動物,animal,bunny,face,pet,rabbit
+🐇	兔子,rabbit	兔,動物,animal,bunny,pet
+🐿️	松鼠,chipmunk	花栗鼠,animal,squirrel
+🦫	海狸,beaver	動物,水壩,牙,animal,dam,teeth
+🦔	刺蝟,hedgehog	多刺,animal,spiny
+🦇	蝙蝠,bat	吸血,animal,vampire
+🐻	熊,bear	動物,熊面,animal,face,grizzly,growl,honey
+🐻‍❄️	北極熊,polar bear,polarbear	極地,熊,白色,animal,arctic,bear,polar,white
+🐨	無尾熊,koala	animal,australia,bear,down,face,marsupial,under
+🐼	熊貓,panda	貓熊,animal,bamboo,face
+🦥	樹懶,sloth	慢,懶,懶散,lazy,slow
+🦦	水獺,otter	好玩,釣魚,animal,fishing,playful
+🦨	臭鼬,skunk	臭,animal,stink
+🦘	袋鼠,kangaroo	動物,小袋鼠,有袋動物,有袋目,澳洲,跳,animal,joey,jump,marsupial
+🦡	獾,badger	動物,糾纏,蜜獾,animal,honey,pester
+🐾	動物腳印,paw prints,pawprints	足跡,feet,paw,paws,print,prints
+🦃	火雞,turkey	感恩節,bird,gobble,thanksgiving
+🐔	雞,chicken	動物,animal,bird,ornithology
+🐓	公雞,rooster	動物,雞,animal,bird,ornithology
+🐣	小雞破蛋,hatching chick,hatchingchick	孵化,animal,baby,bird,chick,egg,hatching
+🐤	小雞的臉,baby chick,babychick	小雞,animal,baby,bird,chick,ornithology
+🐥	小雞,front-facing baby chick,front-facingbabychick	正面小雞,animal,baby,bird,chick,front-facing,newborn,ornithology
+🐦	鳥,bird	動物,鳥類學,animal,ornithology
+🐧	企鵝,penguin	南極,animal,antarctica,bird,ornithology
+🕊️	飛鳥,dove	和平鴿,鳥,鴿子,bird,fly,ornithology,peace
+🦅	老鷹,eagle	動物,鳥,animal,bird,ornithology
+🦆	鴨子,duck	鳥,鴨,animal,bird,ornithology
+🦢	天鵝,swan	動物,小天鵝,醜小鴨,鳥,animal,bird,cygnet,duckling,ornithology,ugly
+🦉	貓頭鷹,owl	動物,智慧,有智慧,貓頭應,鳥,animal,bird,ornithology,wise
+🦤	渡渡鳥,dodo	動物,巨鳥,模里西斯,絕種,鳥,animal,bird,extinction,large,ornithology
+🪶	羽毛,feather	輕,飄,飛,bird,flight,light,plumage
+🦩	紅鶴,flamingo	熱帶,鮮豔,animal,bird,flamboyant,ornithology,tropical
+🦚	孔雀,peacock	動物,孔雀開屏,賣弄,雌孔雀,驕傲,鳥,animal,bird,colorful,ornithology,ostentatious,peahen,pretty,proud
+🦜	鸚鵡,parrot	海盜,說話,講話,鳥,animal,bird,ornithology,pirate,talk
+🪽	翅膀,wing	天使,神話,飛翔,飛行,鳥,angelic,ascend,aviation,bird,fly,flying,heavenly,mythology,soar
+🐦‍⬛	黑鳥,black bird,blackbird	渡鴉,烏鴉,白嘴鴉,鳥,黑,animal,beak,bird,black,caw,corvid,crow,ornithology,raven,rook
+🪿	鵝,goose	傻瓜,呆子,家禽,愚蠢,糊塗,飛禽,鳥,鵝叫聲,animal,bird,duck,flock,fowl,gaggle,gander,geese,honk,ornithology,silly
+🐦‍🔥	鳳凰,phoenix	上升,不死,幻想,榮耀,浴火重生,火鳥,燃燒,轉變,重生,ascend,ascension,emerge,fantasy,firebird,glory,immortal,rebirth,reincarnation,reinvent,renewal,revival,revive,rise,transform
+🐸	青蛙,frog	蛙,animal,face
+🐊	鱷魚,crocodile	動物,鱷,animal,zoo
+🐢	烏龜,turtle	龜,animal,terrapin,tortoise
+🦎	蜥蜴,lizard	爬行動物,animal,reptile
+🐍	蛇,snake	蛇夫座,青蛇,animal,bearer,Ophiuchus,serpent,zodiac
+🐲	龍頭,dragon face,dragonface	動物,神話故事,龍,animal,dragon,face,fairy,fairytale,tale
+🐉	龍,dragon	中國龍,動物,權力遊戲,animal,fairy,fairytale,knights,tale
+🦕	蜥腳類恐龍,sauropod	恐龍,梁龍,長頸巨龍,雷龍,brachiosaurus,brontosaurus,dinosaur,diplodocus
+🦖	暴龍,T-Rex	恐龍,雷克斯暴龍,霸王龍,dinosaur,Rex,T,Tyrannosaurus
+🐳	鯨魚,spouting whale,spoutingwhale	噴水,鯨魚噴水,animal,beach,face,ocean,spouting,whale
+🐋	藍鯨,whale	鯨,animal,beach,ocean
+🐬	海豚,dolphin	動物,animal,beach,flipper,ocean
+🫍	虎鯨,orca	大洋,大海,海洋,鯨,鯨魚,marine,ocean,whale
+🦭	海豹,seal	動物,海洋,海獅,animal,lion,ocean,sea
+🐟	魚,fish	動物,雙魚座,animal,dinner,fishes,fishing,Pisces,zodiac
+🐠	熱帶魚,tropical fish,tropicalfish	魚,animal,fish,fishes,tropical
+🐡	河豚,blowfish	魚,animal,fish
+🦈	鯊魚,shark	動物,魚,animal,fish
+🐙	章魚,octopus	八爪魚,animal,creature,ocean
+🐚	海螺,spiral shell,spiralshell	動物,螺旋貝殼,貝殼,animal,beach,conch,sea,shell,spiral
+🪸	珊瑚,coral	氣候變遷,海,海洋,珊瑚礁,礁,礁石,change,climate,ocean,reef,sea
+🪼	水母,jellyfish	好痛,果凍,果醬,海生,灼痛感,無脊椎動物,蜇人,針刺,animal,aquarium,burn,invertebrate,jelly,life,marine,ocean,ouch,plankton,sea,sting,stinger,tentacles
+🦀	螃蟹,crab	巨蟹座,紅蟳,蟹,Cancer,zodiac
+🦞	龍蝦,lobster	海鮮,海鮮濃湯,濃湯,爪,紅龍蝦,鉗,animal,bisque,claws,seafood
+🦐	蝦子,shrimp	甲殼,蝦,食物,food,shellfish,small
+🦑	魷魚,squid	軟體動物,食物,animal,food,mollusk
+🦪	牡蠣,oyster	潛水,珍珠,diving,pearl
+🐌	蝸牛,snail	animal,escargot,garden,nature,slug
+🦋	蝴蝶,butterfly	昆蟲,美,insect,pretty
+🫌	帝王斑蝶,monarch butterfly,monarchbutterfly	希望,昆蟲,毛毛蟲,脆弱,變化,變態,轉變,遷徙,caterpillar,change,fragile,hope,insect,metamorphosis,migration,transformation
+🐛	毛毛蟲,bug	毛蟲,animal,garden,insect
+🐜	螞蟻,ant	動物,蟻,animal,garden,insect
+🐝	蜜蜂,honeybee	動物,春天,蜂,animal,bee,bumblebee,honey,insect,nature,spring
+🪲	甲蟲,beetle	動物,昆蟲,蟲,金龜子,animal,bug,insect
+🐞	瓢蟲,lady beetle,ladybeetle	昆蟲,animal,beetle,garden,insect,lady,ladybird,ladybug,nature
+🦗	蟋蟀,cricket	直翅目,蚱蜢,蟲子,animal,bug,grasshopper,insect,Orthoptera
+🪳	蟑螂,cockroach	動物,噁心,小強,昆蟲,animal,insect,pest,roach
+🕷️	蜘蛛,spider	animal,insect
+🕸️	蜘蛛網,spider web,spiderweb	網狀,蛛網,蜘蛛,spider,web
+🦂	蠍子,scorpion	天蠍座,蠍,Scorpio,Scorpius,zodiac
+🦟	蚊子,mosquito	疾病,病毒,瘧疾,發燒,蟲,蟲咬,蟲子,bite,disease,fever,insect,malaria,pest,virus
+🪰	蒼蠅,fly	動物,昆蟲,腐爛,舌蠅,馬蠅,animal,disease,insect,maggot,pest,rotting
+🪱	蠕蟲,worm	動物,寄生蟲,環節動物,蚯蚓,蟲,animal,annelid,earthworm,parasite
+🦠	微生物,microbe	濾過性病毒,病毒,細菌,阿米巴,amoeba,bacteria,science,virus
+💐	花束,bouquet	浪漫,週年,鮮花,anniversary,birthday,date,flower,love,plant,romance
+🌸	櫻花,cherry blossom,cherryblossom	花,blossom,cherry,flower,plant,spring,springtime
+💮	白花,white flower,whiteflower	花,flower,white
+🪷	蓮花,lotus	佛教,印度,印度教,寧靜,平和,平靜,純潔,花,越南,beauty,Buddhism,calm,flower,Hinduism,peace,purity,serenity
+🏵️	花朵,rosette	玫瑰花圖案,花,plant
+🌹	玫瑰,rose	紅玫瑰,花,beauty,elegant,flower,love,plant,red,valentine
+🥀	枯萎花朵,wilted flower,wiltedflower	凋零,枯萎,花,dying,flower,wilted
+🌺	芙蓉,hibiscus	花,flower,plant
+🌻	向日葵,sunflower	花,flower,outdoors,plant,sun
+🌼	開花,blossom	花,蒲公英,buttercup,dandelion,flower,plant
+🌷	鬱金香,tulip	花,blossom,flower,growth,plant
+🪻	風信子,hyacinth	矢車菊,羽扇豆,花,薰衣草,金魚藻,魯冰花,bloom,bluebonnet,flower,indigo,lavender,lilac,lupine,plant,purple,shrub,snapdragon,spring,violet
+🌱	苗,seedling	幼苗,發芽,plant,sapling,sprout,young
+🪴	盆景,potted plant,pottedplant	室內植物,植物,生長,盆栽,裝飾,觀賞,decor,grow,house,nurturing,plant,pot,potted
+🌲	常青樹,evergreen tree,evergreentree	松樹,樹,聖誕樹,christmas,evergreen,forest,pine,tree
+🌳	落葉樹,deciduous tree,deciduoustree	樹,deciduous,forest,green,habitat,shedding,tree
+🌴	棕櫚樹,palm tree,palmtree	樹,熱帶,beach,palm,plant,tree,tropical
+🌵	仙人掌,cactus	乾旱,多肉植物,沙漠,desert,drought,nature,plant
+🌾	水稻,sheaf of rice,sheafofrice	稻子,穀物,米,ear,grain,grains,plant,rice,sheaf
+🌿	草藥,herb	植物,葉子,香草,leaf,plant
+☘️	三葉草,shamrock	愛爾蘭,草,irish,plant
+🍀	幸運草,four leaf clover,fourleafclover	四,四葉草,愛爾蘭,4,clover,four,four-leaf,irish,leaf,lucky,plant
+🍁	楓葉,maple leaf,mapleleaf	紅葉,落葉,falling,leaf,maple
+🍂	落葉,fallen leaf,fallenleaf	枯葉,秋葉,autumn,fall,fallen,falling,leaf
+🍃	隨風飄落的葉子,leaf fluttering in wind,leafflutteringinwind	風吹葉落,blow,flutter,fluttering,leaf,wind
+🪹	空巢,empty nest,emptynest	家,樹枝,築巢,鳥巢,branch,empty,home,nest,nesting
+🪺	有蛋的巢,nest with eggs,nestwitheggs	樹枝,築巢,蛋,鳥,鳥巢,bird,branch,egg,eggs,nest,nesting
+🍄	蘑菇,mushroom	蕈類,香菇,fungus,toadstool
+🪾	沒有葉子的樹,leafless tree,leaflesstree	乾旱,光禿禿的樹,冬天,貧瘠,bare,barren,branches,dead,drought,leafless,tree,trunk,winter,wood
+🍇	葡萄,grapes	水果,Dionysus,fruit,grape
+🍈	瓜,melon	哈密瓜,水果,甜瓜,蜜瓜,香瓜,cantaloupe,fruit
+🍉	西瓜,watermelon	水果,fruit
+🍊	橘子,tangerine	水果,c,citrus,fruit,nectarine,orange,vitamin
+🍋	檸檬,lemon	水果,citrus,fruit,sour
+🍋‍🟩	萊姆,lime	果汁,柑橘類,檸檬,水果,清爽,熱帶,維他命 C,酸,雞尾酒,食物,acidity,citrus,cocktail,fruit,garnish,key,margarita,mojito,refreshing,salsa,sour,tangy,tequila,tropical,zest
+🍌	香蕉,banana	水果,鉀,fruit,potassium
+🍍	鳳梨,pineapple	水果,熱帶水果,colada,fruit,pina,tropical
+🥭	芒果,mango	水果,熱帶,food,fruit,tropical
+🍎	紅蘋果,red apple,redapple	水果,蘋果,apple,diet,food,fruit,health,red,ripe
+🍏	青蘋果,green apple,greenapple	水果,蘋果,apple,fruit,green
+🍐	梨子,pear	水果,fruit
+🍑	桃子,peach	水果,fruit
+🍒	櫻桃,cherries	水果,berries,cherry,fruit,red
+🍓	草莓,strawberry	水果,berry,fruit
+🫐	藍莓,blueberries	水果,漿果,莓,莓果,食物,berries,berry,bilberry,blue,blueberry,food,fruit
+🥝	奇異果,kiwi fruit,kiwifruit	水果,食物,food,fruit,kiwi
+🍅	番茄,tomato	水果,蔬果,food,fruit,vegetable
+🫒	橄欖,olive	食物,food
+🥥	椰子,coconut	棕櫚,鳳梨椰汁蘭姆酒,colada,palm,piña
+🥑	酪梨,avocado	水果,食物,food,fruit
+🍆	茄子,eggplant	蔬菜,aubergine,vegetable
+🥔	馬鈴薯,potato	根莖類,蔬菜,食物,food,vegetable
+🥕	胡蘿蔔,carrot	根莖類,紅蘿蔔,蔬菜,食物,food,vegetable
+🌽	玉米,ear of corn,earofcorn	蔬菜,corn,crops,ear,farm,maize,maze
+🌶️	辣椒,hot pepper,hotpepper	蔬菜,hot,pepper
+🫑	甜椒,bell pepper,bellpepper	蔬菜,辣椒,青椒,食物,bell,capsicum,food,pepper,vegetable
+🥒	小黃瓜,cucumber	蔬菜,食物,黃瓜,food,pickle,vegetable
+🫝	醃黃瓜,pickle	佐料,小黃瓜,發酵,調味品,鹽水,麻煩,黃瓜,brine,condiment,cucumber,ferment,gherkin,relish,trouble
+🥬	綠葉蔬菜,leafy green,leafygreen	小白菜,沙拉,甘藍菜,綠色葉菜,羽衣甘藍,萵苣,高麗菜,bok,burgers,cabbage,choy,green,kale,leafy,lettuce,salad
+🥦	花椰菜,broccoli	綠花椰菜,西蘭花,青花菜,cabbage,wild
+🧄	大蒜,garlic	調味,調味料,flavoring
+🧅	洋蔥,onion	調味,調味料,flavoring
+🥜	花生,peanuts	堅果,蔬菜,食物,food,nut,peanut,vegetable
+🫘	豆子,beans	小,腰子,豆,豆類,食物,food,kidney,legume,small
+🌰	栗子,chestnut	杏仁,almond,plant
+🫚	薑,ginger root,gingerroot	啤酒,根,調味品,辛辣,香料,beer,ginger,health,herb,natural,root,spice
+🫛	豌豆莢,pea pod,peapod	毛豆,蔬菜,豆子,豆莢,豆類,豌豆,beans,beanstalk,edamame,legume,pea,pod,soybean,vegetable,veggie
+🍄‍🟫	棕色蕈菇,brown mushroom,brownmushroom	松露,素食,菇,蕈類,蘑菇,食物,香菇,food,fungi,fungus,mushroom,nature,pizza,portobello,shiitake,shroom,spore,sprout,toppings,truffle,vegetable,vegetarian,veggie
+🫜	根莖類蔬菜,root vegetable,rootvegetable	根,甜菜,花園,蔬菜,蘿蔔,beet,food,garden,radish,root,salad,turnip,vegetable,vegetarian
+🍞	吐司,bread	全穀物,醣類,麵包,carbs,food,grain,loaf,restaurant,toast,wheat
+🥐	可頌,croissant	法式,牛角麵包,麵包,bread,breakfast,crescent,food,french,roll
+🥖	法國麵包,baguette bread,baguettebread	法式,食物,麵包,baguette,bread,food,french
+🫓	麵餅,flatbread	印度南餅,圓麵餅,扁麵包,玉米麵包,糕餅,薄麵包,食物,餅,麵包,arepa,bread,food,gordita,lavash,naan,pita
+🥨	蝴蝶餅,pretzel	彎曲,椒鹽卷餅,椒鹽捲餅,盤繞,糾結,convoluted,twisted
+🥯	貝果,bagel	早餐,硬麵包圈,醬,麵包,bakery,bread,breakfast,schmear
+🥞	鬆餅,pancakes	煎餅,薄餅,食物,breakfast,crêpe,food,hotcake,pancake
+🧇	格子鬆餅,waffle	早餐,楓糖,無法決定,猶豫不決,鐵,鬆餅,breakfast,indecisive,iron
+🧀	起士,cheese wedge,cheesewedge	乳酪,cheese,wedge
+🍖	排骨,meat on bone,meatonbone	帶骨肉,bone,meat
+🍗	雞腿,poultry leg,poultryleg	帶骨肉,bone,chicken,drumstick,hungry,leg,poultry,turkey
+🥩	肉片,cut of meat,cutofmeat	牛扒,牛排,紅肉,羊排,肉類,豬排,chop,cut,lambchop,meat,porkchop,red,steak
+🥓	培根,bacon	肉類,食物,breakfast,food,meat
+🍔	漢堡,hamburger	漢堡包,餓了,burger,eat,fast,food,hungry
+🍟	薯條,french fries,frenchfries	炸薯條,速食,fast,food,french,fries
+🍕	披薩,pizza	義大利辣肉腸,起士披薩,cheese,food,hungry,pepperoni,slice
+🌭	熱狗,hot dog,hotdog	熱狗堡,香腸,dog,frankfurter,hot,sausage
+🥪	三明治,sandwich	麵包,bread
+🌮	夾餅,taco	墨西哥夾餅,mexican
+🌯	捲餅,burrito	墨西哥捲餅,mexican,wrap
+🫔	玉米粉蒸肉,tamale	捲餅,食物,墨西哥,墨西哥粽,food,mexican,pamonha,wrapped
+🥙	薄捲餅,stuffed flatbread,stuffedflatbread	炸豆丸子,食物,falafel,flatbread,food,gyro,kebab,stuffed
+🧆	油炸鷹嘴豆餅,falafel	肉丸,雪蓮子,鷹嘴豆,chickpea,meatball
+🥚	蛋,egg	雞蛋,食物,breakfast,food
+🍳	煎蛋,cooking	荷包蛋,breakfast,easy,egg,fry,frying,over,pan,restaurant,side,sunny,up
+🥘	淺鍋料理,shallow pan of food,shallowpanoffood	平底鍋,料理,法國砂鍋,淺鍋,烤鍋,烤鍋料理,casserole,food,paella,pan,shallow
+🍲	火鍋,pot of food,potoffood	燉菜,food,pot,soup,stew
+🫕	涮製菜餚,fondue	乳酪,巧克力,滑雪,瑞士,融化,起司,起司火鍋,鍋,食物,cheese,chocolate,food,melted,pot,ski
+🥣	碗和湯匙,bowl with spoon,bowlwithspoon	早餐,早餐穀物,湯匙與碗,燕麥,粥,餐具,bowl,breakfast,cereal,congee,oatmeal,porridge,spoon
+🥗	生菜沙拉,green salad,greensalad	沙拉,生菜,食物,food,green,salad
+🍿	爆米花,popcorn	看電影,corn,movie,pop
+🧈	奶油,butter	乳製品,dairy
+🧂	鹽,salt	佐料,火大,調味品,調味瓶,condiment,flavor,mad,salty,shaker,taste,upset
+🥫	罐頭食品,canned food,cannedfood	罐頭,罐頭食物,can,canned,food
+🍱	便當,bento box,bentobox	餐盒,bento,box,food
+🍘	米果,rice cracker,ricecracker	仙貝,米食,cracker,food,rice
+🍙	飯糰,rice ball,riceball	ball,food,Japanese,rice
+🍚	米飯,cooked rice,cookedrice	煮熟的米飯,飯,cooked,food,rice
+🍛	咖哩飯,curry rice,curryrice	飯,curry,food,rice
+🍜	湯麵,steaming bowl,steamingbowl	熱麵碗,筷子,麵,bowl,chopsticks,food,noodle,pho,ramen,soup,steaming
+🍝	義大利麵,spaghetti	肉醬麵,麵,food,meatballs,pasta,restaurant
+🍠	烤地瓜,roasted sweet potato,roastedsweetpotato	地瓜,food,potato,roasted,sweet
+🍢	關東煮,oden	海鮮串,烤肉串,food,kebab,restaurant,seafood,skewer,stick
+🍣	壽司,sushi	food
+🍤	天婦羅,fried shrimp,friedshrimp	炸蝦,蝦,fried,prawn,shrimp,tempura
+🍥	魚板,fish cake with swirl,fishcakewithswirl	cake,fish,food,pastry,restaurant,swirl
+🥮	月餅,moon cake,mooncake	中秋,中秋節,秋天,autumn,cake,festival,moon,yuèbǐng
+🍡	糥米丸子,dango	丸子串,糥米丸串,dessert,Japanese,skewer,stick,sweet
+🥟	水餃,dumpling	餃子,empanada,gyōza,jiaozi,pierogi,potsticker
+🥠	幸運餅乾,fortune cookie,fortunecookie	簽餅,語言,cookie,fortune,prophecy
+🥡	外帶餐盒,takeout box,takeoutbox	中市外賣盒,外賣,筷子,送便當,送餐,飯盒,box,chopsticks,delivery,food,oyster,pail,takeout
+🍦	霜淇淋,soft ice cream,softicecream	冰品,冰淇淋,cream,dessert,food,ice,icecream,restaurant,serve,soft,sweet
+🍧	刨冰,shaved ice,shavedice	冰品,刨,dessert,ice,restaurant,shaved,sweet
+🍨	冰淇淋,ice cream,icecream	冰品,甜品,cream,dessert,food,ice,restaurant,sweet
+🍩	甜甜圈,doughnut	甜點,breakfast,dessert,donut,food,sweet
+🍪	餅乾,cookie	巧克力餅乾,甜點,chip,chocolate,dessert,sweet
+🎂	生日蛋糕,birthday cake,birthdaycake	慶祝,生日,生日快樂,蛋糕,bday,birthday,cake,celebration,dessert,happy,pastry,sweet
+🍰	蛋糕,shortcake	甜點,cake,dessert,pastry,slice,sweet
+🧁	杯子蛋糕,cupcake	杯蛋糕,烘焙,甜點,糕點,bakery,dessert,sprinkles,sugar,sweet,treat
+🥧	派,pie	一片派,南瓜派,糕點,肉派,蘋果派,西點,餡,apple,filling,fruit,meat,pastry,pumpkin,slice
+🍫	巧克力,chocolate bar,chocolatebar	巧克力棒,巧克力磚,bar,candy,chocolate,dessert,halloween,sweet,tooth
+🍬	糖,candy	萬聖節,糖果,糖果紙,cavities,dessert,halloween,restaurant,sweet,tooth,wrapper
+🍭	棒棒糖,lollipop	糖果,candy,dessert,food,restaurant,sweet
+🍮	卡士達,custard	布丁,甜點,dessert,pudding,sweet
+🍯	蜂蜜,honey pot,honeypot	甜點,蜂蜜罐,barrel,bear,food,honey,jar,pot,sweet
+🍼	奶瓶,baby bottle,babybottle	牛奶,babies,baby,birth,born,bottle,drink,infant,milk,newborn
+🥛	一杯牛奶,glass of milk,glassofmilk	杯,牛奶,飲料,drink,glass,milk
+☕	熱飲,hot beverage,hotbeverage	咖啡,星巴克,茶,飲料,beverage,cafe,caffeine,chai,coffee,drink,hot,morning,steaming,tea
+🫖	茶壺,teapot	壺,泡茶,茶,食物,飲品,brew,drink,food,pot,tea
+🍵	熱茶,teacup without handle,teacupwithouthandle	無柄茶杯,茶,茶杯,beverage,cup,drink,handle,oolong,tea,teacup
+🍶	清酒,sake	喝清酒,酒,bar,beverage,bottle,cup,drink,restaurant
+🍾	洋酒,bottle with popping cork,bottlewithpoppingcork	酒,bar,bottle,cork,drink,popping
+🍷	葡萄酒,wine glass,wineglass	紅酒,酒,酒杯,alcohol,bar,beverage,booze,club,drink,drinking,drinks,glass,restaurant,wine
+🍸	雞尾酒,cocktail glass,cocktailglass	酒,酒杯,馬提尼,alcohol,bar,booze,club,cocktail,drink,drinking,drinks,glass,mad,martini,men
+🍹	熱帶水果飲料,tropical drink,tropicaldrink	果汁,熱帶水果果汁,alcohol,bar,booze,club,cocktail,drink,drinking,drinks,drunk,mai,party,tai,tropical,tropics
+🍺	啤酒,beer mug,beermug	啤酒節,酒,alcohol,ale,bar,beer,booze,drink,drinking,drinks,mug,octoberfest,oktoberfest,pint,stein,summer
+🍻	乾杯吧,clinking beer mugs,clinkingbeermugs	乾杯,碰杯,酒,alcohol,bar,beer,booze,bottoms,cheers,clink,clinking,drinking,drinks,mugs
+🥂	乾杯,clinking glasses,clinkingglasses	慶祝,碰杯,舉杯,celebrate,clink,clinking,drink,glass,glasses
+🥃	威士忌杯,tumbler glass,tumblerglass	威士忌,烈酒,玻璃杯,酒杯,glass,liquor,scotch,shot,tumbler,whiskey,whisky
+🫗	倒出液體,pouring liquid,pouringliquid	倒,倒空,哎呀,意外,水,流出,流空,灑出,玻璃杯,accident,drink,empty,glass,liquid,oops,pour,pouring,spill,water
+🥤	杯子和吸管,cup with straw,cupwithstraw	吸管杯,果汁,水,汽水,飲料,麥芽飲料,cup,drink,juice,malt,soda,soft,straw,water
+🧋	珍珠奶茶,bubble tea,bubbletea	台灣,手搖,珍奶,珍珠,茶,食物,飲料,boba,bubble,food,milk,pearl,tea
+🧃	鋁箔包,beverage box,beveragebox	吸管,果汁,甜,飲料,beverage,box,juice,straw,sweet
+🧉	瑪黛茶,mate	飲料,drink
+🧊	冰塊,ice	冰,冰山,冷,cold,cube,iceberg
+🥢	筷子,chopsticks	hashi,jeotgarak,kuaizi
+🍽️	餐具,fork and knife with plate,forkandknifewithplate	刀叉餐盤,餐盤,cooking,dinner,eat,fork,knife,plate
+🍴	刀叉,fork and knife,forkandknife	午餐,吃,吃飯,好吃,早餐,晚餐,美味,食物,餐廳,breakfast,breaky,cooking,cutlery,delicious,dinner,eat,feed,food,fork,hungry,knife,lunch,restaurant,yum,yummy
+🥄	湯匙,spoon	吃,餐具,eat,tableware
+🔪	菜刀,kitchen knife,kitchenknife	刀,chef,cooking,hocho,kitchen,knife,tool,weapon
+🫙	廣口瓶,jar	容器,果醬,沒有東西,空瓶,空的,罐子,調味品,貯存品,condiment,container,empty,nothing,sauce,store
+🏺	陶罐,amphora	容器,Aquarius,cooking,drink,jug,tool,weapon,zodiac
+🌍	歐洲及非洲,globe showing Europe-Africa,globeshowingEurope-Africa	地球,歐洲,歐非,非洲,Africa,earth,Europe,Europe-Africa,globe,showing,world
+🌎	美洲,globe showing Americas,globeshowingAmericas	地球,Americas,earth,globe,showing,world
+🌏	亞洲及澳洲,globe showing Asia-Australia,globeshowingAsia-Australia	亞洲,亞澳,地球,澳洲,Asia,Asia-Australia,Australia,earth,globe,showing,world
+🌐	子午線,globe with meridians,globewithmeridians	地球,earth,globe,internet,meridians,web,world,worldwide
+🗺️	世界地圖,world map,worldmap	世界,地圖,map,world
+🗾	日本,map of Japan,mapofJapan	日本列島,Japan,map
+🧭	指南針,compass	定向,導航,方向,磁鐵,羅盤,direction,magnetic,navigation,orienteering
+🏔️	雪山,snow-capped mountain,snow-cappedmountain	雪峰,cold,mountain,snow,snow-capped
+⛰️	山,mountain	山峰
+🛘	山崩,landslide	危險,土石流,地震,山,岩石,災難,雪崩,avalanche,danger,disaster,earthquake,mountain,mudslide,rocks
+🌋	火山,volcano	火山爆發,eruption,mountain,nature
+🗻	富士山,mount fuji,mountfuji	山峰,fuji,mount,mountain,nature
+🏕️	露營,camping	帳篷露營,露營帳篷
+🏖️	海灘陽傘,beach with umbrella,beachwithumbrella	海灘,beach,umbrella
+🏜️	沙漠,desert	
+🏝️	熱帶小島,desert island,desertisland	沙漠,沙灘小島,desert,island
+🏞️	國家公園,national park,nationalpark	公園,national,park
+🏟️	競技場,stadium	球場,運動場,體育場,體育館
+🏛️	古典建築,classical building,classicalbuilding	古蹟,building,classical
+🏗️	施工中,building construction,buildingconstruction	施工,building,construction,crane
+🧱	磚塊,brick	泥土,灰泥,灰漿,牆,牆壁,磚,bricks,clay,mortar,wall
+🪨	石頭,rock	岩石,巨石,巨礫,石材,硬,boulder,heavy,solid,stone,tough
+🪵	木頭,wood	木塊,木料,木材,log,lumber,timber
+🛖	小屋,hut	圓頂帳篷,家,房屋,茅屋,home,house,roundhouse,shelter,yurt
+🏘️	房屋建築,houses	屋舍,house
+🏚️	廢墟,derelict house,derelicthouse	荒宅,derelict,home,house
+🏠	房子,house	家,郊區,building,country,heart,home,ranch,settle,simple,suburban,suburbia,where
+🏡	別墅,house with garden,housewithgarden	家,有庭院的家,郊區,building,country,garden,heart,home,house,ranch,settle,simple,suburban,suburbia,where
+🏢	辦公大樓,office building,officebuilding	市區,都市,高樓大廈,building,city,cubical,job,office
+🏣	日本郵局,Japanese post office,Japanesepostoffice	郵局,building,Japanese,office,post
+🏤	歐洲郵局,post office,postoffice	郵局,building,European,office,post
+🏥	醫院,hospital	醫生,醫療,醫藥,building,doctor,medicine
+🏦	銀行,bank	building
+🏨	旅館,hotel	飯店,building
+🏩	賓館,love hotel,lovehotel	汽車旅館,building,hotel,love
+🏪	便利商店,convenience store,conveniencestore	24 小時便利店,24,building,convenience,hours,store
+🏫	學校,school	校舍,building
+🏬	百貨公司,department store,departmentstore	購物商場,building,department,store
+🏭	工廠,factory	廠房,building
+🏯	日式城堡,Japanese castle,Japanesecastle	城堡,building,castle,Japanese
+🏰	歐式城堡,castle	城堡,building,European
+💒	婚禮,wedding	教堂婚禮,chapel,hitched,nuptials,romance
+🗼	東京鐵塔,Tokyo tower,Tokyotower	鐵塔,Tokyo,tower
+🗽	自由女神,Statue of Liberty,StatueofLiberty	紐約,自由女神像,liberty,new,ny,nyc,statue,york
+⛪	教堂,church	十字架,基督教,bless,chapel,Christian,cross,religion
+🕌	清真寺,mosque	伊斯蘭建築,islam,masjid,Muslim,religion
+🛕	印度廟,hindu temple,hindutemple	印度,廟,hindu,temple
+🕍	猶太教堂,synagogue	教堂,猶太教,Jew,Jewish,judaism,religion,temple
+⛩️	神社,shinto shrine,shintoshrine	宗教,鳥居,religion,shinto,shrine
+🕋	天房,kaaba	伊斯蘭建築,朝覲,hajj,islam,Muslim,religion,umrah
+⛲	噴泉,fountain	噴水池
+⛺	帳篷,tent	露營,camping
+🌁	霧,foggy	天氣,fog
+🌃	星空,night with stars,nightwithstars	夜晚,星夜,night,star,stars
+🏙️	都市風景,cityscape	城市,天際線,city
+🌄	日出,sunrise over mountains,sunriseovermountains	黎明,morning,mountains,over,sun,sunrise
+🌅	旭日,sunrise	朝陽,morning,nature,sun
+🌆	黃昏,cityscape at dusk,cityscapeatdusk	建築物,暮色,at,building,city,cityscape,dusk,evening,landscape,sun,sunset
+🌇	夕陽,sunset	建築物,日落,building,dusk,sun
+🌉	夜橋,bridge at night,bridgeatnight	夜景,橋,at,bridge,night
+♨️	溫泉,hot springs,hotsprings	泡湯,熱氣,hot,springs,steaming
+🎠	旋轉木馬,carousel horse,carouselhorse	carousel,entertainment,horse
+🛝	溜滑梯,playground slide,playgroundslide	主題樂園,玩樂,遊樂場,遊玩,amusement,park,play,playground,playing,slide,sliding,theme
+🎡	摩天輪,ferris wheel,ferriswheel	遊樂區,amusement,ferris,park,theme,wheel
+🎢	雲霄飛車,roller coaster,rollercoaster	amusement,coaster,park,roller,theme
+💈	理髮店,barber pole,barberpole	修面,刮鬍,理髮,barber,cut,fresh,haircut,pole,shave
+🎪	馬戲團,circus tent,circustent	帳篷,馬戲團帳篷,circus,tent
+🚂	蒸汽火車,locomotive	火車,caboose,engine,railway,steam,train,trains,travel
+🚃	有軌電車,railway car,railwaycar	軌道電車,car,electric,railway,train,tram,travel,trolleybus
+🚄	高鐵,high-speed train,high-speedtrain	新幹線,火車,high-speed,railway,shinkansen,speed,train
+🚅	高鐡車頭,bullet train,bullettrain	子彈列車,火車,高鐵,bullet,high-speed,nose,railway,shinkansen,speed,train,travel
+🚆	火車,train	到站,鐵道,arrived,choo,railway
+🚇	地鐵,metro	捷運,subway,travel
+🚈	輕軌,light rail,lightrail	抵達,捷運,火車,鐵道,arrived,light,monorail,rail,railway
+🚉	車站,station	捷運,鐵路,railway,train
+🚊	路面電車,tram	捷運,軌道電車,trolleybus
+🚝	單軌,monorail	火車,vehicle
+🚞	山區鐵路,mountain railway,mountainrailway	火車,car,mountain,railway,trip
+🚋	電纜車,tram car,tramcar	電車,bus,car,tram,trolley,trolleybus
+🚌	公車,bus	公共汽車,school,vehicle
+🚍	公共汽車,oncoming bus,oncomingbus	公車,bus,cars,oncoming
+🚎	無軌電車,trolleybus	公車,電動巴士,bus,tram,trolley
+🚐	小型巴士,minibus	小巴,bus,drive,van,vehicle
+🚑	救護車,ambulance	emergency,vehicle
+🚒	消防車,fire engine,fireengine	engine,fire,truck
+🚓	警車,police car,policecar	car,cops,patrol,police
+🚔	警察車,oncoming police car,oncomingpolicecar	警車,car,oncoming,police
+🚕	計程車,taxi	小黃,cab,cabbie,car,drive,vehicle,yellow
+🚖	小黃,oncoming taxi,oncomingtaxi	優步,計程車,cab,cabbie,cars,drove,hail,oncoming,taxi,yellow
+🚗	汽車,automobile	轎車,car,driving,vehicle
+🚘	轎車,oncoming automobile,oncomingautomobile	汽車,automobile,car,cars,drove,oncoming,vehicle
+🚙	休旅車,sport utility vehicle,sportutilityvehicle	car,drive,recreational,sport,sportutility,utility,vehicle
+🛻	皮卡車,pickup truck,pickuptruck	交通工具,卡車,敞篷小貨車,汽車,皮卡,貨卡,automobile,car,flatbed,pick-up,pickup,transportation,truck
+🚚	貨車,delivery truck,deliverytruck	卡車,car,delivery,drive,truck,vehicle
+🚛	卡車,articulated lorry,articulatedlorry	貨車,articulated,car,drive,lorry,move,semi,truck,vehicle
+🚜	拖弋機,tractor	拖拉機,vehicle
+🏎️	賽車,racing car,racingcar	car,racing,zoom
+🏍️	機車,motorcycle	摩托車,racing
+🛵	摩托車,motor scooter,motorscooter	機車,motor,scooter
+🦽	輪椅,manual wheelchair,manualwheelchair	行動不便,accessibility,manual,wheelchair
+🦼	電動輪椅,motorized wheelchair,motorizedwheelchair	行動不便,accessibility,motorized,wheelchair
+🛺	嘟嘟車,auto rickshaw,autorickshaw	電動式人力車,auto,rickshaw,tuk
+🚲	自行車,bicycle	腳踏車,bike,class,cycle,cycling,cyclist,gang,ride,spin,spinning
+🛴	滑板車,kick scooter,kickscooter	滑行,kick,scooter
+🛹	滑板,skateboard	直排輪,board,skate,skater,wheels
+🛼	輪式溜冰鞋,roller skate,rollerskate	單排輪,溜冰,溜冰鞋,滑輪,直排輪,運動,blades,roller,skate,skates,sport
+🚏	公車站,bus stop,busstop	公車站牌,bus,stop
+🛣️	高速公路,motorway	公路,道路,highway,road
+🛤️	鐵軌,railway track,railwaytrack	鐵道,railway,track,train
+🛢️	油桶,oil drum,oildrum	石油,drum,oil
+⛽	加油站,fuel pump,fuelpump	加油,加油幫浦,diesel,fuel,gas,gasoline,pump,station
+🛞	輪子,wheel	圓圈,車,車輛,輪胎,轉動,car,circle,tire,turn,vehicle
+🚨	警車燈,police car light,policecarlight	急救,警察,alarm,alert,beacon,car,emergency,light,police,revolving,siren
+🚥	紅綠燈,horizontal traffic light,horizontaltrafficlight	交通號誌,horizontal,intersection,light,signal,stop,stoplight,traffic
+🚦	直式紅綠燈,vertical traffic light,verticaltrafficlight	交通號誌,十字路口,紅綠燈,drove,intersection,light,signal,stop,stoplight,traffic,vertical
+🛑	停止標誌,stop sign,stopsign	停止,八角形,標誌,octagonal,sign,stop
+🚧	施工,construction	工地,施工中,barrier
+🛙	燈塔,lighthouse	光明,導航,希望,指引,啟蒙,海事,海洋,訊號,beacon,enlightenment,guidance,hope,light,maritime,navigation,sea,signal
+⚓	錨,anchor	船錨,ship,tool
+🛟	救生圈,ring buoy,ringbuoy	保命工具,安全,救援,救生,救生用具,浮具,浮標,游泳,buoy,float,life,lifesaver,preserver,rescue,ring,safety,save,saver,swim
+⛵	帆船,sailboat	遊艇,boat,resort,sailing,sea,yacht
+🛶	獨木舟,canoe	船,boat
+🚤	快艇,speedboat	billionaire,boat,lake,luxury,millionaire,summer,travel
+🛳️	客船,passenger ship,passengership	客輪,船,passenger,ship
+⛴️	渡輪,ferry	客船,船,boat,passenger
+🛥️	汽艇,motor boat,motorboat	船,boat,motor
+🚢	船,ship	boat,passenger,travel
+✈️	飛機,airplane	噴射機,旅行,aeroplane,fly,flying,jet,plane,travel
+🛩️	小飛機,small airplane,smallairplane	小型飛機,私人飛機,aeroplane,airplane,plane,small
+🛫	飛機起飛,airplane departure,airplanedeparture	出境,登機,起飛,飛機,aeroplane,airplane,check-in,departure,departures,plane
+🛬	飛機著陸,airplane arrival,airplanearrival	降落,aeroplane,airplane,arrival,arrivals,arriving,landing,plane
+🪂	降落傘,parachute	懸掛式滑翔,拖曳傘,滑翔翼,跳傘,hang-glide,parasail,skydive
+💺	座位,seat	座椅,chair
+🚁	直升機,helicopter	copter,roflcopter,travel,vehicle
+🚟	懸索鐵路,suspension railway,suspensionrailway	懸掛式單軌鐵路,懸掛鐵路,空鐵,railway,suspension
+🚠	纜車,mountain cableway,mountaincableway	cable,cableway,gondola,lift,mountain,ski
+🚡	空中纜車,aerial tramway,aerialtramway	纜車,aerial,cable,car,gondola,ropeway,tramway
+🛰️	衛星,satellite	太空,space
+🚀	火箭,rocket	launch,rockets,space,travel
+🛸	飛碟,flying saucer,flyingsaucer	UFO,外太空人,外星人,幽浮,異形,aliens,extra,flying,saucer,terrestrial,UFO
+🛎️	服務鈴,bellhop bell,bellhopbell	bell,bellhop,hotel
+🧳	行李,luggage	手提箱,打包,旅行,滑輪行李箱,bag,packing,roller,suitcase,travel
+⌛	沙漏,hourglass done,hourglassdone	done,hourglass,sand,time,timer
+⏳	流動的沙漏,hourglass not done,hourglassnotdone	沙漏,等待,done,flowing,hourglass,hours,not,sand,timer,waiting,yolo
+⌚	手錶,watch	錶,clock,time
+⏰	鬧鐘,alarm clock,alarmclock	時鐘,alarm,clock,hours,hrs,late,time,waiting
+⏱️	碼錶,stopwatch	時鐘,clock,time
+⏲️	計時器,timer clock,timerclock	時鐘,clock,timer
+🕰️	座鐘,mantelpiece clock,mantelpiececlock	時鐘,clock,mantelpiece,time
+🕛	十二點	午夜,正午,12,clock,time,twelve
+🕧	十二點半,twelve-thirty	12,30,clock,thirty,time,twelve
+🕐	一點	1,clock,one,time
+🕜	一點半,one-thirty	時鐘,時間,1,30,clock,one,thirty,time
+🕑	兩點	2,clock,time,two
+🕝	兩點半,two-thirty	2,30,clock,thirty,time,two
+🕒	三點	3,clock,three,time
+🕞	三點半,three-thirty	3,30,clock,thirty,three,time
+🕓	四點	4,clock,four,time
+🕟	四點半,four-thirty	30,4,clock,four,thirty,time
+🕔	五點	5,clock,five,time
+🕠	五點半,five-thirty	30,5,clock,five,thirty,time
+🕕	六點	6,clock,six,time
+🕡	六點半,six-thirty	30,6,clock,six,thirty
+🕖	七點	0,7,clock,seven
+🕢	七點半,seven-thirty	30,7,clock,seven,thirty
+🕗	八點	8,clock,eight,time
+🕣	八點半,eight-thirty	30,8,clock,eight,thirty,time
+🕘	九點	9,clock,nine,time
+🕤	九點半,nine-thirty	30,9,clock,nine,thirty,time
+🕙	十點	0,10,clock,ten
+🕥	十點半,ten-thirty	10,30,clock,ten,thirty,time
+🕚	十一點	11,clock,eleven,time
+🕦	十一點半,eleven-thirty	11,30,clock,eleven,thirty,time
+🌑	新月,new moon,newmoon	月亮,朔月,dark,moon,new,space
+🌒	眉形新月,waxing crescent moon,waxingcrescentmoon	彎月,crescent,dreams,moon,space,waxing
+🌓	上弦月,first quarter moon,firstquartermoon	月亮,first,moon,quarter,space
+🌔	盈凸月,waxing gibbous moon,waxinggibbousmoon	月亮,gibbous,moon,space,waxing
+🌕	滿月,full moon,fullmoon	月亮,望月,full,moon,space
+🌖	虧凸月,waning gibbous moon,waninggibbousmoon	漸盈月,gibbous,moon,space,waning
+🌗	下弦月,last quarter moon,lastquartermoon	月亮,last,moon,quarter,space
+🌘	眉形殘月,waning crescent moon,waningcrescentmoon	殘月,crescent,moon,space,waning
+🌙	彎月,crescent moon,crescentmoon	新月,月亮,月牙,残月,crescent,moon,ramadan,space
+🌚	月亮公公,new moon face,newmoonface	新月臉,月亮,朔月,face,moon,new,space
+🌛	彎月臉朝左,first quarter moon face,firstquartermoonface	上弦月,月亮,眉月,face,first,moon,quarter,space
+🌜	彎月臉朝右,last quarter moon face,lastquartermoonface	下弦月,月亮,dreams,face,last,moon,quarter
+🌡️	溫度計,thermometer	weather
+☀️	太陽,sun	明亮,晴天,晴朗,陽光,bright,rays,space,sunny,weather
+🌝	微笑的滿月,full moon face,fullmoonface	月亮,bright,face,full,moon
+🌞	微笑的太陽,sun with face,sunwithface	太陽,beach,bright,day,face,heat,shine,sun,sunny,sunshine,weather
+🪐	帶行星環的行星,ringed planet,ringedplanet	土星,土星環,planet,ringed,saturn,saturnine
+⭐	星星,star	白色中型星,astronomy,medium,stars,white
+🌟	閃爍的星星,glowing star,glowingstar	星星,glittery,glow,glowing,night,shining,sparkle,star,win
+🌠	流星,shooting star,shootingstar	星星,星空,falling,night,shooting,space,star
+🌌	銀河,milky way,milkyway	星空,milky,space,way
+☁️	雲,cloud	天氣,有雲,陰天,weather
+⛅	陰天,sun behind cloud,sunbehindcloud	天氣,behind,cloud,cloudy,sun,weather
+⛈️	雷雨,cloud with lightning and rain,cloudwithlightningandrain	天氣,暴風雨,風暴,cloud,lightning,rain,thunder,thunderstorm
+🌤️	晴偶有雲,sun behind small cloud,sunbehindsmallcloud	天氣,behind,cloud,sun,weather
+🌥️	晴時多雲,sun behind large cloud,sunbehindlargecloud	多雲到晴,天氣,behind,cloud,sun,weather
+🌦️	晴時有雨,sun behind rain cloud,sunbehindraincloud	天氣,behind,cloud,rain,sun,weather
+🌧️	雨天,cloud with rain,cloudwithrain	天氣,cloud,rain,weather
+🌨️	下雪,cloud with snow,cloudwithsnow	天氣,有雲有雪,cloud,cold,snow,weather
+🌩️	閃電,cloud with lightning,cloudwithlightning	天氣,有雲有雷電,cloud,lightning,weather
+🌪️	龍捲風,tornado	天氣,旋風,cloud,weather,whirlwind
+🌫️	有霧,fog	天氣,雲,霧,cloud,weather
+🌬️	刮風,wind face,windface	吹風,天氣,blow,cloud,face,wind
+🌀	颱風,cyclone	天氣,暈,氣旋,dizzy,hurricane,twister,typhoon,weather
+🌈	彩虹,rainbow	同性,跨性別,雙性,gay,genderqueer,glbt,glbtq,lesbian,lgbt,lgbtq,lgbtqia,nature,pride,queer,rain,trans,transgender,weather
+🌂	收合的傘,closed umbrella,closedumbrella	傘,雨傘,closed,clothing,rain,umbrella
+☂️	雨傘,umbrella	下雨,傘,clothing,rain
+☔	雨中的傘,umbrella with rain drops,umbrellawithraindrops	下雨,傘,clothing,drop,drops,rain,umbrella,weather
+⛱️	遮陽傘,umbrella on ground,umbrellaonground	傘,ground,rain,sun,umbrella
+⚡	高壓電,high voltage,highvoltage	閃電,雷電,電,danger,electric,electricity,high,lightning,nature,thunder,thunderbolt,voltage,zap
+❄️	雪花,snowflake	下雪,cold,snow,weather
+☃️	雪中的雪人,snowman	雪人,cold,man,snow
+⛄	雪人,snowman without snow,snowmanwithoutsnow	沒雪的雪人,cold,man,snow,snowman
+☄️	慧星,comet	space
+🪋	隕星,meteor	墜落,太空,岩石,星星,末日,火球,重力,apocalypse,falling,fireball,gravity,rock,space,star
+🔥	火,fire	火焰,火苗,af,burn,flame,hot,lit,litaf,tool
+💧	水滴,droplet	汗,淚,眼淚,cold,comic,drop,nature,sad,sweat,tear,water,weather
+🌊	波浪,water wave,waterwave	海浪,神奈川,衝浪,nature,ocean,surf,surfer,surfing,water,wave
+🎃	南瓜燈,jack-o-lantern	南瓜,萬聖節,celebration,halloween,jack,lantern,pumpkin
+🎄	聖誕樹,Christmas tree,Christmastree	聖誕節,celebration,Christmas,tree
+🎆	爆竹,fireworks	慶典,焰火,煙花,boom,celebration,entertainment,yolo
+🎇	煙花,sparkler	火紅,焰火,boom,celebration,fireworks,sparkle
+🧨	鞭炮,firecracker	火花,火藥,炸藥,煙火,爆炸,爆竹,爆裂物,dynamite,explosive,fire,fireworks,light,pop,popping,spark
+✨	閃爍,sparkles	閃亮,閃耀,魔術,magic,sparkle,star
+🎈	氣球,balloon	慶祝,生日,birthday,celebrate,celebration
+🎉	拉炮,party popper,partypopper	太棒了,慶祝,awesome,birthday,celebrate,celebration,excited,hooray,party,popper,tada,woohoo
+🎊	五彩紙屑,confetti ball,confettiball	彩球,慶祝,ball,celebrate,celebration,confetti,party,woohoo
+🎋	七夕,tanabata tree,tanabatatree	七夕樹,樹,banner,celebration,Japanese,tanabata,tree
+🎍	盆栽,pine decoration,pinedecoration	開運竹,bamboo,celebration,decoration,Japanese,pine,plant
+🎎	女兒節,Japanese dolls,Japanesedolls	日本娃娃,雛祭,celebration,doll,dolls,festival,Japanese
+🎏	鯉魚旗,carp streamer,carpstreamer	carp,celebration,streamer
+🎐	風鈴,wind chime,windchime	bell,celebration,chime,wind
+🎑	賞月,moon viewing ceremony,moonviewingceremony	celebration,ceremony,moon,viewing
+🧧	紅包,red envelope,redenvelope	利事,吉利,壓歲錢,好兆頭,好運,禮物,禮金,紅包袋,錢,envelope,gift,good,hóngbāo,lai,luck,money,red,see
+🎀	蝴蝶結,ribbon	彩帶,絲帶,celebration
+🎁	禮物,wrapped gift,wrappedgift	慶祝,生日禮物,禮盒,birthday,bow,box,celebration,christmas,gift,present,surprise,wrapped
+🎗️	黃絲帶,reminder ribbon,reminderribbon	絲帶,celebration,reminder,ribbon
+🎟️	入場券,admission tickets,admissiontickets	票券,admission,ticket,tickets
+🎫	門票,ticket	入場券,票券,票根,admission,stub
+🎖️	軍事獎章,military medal,militarymedal	勳章,award,celebration,medal,military
+🏆	獎盃,trophy	冠軍,勝利,獎座,獲勝,競賽,贏了,champion,champs,prize,slay,sport,victory,win,winning
+🏅	獎牌,sports medal,sportsmedal	獲勝,金牌,award,gold,medal,sports,winner
+🥇	金牌,1st place medal,1stplacemedal	冠軍,第一名,1st,first,gold,medal,place
+🥈	銀牌,2nd place medal,2ndplacemedal	亞軍,第二名,2nd,medal,place,second,silver
+🥉	銅牌,3rd place medal,3rdplacemedal	季軍,第三名,3rd,bronze,medal,place,third
+⚽	足球,soccer ball,soccerball	球,運動,ball,football,futbol,soccer,sport
+⚾	棒球,baseball	打球,球,運動,ball,sport
+🥎	壘球,softball	低手,手套,球,運動,ball,glove,sports,underarm
+🏀	籃球,basketball	球,ball,hoop,sport
+🏐	排球,volleyball	球,球賽,ball,game
+🏈	美式足球,american football,americanfootball	球,超級盃,american,ball,bowl,football,sport,super
+🏉	橄欖球,rugby football,rugbyfootball	球,美式足球,ball,football,rugby,sport
+🎾	網球,tennis	球,球拍,運動,ball,racquet,sport
+🥏	飛盤,flying disc,flyingdisc	極限,disc,flying,ultimate
+🎳	保齡球,bowling	全倒,球,ball,game,sport,strike
+🏏	板球,cricket game,cricketgame	球,ball,bat,cricket,game
+🏑	曲棍球,field hockey,fieldhockey	曲棍球桿,球,ball,field,game,hockey,stick
+🏒	冰上曲棍球,ice hockey,icehockey	球,game,hockey,ice,puck,stick
+🥍	袋棍球,lacrosse	得分,球,球桿,球棍,運動,長曲棍球,ball,goal,sports,stick
+🏓	桌球,ping pong,pingpong	乒乒,乒乓,乒乓球,球,球拍,ball,bat,game,paddle,ping,pong,table,tennis
+🏸	羽毛球,badminton	球,羽球,birdie,game,racquet,shuttlecock
+🥊	拳擊手套,boxing glove,boxingglove	手套,拳擊,競技,運動,boxing,glove
+🥋	道服,martial arts uniform,martialartsuniform	柔道,武術,空手道,競技,跆拳道,運動,arts,judo,karate,martial,taekwondo,uniform
+🥅	球門,goal net,goalnet	球網,運動,goal,net
+⛳	高爾夫,flag in hole,flaginhole	旗桿,flag,golf,hole,sport
+⛸️	溜冰鞋,ice skate,iceskate	溜冰,滑冰,ice,skate,skating
+🎣	釣魚,fishing pole,fishingpole	釣竿,釣魚竿,entertainment,fish,fishing,pole,sport
+🤿	潛水面罩,diving mask,divingmask	水肺,水肺潛水,浮潛,潛水,diving,mask,scuba,snorkeling
+🎽	運動服,running shirt,runningshirt	運動,運動衫,飾帶,athletics,running,sash,shirt
+🎿	滑雪,skis	ski,snow,sport
+🛷	雪橇,sled	平底雪橇,滑雪橇,luge,sledge,sleigh,snow,toboggan
+🥌	冰石壺,curling stone,curlingstone	冰上溜石,冰壺,石塊,石頭,遊戲,curling,game,rock,stone
+🎯	命中,bullseye	正中紅心,bull,dart,direct,entertainment,game,hit,target
+🪀	溜溜球,yo-yo	搖擺不定,滾動,玩具,fluctuate,toy
+🪁	風箏,kite	上升,放風箏,飛,fly,soar
+🔫	水槍,water pistol,waterpistol	手槍,槍,武器,gun,handgun,pistol,revolver,tool,water,weapon
+🎱	撞球,pool 8 ball,pool8ball	八,八號球,球,8,8ball,ball,billiard,eight,game,pool
+🔮	水晶球,crystal ball,crystalball	占卜,算命,ball,crystal,fairy,fairytale,fantasy,fortune,future,magic,tale,tool
+🪄	魔杖,magic wand,magicwand	巫婆,巫師,魔法,魔術,魔術師,magic,magician,wand,witch,wizard
+🎮	電玩,video game,videogame	xbox,遙控器,電動,controller,entertainment,game,video
+🕹️	搖桿,joystick	操控桿,電玩,game,video,videogame
+🎰	吃角子老虎,slot machine,slotmachine	拉霸機,賭博,賭場,casino,gamble,gambling,game,machine,slot,slots
+🎲	骰子,game die,gamedie	擲骰子,dice,die,entertainment,game
+🧩	拼圖,puzzle piece,puzzlepiece	拼,片,益智遊戲,相扣,線索,謎題,clue,interlocking,jigsaw,piece,puzzle
+🧸	泰迪熊,teddy bear,teddybear	填充,填充玩具,娃娃,毛茸茸,玩具,玩具熊,玩物,長毛絨,bear,plaything,plush,stuffed,teddy,toy
+🪅	皮納塔,piñata	五月節,慶祝,派對,節慶,糖果,墨西哥,candy,celebrate,celebration,cinco,de,festive,mayo,party,pinada,pinata
+🪩	鏡面球,mirror ball,mirrorball	派對,球,發光,跳舞,迪斯可,鏡子,ball,dance,disco,glitter,mirror,party
+🪆	俄羅斯娃娃,nesting dolls,nestingdolls	俄羅斯,多層,娃娃,babooshka,baboushka,babushka,doll,dolls,matryoshka,nesting,russia
+♠️	黑桃,spade suit,spadesuit	撲克牌,紙牌,花色,card,game,spade,suit
+♥️	紅心,heart suit,heartsuit	紙牌,card,emotion,game,heart,hearts,suit
+♦️	方塊,diamond suit,diamondsuit	牌局,紙牌,鑽石,card,diamond,game,suit
+♣️	梅花,club suit,clubsuit	紙牌,card,club,clubs,game,suit
+♟️	卒,chess pawn,chesspawn	戰略,棋子,鬥智,chess,dupe,expendable,pawn
+🃏	鬼牌,joker	外卡,小丑,皇牌,card,game,wildcard
+🀄	紅中,mahjong red dragon,mahjongreddragon	麻將,dragon,game,mahjong,red
+🎴	花牌,flower playing cards,flowerplayingcards	花鬥,card,cards,flower,game,Japanese,playing
+🎭	戲劇,performing arts,performingarts	演員,面具,actor,actress,art,arts,entertainment,mask,performing,theater,theatre,thespian
+🖼️	裱框畫,framed picture,framedpicture	畫,畫框,art,frame,framed,museum,painting,picture
+🎨	調色板,artist palette,artistpalette	畫畫,調色盤,art,artist,artsy,arty,colorful,creative,entertainment,museum,painter,painting,palette
+🧵	線,thread	線卷,線軸,縫紉,裁縫,針,針線,needle,sewing,spool,string
+🪡	裁縫針,sewing needle,sewingneedle	刺繡,線,縫,縫紉,縫衣針,針,針線,embroidery,needle,sew,sewing,stitches,sutures,tailoring,thread
+🧶	毛線球,yarn	毛線,球,編織,織,針織,鉤針,鉤針編織,ball,crochet,knit
+🪢	繩結,knot	交織,打結,細繩,結,cord,rope,tangled,tie,twine,twist
+👓	眼鏡,glasses	clothing,eye,eyeglasses,eyewear
+🕶️	太陽眼鏡,sunglasses	暗色,墨鏡,dark,eye,eyewear,glasses
+🥽	蛙鏡,goggles	保護眼睛,游泳,潛水,焊工,護目鏡,dive,eye,protection,scuba,swimming,welding
+🥼	實驗袍,lab coat,labcoat	上衣,實驗,實驗服,科學家,衣服,醫生,clothes,coat,doctor,dr,experiment,jacket,lab,scientist,white
+🦺	救生衣,safety vest,safetyvest	安全,緊急狀況,背心,emergency,safety,vest
+👔	領帶,necktie	工作,正式,clothing,employed,serious,shirt,tie
+👕	T恤,t-shirt	T卹,上衣,衣服,襯衫,blue,casual,clothes,clothing,collar,dressed,shirt,shopping,tshirt,weekend
+👖	牛仔褲,jeans	丹寧褲,休閒,褲子,週末打扮,blue,casual,clothes,clothing,denim,dressed,pants,shopping,trousers,weekend
+🧣	圍巾,scarf	包得緊緊,圍脖,好冷,脖子,領巾,頸子,頸巾,bundle,cold,neck,up
+🧤	手套,gloves	手,hand
+🧥	外套,coat	冷,包得緊緊,夾克,好冷,brr,bundle,cold,jacket,up
+🧦	襪子,socks	絲襪,stocking
+👗	洋裝,dress	血拼,裙子,clothes,clothing,dressed,fancy,shopping
+👘	和服,kimono	日本,舒服,clothing,comfortable
+🥻	莎麗服,sari	洋裝,衣服,clothing,dress
+🩱	一件式泳裝,one-piece swimsuit,one-pieceswimsuit	泳衣,泳裝,bathing,one-piece,suit,swimsuit
+🩲	泳褲,briefs	一件式,內衣,泳裝,短褲,bathing,one-piece,suit,swimsuit,underwear
+🩳	短泳褲,shorts	內衣,泳裝,泳褲,短褲,褲裝,bathing,pants,suit,swimsuit,underwear
+👙	比基尼,bikini	三點式,海灘,游泳,游泳池,bathing,beach,clothing,pool,suit,swim
+👚	女裝	女襯衫,血拼,衣服,blouse,clothes,clothing,collar,dress,dressed,lady,shirt,shopping,woman
+🪭	摺扇,folding hand fan,foldinghandfan	害羞,扇子,擺動,涼快,熱,舞蹈,clack,clap,cool,cooling,dance,fan,flirt,flutter,folding,hand,hot,shy
+👛	錢包,purse	手提包,荷包,clothes,clothing,coin,dress,fancy,handbag,shopping
+👜	手提包,handbag	包包,血拼,bag,clothes,clothing,dress,lady,purse,shopping
+👝	手拿包,clutch bag,clutchbag	包包,手提包,bag,clothes,clothing,clutch,dress,handbag,pouch,purse
+🛍️	紙袋,shopping bags,shoppingbags	購物袋,bag,bags,hotel,shopping
+🎒	書包,backpack	肩揹書包,背包,backpacking,bag,bookbag,education,rucksack,satchel,school
+🩴	人字拖,thong sandal,thongsandal	拖鞋,沙灘涼鞋,海灘鞋,涼鞋,草鞋,鞋,beach,flip,flop,sandal,sandals,shoe,thong,thongs,zōri
+👞	皮鞋	咖啡色,血拼,鞋,brown,clothes,clothing,feet,foot,kick,man,shoe,shoes,shopping
+👟	運動鞋,running shoe,runningshoe	球鞋,跑鞋,踢,athletic,clothes,clothing,fast,kick,running,shoe,shoes,shopping,sneaker,tennis
+🥾	登山靴,hiking boot,hikingboot	健行,戶外,背包,露營,靴子,鞋子,backpacking,boot,brown,camping,hiking,outdoors,shoe
+🥿	平底鞋,flat shoe,flatshoe	懶人鞋,拖鞋,淺口便鞋,無帶便鞋,舒服,芭蕾舞鞋,ballet,comfy,flat,flats,shoe,slip-on,slipper
+👠	高跟鞋,high-heeled shoe,high-heeledshoe	女鞋,細高跟鞋,血拼,clothes,clothing,dress,fashion,heel,heels,high-heeled,shoe,shoes,shopping,stiletto,woman
+👡	涼鞋	拖鞋,clothing,sandal,shoe,woman
+🩰	芭蕾舞鞋,ballet shoes,balletshoes	舞,芭蕾,ballet,dance,shoes
+👢	靴子	女靴,長靴,boot,clothes,clothing,dress,shoe,shoes,shopping,woman
+🪮	梳子,hair pick,hairpick	梳理,非洲式髮型,頭髮,Afro,comb,groom,hair,pick
+👑	皇冠,crown	后冠,皇家,皇族,clothing,family,king,medieval,queen,royal,royalty,win
+👒	帽子	庭園派對,淑女帽,clothes,clothing,garden,hat,hats,party,woman
+🎩	禮帽,top hat,tophat	紳士帽,變魔術,魔術,clothes,clothing,fancy,formal,hat,magic,top
+🎓	畢業帽,graduation cap,graduationcap	學士帽,畢業,cap,celebration,clothing,education,graduation,hat,scholar
+🧢	鴨舌帽,billed cap,billedcap	便帽,大嘴帽,彎簷帽,棒球帽,爸爸帽,baseball,bent,billed,cap,dad,hat
+🪖	頭盔,military helmet,militaryhelmet	士兵,安全帽,戰爭,戰鬥,軍人,軍隊,陸軍,army,helmet,military,soldier,war,warrior
+⛑️	工程安全帽	安全帽,aid,cross,face,hat,helmet,rescue
+📿	項鍊,prayer beads,prayerbeads	祈禱,首飾,beads,clothing,necklace,prayer,religion
+💄	口紅,lipstick	化妝,化妝品,打扮,cosmetics,date,makeup
+💍	戒指,ring	結婚,訂婚,鑽戒,鑽石,閃亮,diamond,engaged,engagement,married,romance,shiny,sparkling,wedding
+💎	鑽石,gem stone,gemstone	婚禮,寶石,訂婚,diamond,engagement,gem,jewel,money,romance,stone,wedding
+🔇	關掉喇叭,muted speaker,mutedspeaker	關掉聲音,静音,mute,muted,quiet,silent,sound,speaker
+🔈	喇叭,speaker low volume,speakerlowvolume	低音量,low,soft,sound,speaker,volume
+🔉	低音量,speaker medium volume,speakermediumvolume	中音,喇叭,medium,sound,speaker,volume
+🔊	高音量,speaker high volume,speakerhighvolume	喇叭,揚聲器,聲音,high,loud,music,sound,speaker,volume
+📢	大聲公,loudspeaker	喇叭,address,communication,loud,public,sound
+📣	擴音器,megaphone	喇叭,cheering,sound
+📯	郵件通知,postal horn,postalhorn	號角,通知,horn,post,postal
+🔔	鈴鐺,bell	下課,鐘聲,break,church,sound
+🔕	靜音,bell with slash,bellwithslash	無聲,bell,forbidden,mute,no,not,prohibited,quiet,silent,slash,sound
+🎼	樂譜,musical score,musicalscore	音樂,音符,music,musical,note,score
+🎵	音符,musical note,musicalnote	音樂,music,musical,note,sound
+🎶	樂符,musical notes,musicalnotes	音樂,music,musical,note,notes,sound
+🎙️	錄音室麥克風,studio microphone,studiomicrophone	錄音室,麥克風,mic,microphone,music,studio
+🎚️	調整桿,level slider,levelslider	滑桿,level,music,slider
+🎛️	控制旋鈕,control knobs,controlknobs	旋鈕,control,knobs,music
+🎤	麥克風,microphone	k歌,卡拉OK,唱歌,karaoke,mic,music,sing,sound
+🎧	耳機,headphone	聲音,音樂,earbud,sound
+📻	收音機,radio	entertainment,tbt,video
+🎷	薩克斯風,saxophone	樂器,instrument,music,sax
+🎺	小號,trumpet	樂器,instrument,music
+🪊	長號,trombone	傷心,悲傷,樂器,滑管,爵士樂,銅管樂器,難過,音樂,brass,instrument,jazz,music,sad,slide
+🪗	手風琴,accordion	六角手風琴,樂器,音樂,box,concertina,instrument,music,squeeze,squeezebox
+🎸	吉他,guitar	樂器,電吉他,instrument,music,strat
+🎹	鋼琴,musical keyboard,musicalkeyboard	樂器,鍵盤樂器,電子琴,instrument,keyboard,music,musical,piano
+🎻	小提琴,violin	樂器,instrument,music
+🪕	斑鳩琴,banjo	弦樂器,樂器,音樂,music,stringed
+🥁	鼓,drum	打擊樂,音樂,鼓棒,鼓槌,drumsticks,music
+🪘	長鼓,long drum,longdrum	小鼓,康加舞,康加鼓,打擊,樂器,節奏,鼓,beat,conga,drum,instrument,long,rhythm
+🪇	沙鈴,maracas	搖動,敲擊,樂器,音樂,響聲,cha,dance,instrument,music,party,percussion,rattle,shake,shaker
+🪈	長笛,flute	木管樂器,橫笛,直笛,管樂器,豎笛,音樂,band,fife,flautist,instrument,marching,music,orchestra,piccolo,pipe,recorder,woodwind
+🪉	豎琴,harp	丘比特,愛,樂器,樂團,音樂,cupid,instrument,love,music,orchestra
+📱	手機,mobile phone,mobilephone	行動電話,電話,cell,communication,mobile,phone,telephone
+📲	接電話,mobile phone with arrow,mobilephonewitharrow	手機,電話,arrow,build,call,cell,communication,mobile,phone,receive,telephone
+☎️	電話,telephone	市話,phone
+📞	聽筒,telephone receiver,telephonereceiver	電話,communication,phone,receiver,telephone,voip
+📟	呼叫器,pager	BB call,communication
+📠	傳真機,fax machine,faxmachine	FAX,communication,fax,machine
+🔋	電池,battery	
+🪫	電量不足,low battery,lowbattery	低電力,低電量,耗盡,電,電池,battery,drained,electronic,energy,low,power
+🔌	插頭,electric plug,electricplug	電力,electric,electricity,plug
+💻	筆電,laptop	個人電腦,筆記型電腦,computer,office,pc,personal
+🖥️	電腦,desktop computer,desktopcomputer	桌上型電腦,桌機,顯示器,computer,desktop,monitor
+🖨️	印表機,printer	列表機,computer
+⌨️	鍵盤,keyboard	電腦,computer
+🖱️	滑鼠,computer mouse,computermouse	電腦,電腦滑鼠,computer,mouse
+🖲️	軌跡球,trackball	computer
+💽	迷你光碟,computer disk,computerdisk	光碟,computer,disk,minidisk,optical
+💾	磁碟片,floppy disk,floppydisk	computer,disk,floppy
+💿	光碟,optical disk,opticaldisk	CD,硬碟,藍光,blu-ray,CD,computer,disk,dvd,optical
+📀	DVD,dvd	光碟,藍光,Blu-ray,cd,computer,disk,optical
+🧮	算盤,abacus	演算,計算,計算機,calculation,calculator
+🎥	電影攝影機,movie camera,moviecamera	寶萊塢,攝影機,電影,bollywood,camera,cinema,film,hollywood,movie,record
+🎞️	電影膠卷,film frames,filmframes	影片,膠卷,cinema,film,frames,movie
+📽️	電影放映機,film projector,filmprojector	影片,放映機,電影,cinema,film,movie,projector,video
+🎬	場記板,clapper board,clapperboard	開麥拉,action,board,clapper,movie
+📺	電視,television	tv,video
+📷	相機,camera	photo,selfie,snap,tbt,trip,video
+📸	開閃光燈,camera with flash,camerawithflash	帶閃光燈的相機,拍照,camera,flash,video
+📹	攝影機,video camera,videocamera	攝錄影機,錄影,camcorder,camera,tbt,video
+📼	錄影帶,videocassette	VHS,卡帶,old,school,tape,vcr,vhs,video
+🔍	向左的放大鏡,magnifying glass tilted left,magnifyingglasstiltedleft	搜尋,放大鏡,glass,lab,left,left-pointing,magnifying,science,search,tilted,tool
+🔎	放大鏡,magnifying glass tilted right,magnifyingglasstiltedright	享有的放大鏡,搜尋,放大,contact,glass,lab,magnifying,right,right-pointing,science,search,tilted,tool
+🕯️	蠟燭,candle	光亮,light
+💡	燈泡,light bulb,lightbulb	bulb,comic,electric,idea,light
+🔦	手電筒,flashlight	electric,light,tool,torch
+🏮	燈籠,red paper lantern,redpaperlantern	居酒屋,紅燈籠,bar,lantern,light,paper,red,restaurant
+🪔	陶碗油燈,diya lamp,diyalamp	油,油燈,燈,陶碗,diya,lamp,light,oil
+📔	彩色封面的筆記本,notebook with decorative cover,notebookwithdecorativecover	筆記本,book,cover,decorated,decorative,education,notebook,school,writing
+📕	合起來的書本,closed book,closedbook	書本,book,closed,education
+📖	打開來的書本,open book,openbook	小說,書本,知識,讀書,閱讀,book,education,fantasy,knowledge,library,novels,open,reading
+📗	綠色的書本,green book,greenbook	圖書館,書本,book,education,fantasy,green,library,reading
+📘	藍色的書本,blue book,bluebook	書本,blue,book,education,fantasy,library,reading
+📙	橘色的書本,orange book,orangebook	書本,book,education,fantasy,library,orange,reading
+📚	書本,books	書,書籍,book,education,fantasy,knowledge,library,novels,reading,school,study
+📓	筆記本,notebook	
+📒	帳本,ledger	帳簿,筆記本,notebook
+📃	文件檔,page with curl,pagewithcurl	捲起的頁面,文件,文書,curl,document,page,paper
+📜	捲軸,scroll	文書,紙張,paper
+📄	文件,page facing up,pagefacingup	文書,文檔,document,facing,page,paper,up
+📰	報紙,newspaper	新聞,communication,news,paper
+🗞️	捲好的報紙,rolled-up newspaper,rolled-upnewspaper	報紙,捲起,新聞,news,newspaper,paper,rolled,rolled-up
+📑	頁籤,bookmark tabs,bookmarktabs	分頁標籤,標籤,bookmark,mark,marker,tabs
+🔖	書籤,bookmark	mark
+🏷️	吊牌,label	標籤,tag
+🪙	硬幣,coin	寶藏,歐元,金,金屬,金幣,銀,錢,錢幣,dollar,euro,gold,metal,money,rich,silver,treasure
+💰	錢袋,money bag,moneybag	一桶金,錢,bag,bank,bet,billion,cash,cost,dollar,gold,million,money,paid,paying,pot,rich,win
+🪎	藏寶箱,treasure chest,treasurechest	寶石,戰利品,搶劫,珠寶,財富,貴重物品,金子,銀,錢,gem,gold,jewels,loot,money,prize,silver,valuables,wealth
+💴	日幣,yen banknote,yenbanknote	貨幣,鈔票,錢,bank,banknote,bill,currency,money,note,yen
+💵	美金,dollar banknote,dollarbanknote	貨幣,鈔票,錢,bank,banknote,bill,currency,dollar,money,note
+💶	歐元,euro banknote,eurobanknote	一百歐元,貨幣,鈔票,錢,100,bank,banknote,bill,currency,euro,money,note,rich
+💷	英鎊,pound banknote,poundbanknote	貨幣,鈔票,錢,bank,banknote,bill,billion,cash,currency,money,note,pound,pounds
+💸	錢飛了,money with wings,moneywithwings	沒錢了,錢跑了,bank,banknote,bill,billion,cash,dollar,fly,million,money,note,pay,wings
+💳	信用卡,credit card,creditcard	刷卡,bank,card,cash,charge,credit,money,pay
+🧾	收據,receipt	收執聯,會計,發票,簿記,紙本,記帳,證據,證明,accounting,bookkeeping,evidence,invoice,proof
+💹	貨幣升值,chart increasing with yen,chartincreasingwithyen	上揚,圖表,市場走向,bank,chart,currency,graph,growth,increasing,market,money,rise,trend,upward,yen
+✉️	郵件,envelope	信,信封,e-mail,email,letter
+📧	電子郵件,e-mail	email,郵件,email,letter,mail
+📨	收到郵件,incoming envelope,incomingenvelope	信件,信封,接收,送信,郵件,delivering,e-mail,email,envelope,incoming,letter,mail,receive,sent
+📩	寄出郵件,envelope with arrow,envelopewitharrow	信件,信封,發送,郵件,電子郵件,arrow,communication,down,e-mail,email,envelope,letter,mail,outgoing,send,sent
+📤	寄件匣,outbox tray,outboxtray	發信匣,box,email,letter,mail,outbox,sent,tray
+📥	收件匣,inbox tray,inboxtray	收信匣,box,email,inbox,letter,mail,receive,tray,zero
+📦	包裹,package	寄包裹,紙箱,box,communication,delivery,parcel,shipping
+📫	有待收郵件,closed mailbox with raised flag,closedmailboxwithraisedflag	信箱,郵箱,closed,communication,flag,mail,mailbox,postbox,raised
+📪	無待收郵件,closed mailbox with lowered flag,closedmailboxwithloweredflag	信箱,郵箱,closed,flag,lowered,mail,mailbox,postbox
+📬	有新郵件,open mailbox with raised flag,openmailboxwithraisedflag	信箱,郵箱,flag,mail,mailbox,open,postbox,raised
+📭	沒有新郵件,open mailbox with lowered flag,openmailboxwithloweredflag	信箱,郵箱,flag,lowered,mail,mailbox,open,postbox
+📮	信箱,postbox	郵件,郵箱,mail,mailbox
+🗳️	投票箱,ballot box with ballot,ballotboxwithballot	票箱,ballot,box
+✏️	鉛筆,pencil	
+✒️	鋼筆頭,black nib,blacknib	筆尖,鋼筆,black,nib,pen
+🖋️	鋼筆,fountain pen,fountainpen	fountain,pen
+🖊️	筆,pen	原子筆,ballpoint
+🖌️	畫筆,paintbrush	漆刷,painting
+🖍️	蠟筆,crayon	
+📝	備忘錄,memo	備註,媒體,鉛筆,communication,media,notes,pencil
+🪌	橡皮擦,eraser	刪除,失誤,寫作,撤銷,擦拭,擦除,更正,移除,繪圖,錯誤,correction,delete,drawing,erase,error,mistake,remove,rub,undo,writing
+💼	公事包,briefcase	辦公室,office
+📁	資料夾,file folder,filefolder	文件夾,檔案,file,folder
+📂	打開資料夾,open file folder,openfilefolder	打開檔案,檔案,資料夾,file,folder,open
+🗂️	索引隔板,card index dividers,cardindexdividers	分隔文件夹,索引卡,索引板,card,dividers,index
+📅	行事曆,calendar	日期,date
+📆	日曆,tear-off calendar,tear-offcalendar	撕日曆,行事曆,calendar,tear-off
+🗒️	線圈筆記本,spiral notepad,spiralnotepad	筆記本,note,notepad,pad,spiral
+🗓️	線圈日曆,spiral calendar,spiralcalendar	日曆,calendar,pad,spiral
+📇	索引卡,card index,cardindex	名片索引,card,index,old,rolodex,school
+📈	漲,chart increasing,chartincreasing	上升,上漲,圖表,chart,data,graph,growth,increasing,right,trend,up,upward
+📉	跌,chart decreasing,chartdecreasing	下跌,下降,圖表,跌勢,chart,data,decreasing,down,downward,graph,negative,trend
+📊	圖表,bar chart,barchart	橫條圖,直方圖,bar,chart,data,graph
+📋	寫字夾板,clipboard	代辦事項,筆記,do,list,notes
+📌	圖釘,pushpin	大頭釘,collage,pin
+📍	圓圖釘,round pushpin,roundpushpin	圓頭大頭針,圖釘,大頭針,location,map,pin,pushpin,round
+📎	迴紋針,paperclip	
+🖇️	相連的回紋針,linked paperclips,linkedpaperclips	回紋針,相連,link,linked,paperclip,paperclips
+📏	直尺,straight ruler,straightruler	尺,angle,edge,math,ruler,straight,straightedge
+📐	三角尺,triangular ruler,triangularruler	尺,angle,math,rule,ruler,set,slide,triangle,triangular
+✂️	剪刀,scissors	剪,剪切,工具,cut,cutting,paper,tool
+🗃️	卡片目錄盒,card file box,cardfilebox	卡片,目錄盒,box,card,file
+🗄️	檔案櫃,file cabinet,filecabinet	歸檔,cabinet,file,filing,paper
+🗑️	廢紙簍,wastebasket	字紙簍,can,garbage,trash,waste
+🔒	上鎖,locked	私人的,鎖,closed,lock,private
+🔓	開鎖,unlocked	cracked,lock,open,unlock
+🔏	鋼筆和鎖,locked with pen,lockedwithpen	以筆上鎖,鋼筆,鎖,隱私,ink,lock,locked,nib,pen,privacy
+🔐	鑰匙和鎖,locked with key,lockedwithkey	腳踏車鎖,鎖,鎖起來,鑰匙,bike,closed,key,lock,locked,secure
+🔑	鑰匙,key	密碼,解鎖,鎖,keys,lock,major,password,unlock
+🗝️	老鑰匙,old key,oldkey	鑰匙,clue,key,lock,old
+🪍	帶柄的網子,net with handle,netwithhandle	捕捉,收集,網子,陷阱,catch,collect,mesh,trap
+🔨	鎚子,hammer	榔頭,home,improvement,repairs,tool
+🪓	斧頭,axe	分割,手斧,木頭,短斧,砍,ax,chop,hatchet,split,wood
+⛏️	十字鎬,pick	鑿,hammer,mining,tool
+⚒️	鎚子和十字鎬,hammer and pick,hammerandpick	十字鎬,鎚子,hammer,pick,tool
+🛠️	鎚子和扳手,hammer and wrench,hammerandwrench	扳手,榔頭和扳手,鎚子,hammer,spanner,tool,wrench
+🗡️	匕首,dagger	刀,knife,weapon
+⚔️	劍,crossed swords,crossedswords	crossed,swords,weapon
+💣	炸彈,bomb	危險,地雷,爆炸,雷區,boom,comic,dangerous,explosion,hot
+🪃	迴力鏢,boomerang	原住民的,回飛棒,武器,澳洲,迴旋,迴旋鏢,rebound,repercussion,weapon
+🏹	弓箭,bow and arrow,bowandarrow	射手,射手座,射箭,archer,archery,arrow,bow,Sagittarius,tool,weapon,zodiac
+🛡️	盾牌,shield	weapon
+🪚	木工鋸,carpentry saw,carpentrysaw	切,工具,木工,木材,鋸子,carpenter,carpentry,cut,lumber,saw,tool,trim
+🔧	扳手,wrench	home,improvement,spanner,tool
+🪛	螺絲起子,screwdriver	一字起子,工具,羅賴把,螺絲,flathead,handy,screw,tool
+🔩	螺絲,nut and bolt,nutandbolt	螺栓,螺絲與螺帽,bolt,home,improvement,nut,tool
+⚙️	齒輪,gear	cog,cogwheel,tool
+🗜️	壓縮機,clamp	壓縮,夾具,鉗子,compress,tool,vice
+⚖️	天平,balance scale,balancescale	司法,天枰座,balance,justice,Libra,scale,scales,tool,weight,zodiac
+🦯	導盲手杖,white cane,whitecane	盲人,行動不便,accessibility,blind,cane,probing,white
+🔗	連結,link	連接,鏈結,links
+⛓️‍💥	斷掉的鏈條,broken chain,brokenchain	break,breaking,broken,chain,cuffs,freedom
+⛓️	鍊條,chains	鍊子,chain
+🪝	鉤子,hook	勾,彎曲,鉤,鉤形,catch,crook,curve,ensnare,point,selling
+🧰	工具箱,toolbox	器具,工具,機械工,箱子,紅盒子,box,chest,mechanic,red,tool
+🧲	磁鐵,magnet	U 型,五金,吸引,正負,磁力,磁吸,馬蹄,attraction,horseshoe,magnetic,negative,positive,shape,u
+🪜	梯子,ladder	梯凳,橫木,爬,踩,階梯,climb,rung,step
+🪏	鏟子,shovel	挖,洞,鏟,bury,dig,garden,hole,plant,scoop,snow,spade
+⚗️	蒸餾器,alembic	化學,蒸餾,chemistry,tool
+🧪	試管,test tube,testtube	化學,化學家,實驗,實驗室,科學,chemist,chemistry,experiment,lab,science,test,tube
+🧫	培養皿,petri dish,petridish	培養,基因,實驗,實驗室,生物,生物學家,細菌,bacteria,biologist,biology,culture,dish,lab,petri
+🧬	DNA,dna	基因,演化,生命,生物,生物學家,biologist,evolution,gene,genetics,life
+🔬	顯微鏡,microscope	實驗,實驗室,experiment,lab,science,tool
+🔭	望遠鏡,telescope	觀測,contact,extraterrestrial,science,tool
+📡	衛星天線,satellite antenna,satelliteantenna	外星人,天線,aliens,antenna,contact,dish,satellite,science
+💉	針筒,syringe	注射器,doctor,flu,medicine,needle,shot,sick,tool,vaccination
+🩸	血滴,drop of blood,dropofblood	受傷,捐血,流血,生理期,藥,bleed,blood,donation,drop,injury,medicine,menstruation
+💊	藥丸,pill	生病,維他命,藥,doctor,drugs,medicated,medicine,pills,sick,vitamin
+🩹	OK 繃,adhesive bandage,adhesivebandage	繃帶,adhesive,bandage
+🩼	拐杖,crutch	助行,受傷,手杖,行動不便,輔助,aid,cane,disability,help,hurt,injured,mobility,stick
+🩺	聽診器,stethoscope	心跳,藥,醫生,doctor,heart,medicine
+🩻	X 光,x-ray	醫學,醫生,骨頭,骨骼,骷髏,bones,doctor,medical,skeleton,skull,xray
+🚪	門,door	前門,後門,櫃子,back,closet,front
+🛗	電梯,elevator	上升,方便,貨梯,accessibility,hoist,lift
+🪞	鏡子,mirror	化妝,化妝鏡,反射,反射鏡,反映,makeup,reflection,reflector,speculum
+🪟	窗戶,window	框,窗,觀景,透明,air,frame,fresh,opening,transparent,view
+🛏️	床,bed	睡覺,hotel,sleep
+🛋️	沙發和立燈,couch and lamp,couchandlamp	沙發,立燈,couch,hotel,lamp
+🪑	椅子,chair	坐,座椅,seat,sit
+🚽	馬桶,toilet	廁所,bathroom
+🪠	吸把,plunger	大便,廁所,通水器,通馬桶,cup,force,plumber,poop,suction,toilet
+🚿	淋浴,shower	蓮蓬頭,water
+🛁	澡盆,bathtub	浴盆,浴缸,bath
+🪤	捕鼠器,mouse trap,mousetrap	捕鼠,捕鼠夾,誘捕,起司,陷阱,餌,bait,cheese,lure,mouse,snare,trap
+🪒	剃刀,razor	剃,鋒利,sharp,shave
+🧴	乳液瓶,lotion bottle,lotionbottle	乳液,保濕,保濕乳液,洗髮精,防曬,防曬乳,bottle,lotion,moisturizer,shampoo,sunscreen
+🧷	安全別針,safety pin,safetypin	尿布,龐克搖滾,diaper,pin,punk,rock,safety
+🧹	掃帚,broom	巫婆,掃,掃地,掃把,清潔,清理,cleaning,sweeping,witch
+🧺	籃子,basket	洗衣,種植,農作,野餐,farming,laundry,picnic
+🧻	捲筒衛生紙,roll of paper,rollofpaper	紙巾,紙捲,衛生紙,paper,roll,toilet,towels
+🪣	水桶,bucket	一桶,提桶,桶,桶子,cask,pail,vat
+🧼	肥皂,soap	泡沫,洗澡,清潔,肥皂盒,肥皂盤,bar,bathing,clean,cleaning,lather,soapdish
+🫧	泡泡,bubbles	打嗝,水中,清潔,漂浮,珍珠,肥皂,bubble,burp,clean,floating,pearl,soap,underwater
+🪥	牙刷,toothbrush	乾淨,刷子,浴室,清潔,牙齒,衛浴用品,bathroom,brush,clean,dental,hygiene,teeth,toiletry
+🧽	海綿,sponge	吸收,吸水,多孔,浸泡,清潔,透氣,absorbing,cleaning,porous,soak
+🧯	滅火器,fire extinguisher,fireextinguisher	撲滅,滅火,extinguish,extinguisher,fire,quench
+🛒	購物車,shopping cart,shoppingcart	推車,購物,cart,shopping,trolley
+🚬	吸煙,cigarette	抽煙,香菸,點煙,smoking
+⚰️	棺木,coffin	棺材,dead,death,vampire
+🪦	墓石,headstone	RIP,墓,墓園,墓碑,墳墓,安息,死,死亡,紀念,cemetery,dead,grave,graveyard,memorial,rip,tomb,tombstone
+⚱️	骨灰罈,funeral urn,funeralurn	骨灰甕,ashes,death,funeral,urn
+🧿	邪眼,nazar amulet,nazaramulet	珠子,符咒,藍眼,藍色,護身符,避邪,amulet,bead,blue,charm,evil-eye,nazar,talisman
+🪬	法蒂瑪之手,hamsa	保護,幸運,手,指引,法蒂瑪,瑪麗,米利暗,護身符,避邪物,amulet,Fatima,fortune,guide,hand,Mary,Miriam,palm,protect,protection
+🗿	復活節島,moai	復活島石像,face,moyai,statue,stoneface,travel
+🪧	告示牌,placard	佈告,公告,告示,標示,標語,標語牌,card,demonstration,notice,picket,plaque,protest,sign
+🪪	識別證,identification card,identificationcard	ID,執照,安全,憑證,授權,證件,證照,身分證,身分證明,card,credentials,document,ID,identification,license,security
+🏧	提款機,ATM sign,ATMsign	ATM,automated,bank,cash,money,sign,teller
+🚮	垃圾桶,litter in bin sign,litterinbinsign	bin,litter,litterbin,sign
+🚰	飲用水,potable water,potablewater	可飲,drinking,potable,water
+♿	無障礙空間,wheelchair symbol,wheelchairsymbol	行動不便者,身障人士,輪椅,access,handicap,symbol,wheelchair
+🚹	男廁	bathroom,lavatory,man,restroom,room,toilet,WC
+🚺	女廁	bathroom,lavatory,restroom,room,toilet,WC,woman
+🚻	洗手間,restroom	廁所,bathroom,lavatory,toilet,WC
+🚼	寶寶,baby symbol,babysymbol	嬰兒,baby,changing,symbol
+🚾	廁所,water closet,watercloset	盥洗室,bathroom,closet,lavatory,restroom,toilet,water,WC
+🛂	護照查驗,passport control,passportcontrol	入出境關卡,護照,control,passport
+🛃	海關,customs	打包,packing
+🛄	提取行李,baggage claim,baggageclaim	行李,arrived,baggage,bags,case,checked,claim,journey,packing,plane,ready,travel,trip
+🛅	寄存行李,left luggage,leftluggage	寄物,寄物櫃,baggage,case,left,locker,luggage
+⚠️	警告,warning	caution
+🚸	小心兒童,children crossing,childrencrossing	當心兒童,行人優先,child,children,crossing,pedestrian,traffic
+⛔	禁止進入,no entry,noentry	禁止通行,禁行,do,entry,fail,forbidden,no,not,pass,prohibited,traffic
+🚫	禁止通行,prohibited	禁止,禁止進入,entry,forbidden,no,not,smoke
+🚳	禁行自行車,no bicycles,nobicycles	禁止通行,bicycle,bicycles,bike,forbidden,no,not,prohibited
+🚭	禁止吸煙,no smoking,nosmoking	禁煙,forbidden,no,not,prohibited,smoke,smoking
+🚯	禁止亂丟垃圾,no littering,nolittering	請勿亂丟垃圾,forbidden,litter,littering,no,not,prohibited
+🚱	非飲用水,non-potable water,non-potablewater	不得生飲,dry,non-drinking,non-potable,prohibited,water
+🚷	禁止行人通行,no pedestrians,nopedestrians	禁止通行,forbidden,no,not,pedestrian,pedestrians,prohibited
+📵	禁用手機,no mobile phones,nomobilephones	cell,forbidden,mobile,no,not,phone,phones,prohibited,telephone
+🔞	未成年人不宜,no one under eighteen,nooneundereighteen	18 禁,18,age,eighteen,forbidden,no,not,one,prohibited,restriction,underage
+☢️	放射性,radioactive	標誌,輻射,sign
+☣️	危害生物,biohazard	對生物有害,sign
+⬆️	向上箭頭,up arrow,uparrow	北方,方向,arrow,cardinal,direction,north,up
+↗️	右上箭頭,up-right arrow,up-rightarrow	方向,東北,arrow,direction,intercardinal,northeast,up-right
+➡️	向右箭頭,right arrow,rightarrow	方向,東,arrow,cardinal,direction,east,right
+↘️	右下箭頭,down-right arrow,down-rightarrow	方向,東南,arrow,direction,down-right,intercardinal,southeast
+⬇️	向下箭頭,down arrow,downarrow	南方,方向,arrow,cardinal,direction,down,south
+↙️	左下箭頭,down-left arrow,down-leftarrow	方向,西南,arrow,direction,down-left,intercardinal,southwest
+⬅️	向左箭頭,left arrow,leftarrow	方向,西方,arrow,cardinal,direction,left,west
+↖️	左上箭頭,up-left arrow,up-leftarrow	方向,西北,arrow,direction,intercardinal,northwest,up-left
+↕️	上下箭頭,up-down arrow,up-downarrow	arrow,up-down
+↔️	左右箭頭,left-right arrow,left-rightarrow	arrow,left-right
+↩️	向左彎的右箭頭,right arrow curving left,rightarrowcurvingleft	右轉箭頭,arrow,curving,left,right
+↪️	向右彎的左箭頭,left arrow curving right,leftarrowcurvingright	左轉箭頭,arrow,curving,left,right
+⤴️	右上旋轉箭頭,right arrow curving up,rightarrowcurvingup	arrow,curving,right,up
+⤵️	右下旋轉箭頭,right arrow curving down,rightarrowcurvingdown	arrow,curving,down,right
+🔃	順時針方向,clockwise vertical arrows,clockwiseverticalarrows	刷新,重新載入,順時針,arrow,arrows,clockwise,refresh,reload,vertical
+🔄	逆時針,counterclockwise arrows button,counterclockwisearrowsbutton	倒帶,再一次,剪頭,again,anticlockwise,arrow,arrows,button,counterclockwise,deja,refresh,rewindershins,vu
+🔙	返回,BACK arrow,BACKarrow	arrow,BACK
+🔚	結束,END arrow,ENDarrow	arrow,END
+🔛	ON	arrow,mark
+🔜	馬上,SOON arrow,SOONarrow	OMW,在路上,arrow,brb,omw,SOON
+🔝	置頂,TOP arrow,TOParrow	箭頭向上,arrow,homie,TOP,up
+🛐	祈禱,place of worship,placeofworship	祝禱,place,pray,religion,worship
+⚛️	原子,atom symbol,atomsymbol	無神論者,atheist,atom,symbol
+🕉️	唵,om	印度教,梵文,Hindu,religion
+✡️	六芒星,star of David,starofDavid	六角星,大衛之星,猶太教,David,Jew,Jewish,judaism,religion,star
+☸️	法輪,wheel of dharma,wheelofdharma	Buddhist,dharma,religion,wheel
+☯️	陰陽,yin yang,yinyang	difficult,lives,religion,tao,taoist,total,yang,yin
+✝️	拉丁十字架,latin cross,latincross	十字架,基督教,christ,Christian,cross,latin,religion
+☦️	東正教十字架,orthodox cross,orthodoxcross	十字架,正教會十字,Christian,cross,orthodox,religion
+☪️	伊斯蘭教星月,star and crescent,starandcrescent	伊斯蘭教,星月,齋戒月,crescent,islam,Muslim,ramadan,religion,star
+☮️	和平,peace symbol,peacesymbol	healing,peace,peaceful,symbol
+🕎	猶太燭台,menorah	candelabrum,candlestick,hanukkah,jewish,judaism,religion
+🔯	六芒星加圓點,dotted six-pointed star,dottedsix-pointedstar	六角星,猶太教,dotted,fortune,jewish,judaism,six-pointed,star
+🪯	堪達,khanda	宗教,錫克教,Deg,Fateh,Khalsa,religion,Sikh,Sikhism,Tegh
+♈	牡羊座,Aries	星座,horoscope,ram,zodiac
+♉	金牛座,Taurus	星座,bull,horoscope,ox,zodiac
+♊	雙子座,Gemini	星座,horoscope,twins,zodiac
+♋	巨蟹座,Cancer	星座,crab,horoscope,zodiac
+♌	獅子座,Leo	星座,horoscope,lion,zodiac
+♍	處女座,Virgo	星座,horoscope,zodiac
+♎	天秤座,Libra	星座,balance,horoscope,justice,scales,zodiac
+♏	天蠍座,Scorpio	星座,horoscope,scorpion,Scorpius,zodiac
+♐	射手座,Sagittarius	星座,archer,horoscope,zodiac
+♑	摩羯座,Capricorn	星座,goat,horoscope,zodiac
+♒	水瓶座,Aquarius	星座,bearer,horoscope,water,zodiac
+♓	雙魚座,Pisces	星座,fish,horoscope,zodiac
+⛎	蛇夫座,Ophiuchus	星座,蛇夫宮,bearer,serpent,snake,zodiac
+🔀	隨機播放,shuffle tracks button,shuffletracksbutton	交叉,arrow,button,crossed,shuffle,tracks
+🔁	重複播放,repeat button,repeatbutton	重複,順時針,arrow,button,clockwise,repeat
+🔂	重複目前單曲,repeat single button,repeatsinglebutton	一次,順時針方向,arrow,button,clockwise,once,repeat,single
+▶️	播放,play button,playbutton	右,按鈕,arrow,button,play,right,triangle
+⏩	向前快轉,fast-forward button,fast-forwardbutton	按鈕,arrow,button,double,fast,fast-forward,forward
+⏭️	下一首,next track button,nexttrackbutton	下一幕,按鈕,arrow,button,next,scene,track,triangle
+⏯️	播放或暫停,play or pause button,playorpausebutton	按鈕,暫停,arrow,button,pause,play,right,triangle
+◀️	倒轉,reverse button,reversebutton	左,按鈕,arrow,button,left,reverse,triangle
+⏪	向後快轉,fast reverse button,fastreversebutton	按鈕,arrow,button,double,fast,reverse,rewind
+⏮️	上一首,last track button,lasttrackbutton	最後一首,前一幕,arrow,button,last,previous,scene,track,triangle
+🔼	向上,upwards button,upwardsbutton	按鈕,紅,arrow,button,red,up,upwards
+⏫	快速向上,fast up button,fastupbutton	向上箭頭,arrow,button,double,fast,up
+🔽	向下,downwards button,downwardsbutton	按鈕,紅,arrow,button,down,downwards,red
+⏬	快速向下,fast down button,fastdownbutton	向下箭頭,arrow,button,double,down,fast
+⏸️	暫停,pause button,pausebutton	按鈕,暫停鈕,bar,button,double,pause,vertical
+⏹️	停止播放,stop button,stopbutton	停止,按鈕,方塊,button,square,stop
+⏺️	錄製,record button,recordbutton	圓,按鈕,button,circle,record
+⏏️	退出,eject button,ejectbutton	按鈕,button,eject
+🎦	電影院,cinema	戲院,攝影機,電影,camera,film,movie
+🔅	低亮度,dim button,dimbutton	微亮,brightness,button,dim,low
+🔆	高亮度,bright button,brightbutton	明亮,bright,brightness,button,light
+📶	訊號強弱,antenna bars,antennabars	信號,訊號格數,antenna,bar,bars,cell,communication,mobile,phone,signal,telephone
+🛜	無線,wireless	網路,網際網路,電腦,broadband,computer,connectivity,hotspot,internet,network,router,smartphone,wi-fi,wifi,wlan
+📳	震動模式,vibration mode,vibrationmode	震動,cell,communication,mobile,mode,phone,telephone,vibration
+📴	手機關機,mobile phone off,mobilephoneoff	關閉,cell,mobile,off,phone,telephone
+♀️	女,female sign,femalesign	female,sign,woman
+♂️	男,male sign,malesign	male,man,sign
+⚧️	變性符號,transgender symbol,transgendersymbol	變性,symbol,transgender
+✖️	乘,multiply	乘法,乘法號,乘號,叉,取消,打叉,符號,cancel,multiplication,sign,x
+➕	加,plus	加號,數學,符號,+
+➖	減,minus	數學,減號,符號,負,-,heavy,math,sign
+➗	除,divide	數學,符號,除法,除號,division,heavy,math,sign
+🟰	粗體等號,heavy equals sign,heavyequalssign	數學,相等,相等於,等式,等於,答案,answer,equal,equality,equals,heavy,math,sign
+♾️	無限大,infinity	全體,永遠,無限,forever,unbounded,universal
+‼️	雙驚嘆號,double exclamation mark,doubleexclamationmark	標點,bangbang,double,exclamation,mark,punctuation
+⁉️	驚嘆號加問號,exclamation question mark,exclamationquestionmark	標點,exclamation,interrobang,mark,punctuation,question
+❓	紅色問號,red question mark,redquestionmark	問號,標點,mark,punctuation,question,red
+❔	白色問號,white question mark,whitequestionmark	問號,標點,mark,outlined,punctuation,question,white
+❕	白色驚嘆號,white exclamation mark,whiteexclamationmark	標點,驚嘆號,bang,exclamation,mark,outlined,punctuation,white
+❗	紅色驚嘆號,red exclamation mark,redexclamationmark	標點,驚嘆號,bang,exclamation,mark,punctuation,red
+〰️	波浪線,wavy dash,wavydash	標點,波浪形,dash,punctuation,wavy
+💱	貨幣兌換,currency exchange,currencyexchange	換匯,bank,currency,exchange,money
+💲	貨幣符號,heavy dollar sign,heavydollarsign	貨幣,錢,billion,cash,charge,currency,dollar,heavy,million,money,pay,sign
+⚕️	醫療符號,medical symbol,medicalsymbol	醫學,醫療,醫藥,aesculapius,medical,medicine,staff,symbol
+♻️	回收,recycling symbol,recyclingsymbol	可回收資源,recycle,recycling,symbol
+⚜️	鳶尾花,fleur-de-lis	百合花,knights
+🔱	三叉戟,trident emblem,tridentemblem	錨,anchor,emblem,poseidon,ship,tool,trident
+📛	名牌,name badge,namebadge	胸牌,badge,name
+🔰	日本初學者符號,Japanese symbol for beginner,Japanesesymbolforbeginner	V 型臂章,新手,日本初學者,beginner,chevron,green,Japanese,leaf,symbol,tool,yellow
+⭕	圓圈,hollow red circle,hollowredcircle	丸,圓,circle,heavy,hollow,large,o,red
+✅	白色勾勾,check mark button,checkmarkbutton	勾號,完成,打勾,搞定,button,check,checked,checkmark,complete,completed,done,fixed,mark,tick
+☑️	勾選,check box with check,checkboxwithcheck	勾號,打勾,ballot,box,check,checked,done,off,tick
+✔️	打勾,check mark,checkmark	勾號,check,checked,done,heavy,mark,tick
+❌	叉,cross mark,crossmark	乘,cancel,cross,mark,multiplication,multiply,x
+❎	叉叉,cross mark button,crossmarkbutton	乘,叉,button,cross,mark,multiplication,multiply,square,x
+➰	日本單環標誌,curly loop,curlyloop	單環,curl,curly,loop
+➿	日本免費電話標誌,double curly loop,doublecurlyloop	免費電話,curl,curly,double,loop
+〽️	歌唱,part alternation mark,partalternationmark	歌記號,alternation,mark,part
+✳️	八芒星,eight-spoked asterisk,eight-spokedasterisk	星號,asterisk,eight-spoked
+✴️	八角星,eight-pointed star,eight-pointedstar	eight-pointed,star
+❇️	火花,sparkle	閃亮
+©️	版權,copyright	C
+®️	註冊,registered	R
+™️	商標,trade mark,trademark	mark,TM,trade
+🫟	潑濺,splatter	侯麗節,噴濺,弄髒,顏料,飛濺,drip,holi,ink,liquid,mess,paint,spill,stain
+#️⃣		按鍵,keycap
+*️⃣		按鍵,keycap
+0️⃣		按鍵 0,按鍵,keycap 0,0,keycap,zero,keycap0
+1️⃣		按鍵 1,一,按鍵,keycap 1,1,keycap,one,keycap1
+2️⃣		按鍵 2,二,按鍵,keycap 2,2,keycap,two,keycap2
+3️⃣		按鍵 3,三,按鍵,keycap 3,3,keycap,three,keycap3
+4️⃣		按鍵 4,四,按鍵,keycap 4,4,four,keycap,keycap4
+5️⃣		按鍵 5,五,按鍵,keycap 5,5,five,keycap,keycap5
+6️⃣		按鍵 6,六,按鍵,keycap 6,6,keycap,six,keycap6
+7️⃣		按鍵 7,七,按鍵,keycap 7,7,keycap,seven,keycap7
+8️⃣		按鍵 8,八,按鍵,keycap 8,8,eight,keycap,keycap8
+9️⃣		按鍵 9,九,按鍵,keycap 9,9,keycap,nine,keycap9
+🔟		按鍵 10,按鍵,keycap 10,keycap,keycap10
+🔠	大寫字母鍵,input latin uppercase,inputlatinuppercase	ABCD,大寫,字母,輸入,ABCD,input,latin,letters,uppercase
+🔡	小寫字母鍵,input latin lowercase,inputlatinlowercase	abcd,字母,小寫,輸入,abcd,input,latin,letters,lowercase
+🔢	數字鍵,input numbers,inputnumbers	123,數字,輸入,1234,input,numbers
+🔣	符號鍵,input symbols,inputsymbols	輸入,輸入符號,&,input,symbols
+🔤	拉丁字母鍵,input latin letters,inputlatinletters	abc,abc,alphabet,input,latin,letters
+🅰️	A型	血型,blood,button,type
+🆎	AB型	血型,AB,blood,button,type
+🅱️	B型	血型,B,blood,button,type
+🆑	CL,CL button,CLbutton	button,CL
+🆒	酷,COOL button,COOLbutton	button,COOL
+🆓	免費,FREE button,FREEbutton	button,FREE
+ℹ️	資訊,information	詢問處,I
+🆔	身分,ID button,IDbutton	ID,身份,button,ID,identity
+Ⓜ️	circled M,circledM	circle,circled,M
+🆕	新,NEW button,NEWbutton	button,NEW
+🆖	NG,NG button,NGbutton	重來,button,NG
+🅾️	O型	血型,blood,button,O,type
+🆗	好的,OK button,OKbutton	ok,可以,沒問題,button,OK,okay
+🅿️	P button,Pbutton	停車,button,P,parking
+🆘	救命,SOS button,SOSbutton	求救,button,help,SOS
+🆙	UP	向上,button,mark,UP
+🆚	對戰,VS button,VSbutton	vs,比,button,versus,VS
+🈁	日文KOKO	koko,日語,片假名,這裡,button,here,Japanese,katakana
+🈂️	日文服務區	sa,日語,服務費,片假名,button,charge,Japanese,katakana,service
+🈷️	月	月金额,amount,button,ideograph,Japanese,monthly
+🈶	有	需付費,非免費,button,charge,free,ideograph,Japanese,not
+🈯	指	預約保留,button,ideograph,Japanese,reserved
+🉐	得	俗,bargain,button,ideograph,Japanese
+🈹	割	button,discount,ideograph,Japanese
+🈚	無	免費,button,charge,free,ideograph,Japanese
+🈲	禁	禁止,button,ideograph,Japanese,prohibited
+🉑	可	OK,acceptable,button,ideograph,Japanese
+🈸	申	申請,application,button,ideograph,Japanese
+🈴	合	過,過關,button,grade,ideograph,Japanese,passing
+🈳	空的	空,button,ideograph,Japanese,vacancy
+㊗️	祝	button,congratulations,ideograph,Japanese
+㊙️	秘	秘密,button,ideograph,Japanese,secret
+🈺	營	營業中,business,button,ideograph,Japanese,open
+🈵	滿	button,ideograph,Japanese,no,vacancy
+🔴	大紅色圓形,red circle,redcircle	圓形,紅丸,circle,geometric,red
+🟠	橘色圓形,orange circle,orangecircle	圓形,橘色,circle,orange
+🟡	黃色圓形,yellow circle,yellowcircle	圓形,黃色,circle,yellow
+🟢	綠色圓形,green circle,greencircle	圓形,綠色,circle,green
+🔵	大藍色圓形,blue circle,bluecircle	圓形,藍丸,blue,circle,geometric
+🟣	紫色圓形,purple circle,purplecircle	圓形,紫色,circle,purple
+🟤	褐色圓形,brown circle,browncircle	咖啡色,咖啡色方形,圓形,褐色,brown,circle
+⚫	黑色圓形,black circle,blackcircle	圓形,黑丸,black,circle,geometric
+⚪	白色圓形,white circle,whitecircle	圓形,白丸,circle,geometric,white
+🟥	紅色方形,red square,redsquare	方形,紅色,card,penalty,red,square
+🟧	橘色方形,orange square,orangesquare	方形,橘色,orange,square
+🟨	黃色方形,yellow square,yellowsquare	方形,黃色,card,penalty,square,yellow
+🟩	綠色方形,green square,greensquare	方形,綠色,green,square
+🟦	藍色方形,blue square,bluesquare	方形,藍色,blue,square
+🟪	紫色方形,purple square,purplesquare	方形,紫色,purple,square
+🟫	褐色方形,brown square,brownsquare	咖啡色,咖啡色方形,方形,褐色,brown,square
+⬛	黑色大方塊,black large square,blacklargesquare	方形,black,geometric,large,square
+⬜	白色大方塊,white large square,whitelargesquare	方形,geometric,large,square,white
+◼️	黑色中方塊,black medium square,blackmediumsquare	方形,black,geometric,medium,square
+◻️	白色中方塊,white medium square,whitemediumsquare	方形,白色方塊,geometric,medium,square,white
+◾	黑色中小型方塊,black medium-small square,blackmedium-smallsquare	方形,黑方塊,black,geometric,medium-small,square
+◽	白色中小型方塊,white medium-small square,whitemedium-smallsquare	方塊,方形,白色小方塊,geometric,medium-small,square,white
+▪️	黑色小方塊,black small square,blacksmallsquare	方形,黑色方塊,black,geometric,small,square
+▫️	白色小方塊,white small square,whitesmallsquare	方形,geometric,small,square,white
+🔶	大橙色菱形,large orange diamond,largeorangediamond	大橘色鑽石,菱形,diamond,geometric,large,orange
+🔷	大藍色菱形,large blue diamond,largebluediamond	大藍色鑽石,菱形,blue,diamond,geometric,large
+🔸	小橙色菱形,small orange diamond,smallorangediamond	小橘色鑽石,菱形,diamond,geometric,orange,small
+🔹	小藍色菱形,small blue diamond,smallbluediamond	菱形,blue,diamond,geometric,small
+🔺	向上紅色三角,red triangle pointed up,redtrianglepointedup	三角形,geometric,pointed,red,triangle,up
+🔻	向下紅色三角,red triangle pointed down,redtrianglepointeddown	三角形,down,geometric,pointed,red,triangle
+💠	菱形加圓點,diamond with a dot,diamondwithadot	鑽石,comic,diamond,dot,geometric
+🔘	按鈕,radio button,radiobutton	圓鈕,幾何,button,geometric,radio
+🔳	白色方按鈕,white square button,whitesquarebutton	按鈕,白色按鈕,button,geometric,outlined,square,white
+🔲	黑色方按鈕,black square button,blacksquarebutton	按鈕,方形,方形按鈕,black,button,geometric,square
+🏁	終點旗,chequered flag,chequeredflag	格子旗,賽車,checkered,chequered,finish,flag,flags,game,race,racing,sport,win
+🚩	三角旗,triangular flag,triangularflag	construction,flag,golf,post,triangular
+🎌	紀念日,crossed flags,crossedflags	半程,旗,日本,盟友,celebration,cross,crossed,flags,Japanese
+🏴	黑旗,black flag,blackflag	揮黑旗,black,flag,waving
+🏳️	白旗,white flag,whiteflag	搖白旗,豎白旗,flag,waving,white
+🏳️‍🌈	彩虹旗,rainbow flag,rainbowflag	LGBT,同志,跨性別,雙性,bisexual,flag,gay,genderqueer,glbt,glbtq,lesbian,lgbt,lgbtq,lgbtqia,pride,queer,rainbow,trans,transgender
+🏳️‍⚧️	跨性別旗,transgender flag,transgenderflag	旗子,變性,blue,flag,light,pink,transgender,white
+🏴‍☠️	海盜旗,pirate flag,pirateflag	寶藏,掠奪,海盜,骷髏旗,flag,Jolly,pirate,plunder,Roger,treasure
+🇦🇨	阿森松島國旗,阿森松島旗,Ascension Island flag,flag Ascension Island,AscensionIslandflag,flagAscensionIsland	阿森松島,旗子,Ascension Island,flag,AscensionIsland
+🇦🇩	安道爾國旗,安道爾旗,Andorra flag,flag Andorra,Andorraflag,flagAndorra	安道爾,旗子,Andorra,flag
+🇦🇪	阿拉伯聯合大公國國旗,阿拉伯聯合大公國旗,United Arab Emirates flag,flag United Arab Emirates,UnitedArabEmiratesflag,flagUnitedArabEmirates	阿拉伯聯合大公國,旗子,United Arab Emirates,flag,UnitedArabEmirates
+🇦🇫	阿富汗國旗,阿富汗旗,Afghanistan flag,flag Afghanistan,Afghanistanflag,flagAfghanistan	阿富汗,旗子,Afghanistan,flag
+🇦🇬	安地卡及巴布達國旗,安地卡及巴布達旗,Antigua & Barbuda flag,flag Antigua & Barbuda,Antigua&Barbudaflag,flagAntigua&Barbuda	安地卡及巴布達,旗子,Antigua & Barbuda,flag,Antigua&Barbuda
+🇦🇮	安奎拉國旗,安奎拉旗,Anguilla flag,flag Anguilla,Anguillaflag,flagAnguilla	安奎拉,旗子,Anguilla,flag
+🇦🇱	阿爾巴尼亞國旗,阿爾巴尼亞旗,Albania flag,flag Albania,Albaniaflag,flagAlbania	阿爾巴尼亞,旗子,Albania,flag
+🇦🇲	亞美尼亞國旗,亞美尼亞旗,Armenia flag,flag Armenia,Armeniaflag,flagArmenia	亞美尼亞,旗子,Armenia,flag
+🇦🇴	安哥拉國旗,安哥拉旗,Angola flag,flag Angola,Angolaflag,flagAngola	安哥拉,旗子,Angola,flag
+🇦🇶	南極洲國旗,南極洲旗,Antarctica flag,flag Antarctica,Antarcticaflag,flagAntarctica	南極洲,旗子,Antarctica,flag
+🇦🇷	阿根廷國旗,阿根廷旗,Argentina flag,flag Argentina,Argentinaflag,flagArgentina	阿根廷,旗子,Argentina,flag
+🇦🇸	美屬薩摩亞國旗,美屬薩摩亞旗,American Samoa flag,flag American Samoa,AmericanSamoaflag,flagAmericanSamoa	美屬薩摩亞,旗子,American Samoa,flag,AmericanSamoa
+🇦🇹	奧地利國旗,奧地利旗,Austria flag,flag Austria,Austriaflag,flagAustria	奧地利,旗子,Austria,flag
+🇦🇺	澳洲國旗,澳洲旗,Australia flag,flag Australia,Australiaflag,flagAustralia	澳洲,旗子,Australia,flag
+🇦🇼	荷屬阿魯巴國旗,荷屬阿魯巴旗,Aruba flag,flag Aruba,Arubaflag,flagAruba	荷屬阿魯巴,旗子,Aruba,flag
+🇦🇽	奧蘭群島國旗,奧蘭群島旗,Åland Islands flag,flag Åland Islands,ÅlandIslandsflag,flagÅlandIslands	奧蘭群島,旗子,Åland Islands,flag,ÅlandIslands
+🇦🇿	亞塞拜然國旗,亞塞拜然旗,Azerbaijan flag,flag Azerbaijan,Azerbaijanflag,flagAzerbaijan	亞塞拜然,旗子,Azerbaijan,flag
+🇧🇦	波士尼亞與赫塞哥維納國旗,波士尼亞與赫塞哥維納旗,Bosnia & Herzegovina flag,flag Bosnia & Herzegovina,Bosnia&Herzegovinaflag,flagBosnia&Herzegovina	波士尼亞與赫塞哥維納,旗子,Bosnia & Herzegovina,flag,Bosnia&Herzegovina
+🇧🇧	巴貝多國旗,巴貝多旗,Barbados flag,flag Barbados,Barbadosflag,flagBarbados	巴貝多,旗子,Barbados,flag
+🇧🇩	孟加拉國旗,孟加拉旗,Bangladesh flag,flag Bangladesh,Bangladeshflag,flagBangladesh	孟加拉,旗子,Bangladesh,flag
+🇧🇪	比利時國旗,比利時旗,Belgium flag,flag Belgium,Belgiumflag,flagBelgium	比利時,旗子,Belgium,flag
+🇧🇫	布吉納法索國旗,布吉納法索旗,Burkina Faso flag,flag Burkina Faso,BurkinaFasoflag,flagBurkinaFaso	布吉納法索,旗子,Burkina Faso,flag,BurkinaFaso
+🇧🇬	保加利亞國旗,保加利亞旗,Bulgaria flag,flag Bulgaria,Bulgariaflag,flagBulgaria	保加利亞,旗子,Bulgaria,flag
+🇧🇭	巴林國旗,巴林旗,Bahrain flag,flag Bahrain,Bahrainflag,flagBahrain	巴林,旗子,Bahrain,flag
+🇧🇮	蒲隆地國旗,蒲隆地旗,Burundi flag,flag Burundi,Burundiflag,flagBurundi	蒲隆地,旗子,Burundi,flag
+🇧🇯	貝南國旗,貝南旗,Benin flag,flag Benin,Beninflag,flagBenin	貝南,旗子,Benin,flag
+🇧🇱	聖巴瑟米國旗,聖巴瑟米旗,St. Barthélemy flag,flag St. Barthélemy,St.Barthélemyflag,flagSt.Barthélemy	聖巴瑟米,旗子,St. Barthélemy,flag,St.Barthélemy
+🇧🇲	百慕達國旗,百慕達旗,Bermuda flag,flag Bermuda,Bermudaflag,flagBermuda	百慕達,旗子,Bermuda,flag
+🇧🇳	汶萊國旗,汶萊旗,Brunei flag,flag Brunei,Bruneiflag,flagBrunei	汶萊,旗子,Brunei,flag
+🇧🇴	玻利維亞國旗,玻利維亞旗,Bolivia flag,flag Bolivia,Boliviaflag,flagBolivia	玻利維亞,旗子,Bolivia,flag
+🇧🇶	荷蘭加勒比區國旗,荷蘭加勒比區旗,Caribbean Netherlands flag,flag Caribbean Netherlands,CaribbeanNetherlandsflag,flagCaribbeanNetherlands	荷蘭加勒比區,旗子,Caribbean Netherlands,flag,CaribbeanNetherlands
+🇧🇷	巴西國旗,巴西旗,Brazil flag,flag Brazil,Brazilflag,flagBrazil	巴西,旗子,Brazil,flag
+🇧🇸	巴哈馬國旗,巴哈馬旗,Bahamas flag,flag Bahamas,Bahamasflag,flagBahamas	巴哈馬,旗子,Bahamas,flag
+🇧🇹	不丹國旗,不丹旗,Bhutan flag,flag Bhutan,Bhutanflag,flagBhutan	不丹,旗子,Bhutan,flag
+🇧🇻	布威島國旗,布威島旗,Bouvet Island flag,flag Bouvet Island,BouvetIslandflag,flagBouvetIsland	布威島,旗子,Bouvet Island,flag,BouvetIsland
+🇧🇼	波札那國旗,波札那旗,Botswana flag,flag Botswana,Botswanaflag,flagBotswana	波札那,旗子,Botswana,flag
+🇧🇾	白俄羅斯國旗,白俄羅斯旗,Belarus flag,flag Belarus,Belarusflag,flagBelarus	白俄羅斯,旗子,Belarus,flag
+🇧🇿	貝里斯國旗,貝里斯旗,Belize flag,flag Belize,Belizeflag,flagBelize	貝里斯,旗子,Belize,flag
+🇨🇦	加拿大國旗,加拿大旗,Canada flag,flag Canada,Canadaflag,flagCanada	加拿大,旗子,Canada,flag
+🇨🇨		旗子,flag
+🇨🇩	Congo - Kinshasa flag,flag Congo - Kinshasa,Congo-Kinshasaflag,flagCongo-Kinshasa	旗子,Congo - Kinshasa,flag,Congo-Kinshasa
+🇨🇫	中非共和國國旗,中非共和國旗,Central African Republic flag,flag Central African Republic,CentralAfricanRepublicflag,flagCentralAfricanRepublic	中非共和國,旗子,Central African Republic,flag,CentralAfricanRepublic
+🇨🇬	Congo - Brazzaville flag,flag Congo - Brazzaville,Congo-Brazzavilleflag,flagCongo-Brazzaville	旗子,Congo - Brazzaville,flag,Congo-Brazzaville
+🇨🇭	瑞士國旗,瑞士旗,Switzerland flag,flag Switzerland,Switzerlandflag,flagSwitzerland	瑞士,旗子,Switzerland,flag
+🇨🇮	象牙海岸國旗,象牙海岸旗	象牙海岸,旗子,flag
+🇨🇰	庫克群島國旗,庫克群島旗,Cook Islands flag,flag Cook Islands,CookIslandsflag,flagCookIslands	庫克群島,旗子,Cook Islands,flag,CookIslands
+🇨🇱	智利國旗,智利旗,Chile flag,flag Chile,Chileflag,flagChile	智利,旗子,Chile,flag
+🇨🇲	喀麥隆國旗,喀麥隆旗,Cameroon flag,flag Cameroon,Cameroonflag,flagCameroon	喀麥隆,旗子,Cameroon,flag
+🇨🇳	中國國旗,中國旗,China flag,flag China,Chinaflag,flagChina	中國,旗子,China,flag
+🇨🇴	哥倫比亞國旗,哥倫比亞旗,Colombia flag,flag Colombia,Colombiaflag,flagColombia	哥倫比亞,旗子,Colombia,flag
+🇨🇵	克里派頓島國旗,克里派頓島旗,Clipperton Island flag,flag Clipperton Island,ClippertonIslandflag,flagClippertonIsland	克里派頓島,旗子,Clipperton Island,flag,ClippertonIsland
+🇨🇶	薩克島國旗,薩克島旗,Sark flag,flag Sark,Sarkflag,flagSark	薩克島,旗子,Sark,flag
+🇨🇷	哥斯大黎加國旗,哥斯大黎加旗,Costa Rica flag,flag Costa Rica,CostaRicaflag,flagCostaRica	哥斯大黎加,旗子,Costa Rica,flag,CostaRica
+🇨🇺	古巴國旗,古巴旗,Cuba flag,flag Cuba,Cubaflag,flagCuba	古巴,旗子,Cuba,flag
+🇨🇻	維德角國旗,維德角旗,Cape Verde flag,flag Cape Verde,CapeVerdeflag,flagCapeVerde	維德角,旗子,Cape Verde,flag,CapeVerde
+🇨🇼	庫拉索國旗,庫拉索旗,Curaçao flag,flag Curaçao,Curaçaoflag,flagCuraçao	庫拉索,旗子,Curaçao,flag
+🇨🇽	聖誕島國旗,聖誕島旗,Christmas Island flag,flag Christmas Island,ChristmasIslandflag,flagChristmasIsland	聖誕島,旗子,Christmas Island,flag,ChristmasIsland
+🇨🇾	賽普勒斯國旗,賽普勒斯旗,Cyprus flag,flag Cyprus,Cyprusflag,flagCyprus	賽普勒斯,旗子,Cyprus,flag
+🇨🇿	捷克國旗,捷克旗,Czechia flag,flag Czechia,Czechiaflag,flagCzechia	捷克,旗子,Czechia,flag
+🇩🇪	德國國旗,德國旗,Germany flag,flag Germany,Germanyflag,flagGermany	德國,旗子,Germany,flag
+🇩🇬	迪亞哥加西亞島國旗,迪亞哥加西亞島旗,Diego Garcia flag,flag Diego Garcia,DiegoGarciaflag,flagDiegoGarcia	迪亞哥加西亞島,旗子,Diego Garcia,flag,DiegoGarcia
+🇩🇯	吉布地國旗,吉布地旗,Djibouti flag,flag Djibouti,Djiboutiflag,flagDjibouti	吉布地,旗子,Djibouti,flag
+🇩🇰	丹麥國旗,丹麥旗,Denmark flag,flag Denmark,Denmarkflag,flagDenmark	丹麥,旗子,Denmark,flag
+🇩🇲	多米尼克國旗,多米尼克旗,Dominica flag,flag Dominica,Dominicaflag,flagDominica	多米尼克,旗子,Dominica,flag
+🇩🇴	多明尼加共和國國旗,多明尼加共和國旗,Dominican Republic flag,flag Dominican Republic,DominicanRepublicflag,flagDominicanRepublic	多明尼加共和國,旗子,Dominican Republic,flag,DominicanRepublic
+🇩🇿	阿爾及利亞國旗,阿爾及利亞旗,Algeria flag,flag Algeria,Algeriaflag,flagAlgeria	阿爾及利亞,旗子,Algeria,flag
+🇪🇦	休達與梅利利亞國旗,休達與梅利利亞旗,Ceuta & Melilla flag,flag Ceuta & Melilla,Ceuta&Melillaflag,flagCeuta&Melilla	休達與梅利利亞,旗子,Ceuta & Melilla,flag,Ceuta&Melilla
+🇪🇨	厄瓜多國旗,厄瓜多旗,Ecuador flag,flag Ecuador,Ecuadorflag,flagEcuador	厄瓜多,旗子,Ecuador,flag
+🇪🇪	愛沙尼亞國旗,愛沙尼亞旗,Estonia flag,flag Estonia,Estoniaflag,flagEstonia	愛沙尼亞,旗子,Estonia,flag
+🇪🇬	埃及國旗,埃及旗,Egypt flag,flag Egypt,Egyptflag,flagEgypt	埃及,旗子,Egypt,flag
+🇪🇭	西撒哈拉國旗,西撒哈拉旗,Western Sahara flag,flag Western Sahara,WesternSaharaflag,flagWesternSahara	西撒哈拉,旗子,Western Sahara,flag,WesternSahara
+🇪🇷	厄利垂亞國旗,厄利垂亞旗,Eritrea flag,flag Eritrea,Eritreaflag,flagEritrea	厄利垂亞,旗子,Eritrea,flag
+🇪🇸	西班牙國旗,西班牙旗,Spain flag,flag Spain,Spainflag,flagSpain	西班牙,旗子,Spain,flag
+🇪🇹	衣索比亞國旗,衣索比亞旗,Ethiopia flag,flag Ethiopia,Ethiopiaflag,flagEthiopia	衣索比亞,旗子,Ethiopia,flag
+🇪🇺	歐盟國旗,歐盟旗,European Union flag,flag European Union,EuropeanUnionflag,flagEuropeanUnion	歐盟,旗子,European Union,flag,EuropeanUnion
+🇫🇮	芬蘭國旗,芬蘭旗,Finland flag,flag Finland,Finlandflag,flagFinland	芬蘭,旗子,Finland,flag
+🇫🇯	斐濟國旗,斐濟旗,Fiji flag,flag Fiji,Fijiflag,flagFiji	斐濟,旗子,Fiji,flag
+🇫🇰	福克蘭群島國旗,福克蘭群島旗,Falkland Islands flag,flag Falkland Islands,FalklandIslandsflag,flagFalklandIslands	福克蘭群島,旗子,Falkland Islands,flag,FalklandIslands
+🇫🇲	密克羅尼西亞國旗,密克羅尼西亞旗,Micronesia flag,flag Micronesia,Micronesiaflag,flagMicronesia	密克羅尼西亞,旗子,Micronesia,flag
+🇫🇴	法羅群島國旗,法羅群島旗,Faroe Islands flag,flag Faroe Islands,FaroeIslandsflag,flagFaroeIslands	法羅群島,旗子,Faroe Islands,flag,FaroeIslands
+🇫🇷	法國國旗,法國旗,France flag,flag France,Franceflag,flagFrance	法國,旗子,France,flag
+🇬🇦	加彭國旗,加彭旗,Gabon flag,flag Gabon,Gabonflag,flagGabon	加彭,旗子,Gabon,flag
+🇬🇧	英國國旗,英國旗,United Kingdom flag,flag United Kingdom,UnitedKingdomflag,flagUnitedKingdom	英國,旗子,United Kingdom,flag,UnitedKingdom
+🇬🇩	格瑞那達國旗,格瑞那達旗,Grenada flag,flag Grenada,Grenadaflag,flagGrenada	格瑞那達,旗子,Grenada,flag
+🇬🇪	喬治亞國旗,喬治亞旗,Georgia flag,flag Georgia,Georgiaflag,flagGeorgia	喬治亞,旗子,Georgia,flag
+🇬🇫	法屬圭亞那國旗,法屬圭亞那旗,French Guiana flag,flag French Guiana,FrenchGuianaflag,flagFrenchGuiana	法屬圭亞那,旗子,French Guiana,flag,FrenchGuiana
+🇬🇬	根息國旗,根息旗,Guernsey flag,flag Guernsey,Guernseyflag,flagGuernsey	根息,旗子,Guernsey,flag
+🇬🇭	迦納國旗,迦納旗,Ghana flag,flag Ghana,Ghanaflag,flagGhana	迦納,旗子,Ghana,flag
+🇬🇮	直布羅陀國旗,直布羅陀旗,Gibraltar flag,flag Gibraltar,Gibraltarflag,flagGibraltar	直布羅陀,旗子,Gibraltar,flag
+🇬🇱	格陵蘭國旗,格陵蘭旗,Greenland flag,flag Greenland,Greenlandflag,flagGreenland	格陵蘭,旗子,Greenland,flag
+🇬🇲	甘比亞國旗,甘比亞旗,Gambia flag,flag Gambia,Gambiaflag,flagGambia	甘比亞,旗子,Gambia,flag
+🇬🇳	幾內亞國旗,幾內亞旗,Guinea flag,flag Guinea,Guineaflag,flagGuinea	幾內亞,旗子,Guinea,flag
+🇬🇵	瓜地洛普國旗,瓜地洛普旗,Guadeloupe flag,flag Guadeloupe,Guadeloupeflag,flagGuadeloupe	瓜地洛普,旗子,Guadeloupe,flag
+🇬🇶	赤道幾內亞國旗,赤道幾內亞旗,Equatorial Guinea flag,flag Equatorial Guinea,EquatorialGuineaflag,flagEquatorialGuinea	赤道幾內亞,旗子,Equatorial Guinea,flag,EquatorialGuinea
+🇬🇷	希臘國旗,希臘旗,Greece flag,flag Greece,Greeceflag,flagGreece	希臘,旗子,Greece,flag
+🇬🇸	南喬治亞與南三明治群島國旗,南喬治亞與南三明治群島旗,South Georgia & South Sandwich Islands flag,flag South Georgia & South Sandwich Islands,SouthGeorgia&SouthSandwichIslandsflag,flagSouthGeorgia&SouthSandwichIslands	南喬治亞與南三明治群島,旗子,South Georgia & South Sandwich Islands,flag,SouthGeorgia&SouthSandwichIslands
+🇬🇹	瓜地馬拉國旗,瓜地馬拉旗,Guatemala flag,flag Guatemala,Guatemalaflag,flagGuatemala	瓜地馬拉,旗子,Guatemala,flag
+🇬🇺	關島國旗,關島旗,Guam flag,flag Guam,Guamflag,flagGuam	關島,旗子,Guam,flag
+🇬🇼	幾內亞比索國旗,幾內亞比索旗,Guinea-Bissau flag,flag Guinea-Bissau,Guinea-Bissauflag,flagGuinea-Bissau	幾內亞比索,旗子,Guinea-Bissau,flag
+🇬🇾	蓋亞那國旗,蓋亞那旗,Guyana flag,flag Guyana,Guyanaflag,flagGuyana	蓋亞那,旗子,Guyana,flag
+🇭🇰	中國香港特別行政區國旗,中國香港特別行政區旗,Hong Kong SAR China flag,flag Hong Kong SAR China,HongKongSARChinaflag,flagHongKongSARChina	中國香港特別行政區,旗子,Hong Kong SAR China,flag,HongKongSARChina
+🇭🇲	赫德島及麥唐納群島國旗,赫德島及麥唐納群島旗,Heard Island & McDonald Islands flag,flag Heard Island & McDonald Islands,HeardIsland&McDonaldIslandsflag,flagHeardIsland&McDonaldIslands	赫德島及麥唐納群島,旗子,Heard Island & McDonald Islands,flag,HeardIsland&McDonaldIslands
+🇭🇳	宏都拉斯國旗,宏都拉斯旗,Honduras flag,flag Honduras,Hondurasflag,flagHonduras	宏都拉斯,旗子,Honduras,flag
+🇭🇷	克羅埃西亞國旗,克羅埃西亞旗,Croatia flag,flag Croatia,Croatiaflag,flagCroatia	克羅埃西亞,旗子,Croatia,flag
+🇭🇹	海地國旗,海地旗,Haiti flag,flag Haiti,Haitiflag,flagHaiti	海地,旗子,Haiti,flag
+🇭🇺	匈牙利國旗,匈牙利旗,Hungary flag,flag Hungary,Hungaryflag,flagHungary	匈牙利,旗子,Hungary,flag
+🇮🇨	加那利群島國旗,加那利群島旗,Canary Islands flag,flag Canary Islands,CanaryIslandsflag,flagCanaryIslands	加那利群島,旗子,Canary Islands,flag,CanaryIslands
+🇮🇩	印尼國旗,印尼旗,Indonesia flag,flag Indonesia,Indonesiaflag,flagIndonesia	印尼,旗子,Indonesia,flag
+🇮🇪	愛爾蘭國旗,愛爾蘭旗,Ireland flag,flag Ireland,Irelandflag,flagIreland	愛爾蘭,旗子,Ireland,flag
+🇮🇱	以色列國旗,以色列旗,Israel flag,flag Israel,Israelflag,flagIsrael	以色列,旗子,Israel,flag
+🇮🇲	曼島國旗,曼島旗,Isle of Man flag,flag Isle of Man,IsleofManflag,flagIsleofMan	曼島,旗子,Isle of Man,flag,IsleofMan
+🇮🇳	印度國旗,印度旗,India flag,flag India,Indiaflag,flagIndia	印度,旗子,India,flag
+🇮🇴	英屬印度洋領地國旗,英屬印度洋領地旗,British Indian Ocean Territory flag,flag British Indian Ocean Territory,BritishIndianOceanTerritoryflag,flagBritishIndianOceanTerritory	英屬印度洋領地,旗子,British Indian Ocean Territory,flag,BritishIndianOceanTerritory
+🇮🇶	伊拉克國旗,伊拉克旗,Iraq flag,flag Iraq,Iraqflag,flagIraq	伊拉克,旗子,Iraq,flag
+🇮🇷	伊朗國旗,伊朗旗,Iran flag,flag Iran,Iranflag,flagIran	伊朗,旗子,Iran,flag
+🇮🇸	冰島國旗,冰島旗,Iceland flag,flag Iceland,Icelandflag,flagIceland	冰島,旗子,Iceland,flag
+🇮🇹	義大利國旗,義大利旗,Italy flag,flag Italy,Italyflag,flagItaly	義大利,旗子,Italy,flag
+🇯🇪	澤西島國旗,澤西島旗,Jersey flag,flag Jersey,Jerseyflag,flagJersey	澤西島,旗子,Jersey,flag
+🇯🇲	牙買加國旗,牙買加旗,Jamaica flag,flag Jamaica,Jamaicaflag,flagJamaica	牙買加,旗子,Jamaica,flag
+🇯🇴	約旦國旗,約旦旗,Jordan flag,flag Jordan,Jordanflag,flagJordan	約旦,旗子,Jordan,flag
+🇯🇵	日本國旗,日本旗,Japan flag,flag Japan,Japanflag,flagJapan	日本,旗子,Japan,flag
+🇰🇪	肯亞國旗,肯亞旗,Kenya flag,flag Kenya,Kenyaflag,flagKenya	肯亞,旗子,Kenya,flag
+🇰🇬	吉爾吉斯國旗,吉爾吉斯旗,Kyrgyzstan flag,flag Kyrgyzstan,Kyrgyzstanflag,flagKyrgyzstan	吉爾吉斯,旗子,Kyrgyzstan,flag
+🇰🇭	柬埔寨國旗,柬埔寨旗,Cambodia flag,flag Cambodia,Cambodiaflag,flagCambodia	柬埔寨,旗子,Cambodia,flag
+🇰🇮	吉里巴斯國旗,吉里巴斯旗,Kiribati flag,flag Kiribati,Kiribatiflag,flagKiribati	吉里巴斯,旗子,Kiribati,flag
+🇰🇲	葛摩國旗,葛摩旗,Comoros flag,flag Comoros,Comorosflag,flagComoros	葛摩,旗子,Comoros,flag
+🇰🇳	聖克里斯多福及尼維斯國旗,聖克里斯多福及尼維斯旗,St. Kitts & Nevis flag,flag St. Kitts & Nevis,St.Kitts&Nevisflag,flagSt.Kitts&Nevis	聖克里斯多福及尼維斯,旗子,St. Kitts & Nevis,flag,St.Kitts&Nevis
+🇰🇵	北韓國旗,北韓旗,North Korea flag,flag North Korea,NorthKoreaflag,flagNorthKorea	北韓,旗子,North Korea,flag,NorthKorea
+🇰🇷	南韓國旗,南韓旗,South Korea flag,flag South Korea,SouthKoreaflag,flagSouthKorea	南韓,旗子,South Korea,flag,SouthKorea
+🇰🇼	科威特國旗,科威特旗,Kuwait flag,flag Kuwait,Kuwaitflag,flagKuwait	科威特,旗子,Kuwait,flag
+🇰🇾	開曼群島國旗,開曼群島旗,Cayman Islands flag,flag Cayman Islands,CaymanIslandsflag,flagCaymanIslands	開曼群島,旗子,Cayman Islands,flag,CaymanIslands
+🇰🇿	哈薩克國旗,哈薩克旗,Kazakhstan flag,flag Kazakhstan,Kazakhstanflag,flagKazakhstan	哈薩克,旗子,Kazakhstan,flag
+🇱🇦	寮國國旗,寮國旗,Laos flag,flag Laos,Laosflag,flagLaos	寮國,旗子,Laos,flag
+🇱🇧	黎巴嫩國旗,黎巴嫩旗,Lebanon flag,flag Lebanon,Lebanonflag,flagLebanon	黎巴嫩,旗子,Lebanon,flag
+🇱🇨	聖露西亞國旗,聖露西亞旗,St. Lucia flag,flag St. Lucia,St.Luciaflag,flagSt.Lucia	聖露西亞,旗子,St. Lucia,flag,St.Lucia
+🇱🇮	列支敦斯登國旗,列支敦斯登旗,Liechtenstein flag,flag Liechtenstein,Liechtensteinflag,flagLiechtenstein	列支敦斯登,旗子,Liechtenstein,flag
+🇱🇰	斯里蘭卡國旗,斯里蘭卡旗,Sri Lanka flag,flag Sri Lanka,SriLankaflag,flagSriLanka	斯里蘭卡,旗子,Sri Lanka,flag,SriLanka
+🇱🇷	賴比瑞亞國旗,賴比瑞亞旗,Liberia flag,flag Liberia,Liberiaflag,flagLiberia	賴比瑞亞,旗子,Liberia,flag
+🇱🇸	賴索托國旗,賴索托旗,Lesotho flag,flag Lesotho,Lesothoflag,flagLesotho	賴索托,旗子,Lesotho,flag
+🇱🇹	立陶宛國旗,立陶宛旗,Lithuania flag,flag Lithuania,Lithuaniaflag,flagLithuania	立陶宛,旗子,Lithuania,flag
+🇱🇺	盧森堡國旗,盧森堡旗,Luxembourg flag,flag Luxembourg,Luxembourgflag,flagLuxembourg	盧森堡,旗子,Luxembourg,flag
+🇱🇻	拉脫維亞國旗,拉脫維亞旗,Latvia flag,flag Latvia,Latviaflag,flagLatvia	拉脫維亞,旗子,Latvia,flag
+🇱🇾	利比亞國旗,利比亞旗,Libya flag,flag Libya,Libyaflag,flagLibya	利比亞,旗子,Libya,flag
+🇲🇦	摩洛哥國旗,摩洛哥旗,Morocco flag,flag Morocco,Moroccoflag,flagMorocco	摩洛哥,旗子,Morocco,flag
+🇲🇨	摩納哥國旗,摩納哥旗,Monaco flag,flag Monaco,Monacoflag,flagMonaco	摩納哥,旗子,Monaco,flag
+🇲🇩	摩爾多瓦國旗,摩爾多瓦旗,Moldova flag,flag Moldova,Moldovaflag,flagMoldova	摩爾多瓦,旗子,Moldova,flag
+🇲🇪	蒙特內哥羅國旗,蒙特內哥羅旗,Montenegro flag,flag Montenegro,Montenegroflag,flagMontenegro	蒙特內哥羅,旗子,Montenegro,flag
+🇲🇫	法屬聖馬丁國旗,法屬聖馬丁旗,St. Martin flag,flag St. Martin,St.Martinflag,flagSt.Martin	法屬聖馬丁,旗子,St. Martin,flag,St.Martin
+🇲🇬	馬達加斯加國旗,馬達加斯加旗,Madagascar flag,flag Madagascar,Madagascarflag,flagMadagascar	馬達加斯加,旗子,Madagascar,flag
+🇲🇭	馬紹爾群島國旗,馬紹爾群島旗,Marshall Islands flag,flag Marshall Islands,MarshallIslandsflag,flagMarshallIslands	馬紹爾群島,旗子,Marshall Islands,flag,MarshallIslands
+🇲🇰	北馬其頓國旗,北馬其頓旗,North Macedonia flag,flag North Macedonia,NorthMacedoniaflag,flagNorthMacedonia	北馬其頓,旗子,North Macedonia,flag,NorthMacedonia
+🇲🇱	馬利國旗,馬利旗,Mali flag,flag Mali,Maliflag,flagMali	馬利,旗子,Mali,flag
+🇲🇲	緬甸國旗,緬甸旗	緬甸,旗子,flag
+🇲🇳	蒙古國旗,蒙古旗,Mongolia flag,flag Mongolia,Mongoliaflag,flagMongolia	蒙古,旗子,Mongolia,flag
+🇲🇴	中國澳門特別行政區國旗,中國澳門特別行政區旗,Macao SAR China flag,flag Macao SAR China,MacaoSARChinaflag,flagMacaoSARChina	中國澳門特別行政區,旗子,Macao SAR China,flag,MacaoSARChina
+🇲🇵	北馬利安納群島國旗,北馬利安納群島旗,Northern Mariana Islands flag,flag Northern Mariana Islands,NorthernMarianaIslandsflag,flagNorthernMarianaIslands	北馬利安納群島,旗子,Northern Mariana Islands,flag,NorthernMarianaIslands
+🇲🇶	馬丁尼克國旗,馬丁尼克旗,Martinique flag,flag Martinique,Martiniqueflag,flagMartinique	馬丁尼克,旗子,Martinique,flag
+🇲🇷	茅利塔尼亞國旗,茅利塔尼亞旗,Mauritania flag,flag Mauritania,Mauritaniaflag,flagMauritania	茅利塔尼亞,旗子,Mauritania,flag
+🇲🇸	蒙哲臘國旗,蒙哲臘旗,Montserrat flag,flag Montserrat,Montserratflag,flagMontserrat	蒙哲臘,旗子,Montserrat,flag
+🇲🇹	馬爾他國旗,馬爾他旗,Malta flag,flag Malta,Maltaflag,flagMalta	馬爾他,旗子,Malta,flag
+🇲🇺	模里西斯國旗,模里西斯旗,Mauritius flag,flag Mauritius,Mauritiusflag,flagMauritius	模里西斯,旗子,Mauritius,flag
+🇲🇻	馬爾地夫國旗,馬爾地夫旗,Maldives flag,flag Maldives,Maldivesflag,flagMaldives	馬爾地夫,旗子,Maldives,flag
+🇲🇼	馬拉威國旗,馬拉威旗,Malawi flag,flag Malawi,Malawiflag,flagMalawi	馬拉威,旗子,Malawi,flag
+🇲🇽	墨西哥國旗,墨西哥旗,Mexico flag,flag Mexico,Mexicoflag,flagMexico	墨西哥,旗子,Mexico,flag
+🇲🇾	馬來西亞國旗,馬來西亞旗,Malaysia flag,flag Malaysia,Malaysiaflag,flagMalaysia	馬來西亞,旗子,Malaysia,flag
+🇲🇿	莫三比克國旗,莫三比克旗,Mozambique flag,flag Mozambique,Mozambiqueflag,flagMozambique	莫三比克,旗子,Mozambique,flag
+🇳🇦	納米比亞國旗,納米比亞旗,Namibia flag,flag Namibia,Namibiaflag,flagNamibia	納米比亞,旗子,Namibia,flag
+🇳🇨	新喀里多尼亞國旗,新喀里多尼亞旗,New Caledonia flag,flag New Caledonia,NewCaledoniaflag,flagNewCaledonia	新喀里多尼亞,旗子,New Caledonia,flag,NewCaledonia
+🇳🇪	尼日國旗,尼日旗,Niger flag,flag Niger,Nigerflag,flagNiger	尼日,旗子,Niger,flag
+🇳🇫	諾福克島國旗,諾福克島旗,Norfolk Island flag,flag Norfolk Island,NorfolkIslandflag,flagNorfolkIsland	諾福克島,旗子,Norfolk Island,flag,NorfolkIsland
+🇳🇬	奈及利亞國旗,奈及利亞旗,Nigeria flag,flag Nigeria,Nigeriaflag,flagNigeria	奈及利亞,旗子,Nigeria,flag
+🇳🇮	尼加拉瓜國旗,尼加拉瓜旗,Nicaragua flag,flag Nicaragua,Nicaraguaflag,flagNicaragua	尼加拉瓜,旗子,Nicaragua,flag
+🇳🇱	荷蘭國旗,荷蘭旗,Netherlands flag,flag Netherlands,Netherlandsflag,flagNetherlands	荷蘭,旗子,Netherlands,flag
+🇳🇴	挪威國旗,挪威旗,Norway flag,flag Norway,Norwayflag,flagNorway	挪威,旗子,Norway,flag
+🇳🇵	尼泊爾國旗,尼泊爾旗,Nepal flag,flag Nepal,Nepalflag,flagNepal	尼泊爾,旗子,Nepal,flag
+🇳🇷	諾魯國旗,諾魯旗,Nauru flag,flag Nauru,Nauruflag,flagNauru	諾魯,旗子,Nauru,flag
+🇳🇺	紐埃島國旗,紐埃島旗,Niue flag,flag Niue,Niueflag,flagNiue	紐埃島,旗子,Niue,flag
+🇳🇿	紐西蘭國旗,紐西蘭旗,New Zealand flag,flag New Zealand,NewZealandflag,flagNewZealand	紐西蘭,旗子,New Zealand,flag,NewZealand
+🇴🇲	阿曼國旗,阿曼旗,Oman flag,flag Oman,Omanflag,flagOman	阿曼,旗子,Oman,flag
+🇵🇦	巴拿馬國旗,巴拿馬旗,Panama flag,flag Panama,Panamaflag,flagPanama	巴拿馬,旗子,Panama,flag
+🇵🇪	秘魯國旗,秘魯旗,Peru flag,flag Peru,Peruflag,flagPeru	秘魯,旗子,Peru,flag
+🇵🇫	法屬玻里尼西亞國旗,法屬玻里尼西亞旗,French Polynesia flag,flag French Polynesia,FrenchPolynesiaflag,flagFrenchPolynesia	法屬玻里尼西亞,旗子,French Polynesia,flag,FrenchPolynesia
+🇵🇬	巴布亞紐幾內亞國旗,巴布亞紐幾內亞旗,Papua New Guinea flag,flag Papua New Guinea,PapuaNewGuineaflag,flagPapuaNewGuinea	巴布亞紐幾內亞,旗子,Papua New Guinea,flag,PapuaNewGuinea
+🇵🇭	菲律賓國旗,菲律賓旗,Philippines flag,flag Philippines,Philippinesflag,flagPhilippines	菲律賓,旗子,Philippines,flag
+🇵🇰	巴基斯坦國旗,巴基斯坦旗,Pakistan flag,flag Pakistan,Pakistanflag,flagPakistan	巴基斯坦,旗子,Pakistan,flag
+🇵🇱	波蘭國旗,波蘭旗,Poland flag,flag Poland,Polandflag,flagPoland	波蘭,旗子,Poland,flag
+🇵🇲	聖皮埃與密克隆群島國旗,聖皮埃與密克隆群島旗,St. Pierre & Miquelon flag,flag St. Pierre & Miquelon,St.Pierre&Miquelonflag,flagSt.Pierre&Miquelon	聖皮埃與密克隆群島,旗子,St. Pierre & Miquelon,flag,St.Pierre&Miquelon
+🇵🇳	皮特肯群島國旗,皮特肯群島旗,Pitcairn Islands flag,flag Pitcairn Islands,PitcairnIslandsflag,flagPitcairnIslands	皮特肯群島,旗子,Pitcairn Islands,flag,PitcairnIslands
+🇵🇷	波多黎各國旗,波多黎各旗,Puerto Rico flag,flag Puerto Rico,PuertoRicoflag,flagPuertoRico	波多黎各,旗子,Puerto Rico,flag,PuertoRico
+🇵🇸	巴勒斯坦自治區國旗,巴勒斯坦自治區旗,Palestinian Territories flag,flag Palestinian Territories,PalestinianTerritoriesflag,flagPalestinianTerritories	巴勒斯坦自治區,旗子,Palestinian Territories,flag,PalestinianTerritories
+🇵🇹	葡萄牙國旗,葡萄牙旗,Portugal flag,flag Portugal,Portugalflag,flagPortugal	葡萄牙,旗子,Portugal,flag
+🇵🇼	帛琉國旗,帛琉旗,Palau flag,flag Palau,Palauflag,flagPalau	帛琉,旗子,Palau,flag
+🇵🇾	巴拉圭國旗,巴拉圭旗,Paraguay flag,flag Paraguay,Paraguayflag,flagParaguay	巴拉圭,旗子,Paraguay,flag
+🇶🇦	卡達國旗,卡達旗,Qatar flag,flag Qatar,Qatarflag,flagQatar	卡達,旗子,Qatar,flag
+🇷🇪	留尼旺國旗,留尼旺旗,Réunion flag,flag Réunion,Réunionflag,flagRéunion	留尼旺,旗子,Réunion,flag
+🇷🇴	羅馬尼亞國旗,羅馬尼亞旗,Romania flag,flag Romania,Romaniaflag,flagRomania	羅馬尼亞,旗子,Romania,flag
+🇷🇸	塞爾維亞國旗,塞爾維亞旗,Serbia flag,flag Serbia,Serbiaflag,flagSerbia	塞爾維亞,旗子,Serbia,flag
+🇷🇺	俄羅斯國旗,俄羅斯旗,Russia flag,flag Russia,Russiaflag,flagRussia	俄羅斯,旗子,Russia,flag
+🇷🇼	盧安達國旗,盧安達旗,Rwanda flag,flag Rwanda,Rwandaflag,flagRwanda	盧安達,旗子,Rwanda,flag
+🇸🇦	沙烏地阿拉伯國旗,沙烏地阿拉伯旗,Saudi Arabia flag,flag Saudi Arabia,SaudiArabiaflag,flagSaudiArabia	沙烏地阿拉伯,旗子,Saudi Arabia,flag,SaudiArabia
+🇸🇧	索羅門群島國旗,索羅門群島旗,Solomon Islands flag,flag Solomon Islands,SolomonIslandsflag,flagSolomonIslands	索羅門群島,旗子,Solomon Islands,flag,SolomonIslands
+🇸🇨	塞席爾國旗,塞席爾旗,Seychelles flag,flag Seychelles,Seychellesflag,flagSeychelles	塞席爾,旗子,Seychelles,flag
+🇸🇩	蘇丹國旗,蘇丹旗,Sudan flag,flag Sudan,Sudanflag,flagSudan	蘇丹,旗子,Sudan,flag
+🇸🇪	瑞典國旗,瑞典旗,Sweden flag,flag Sweden,Swedenflag,flagSweden	瑞典,旗子,Sweden,flag
+🇸🇬	新加坡國旗,新加坡旗,Singapore flag,flag Singapore,Singaporeflag,flagSingapore	新加坡,旗子,Singapore,flag
+🇸🇭	聖赫勒拿島國旗,聖赫勒拿島旗	聖赫勒拿島,旗子,flag
+🇸🇮	斯洛維尼亞國旗,斯洛維尼亞旗,Slovenia flag,flag Slovenia,Sloveniaflag,flagSlovenia	斯洛維尼亞,旗子,Slovenia,flag
+🇸🇯	挪威屬斯瓦巴及尖棉國旗,挪威屬斯瓦巴及尖棉旗,Svalbard & Jan Mayen flag,flag Svalbard & Jan Mayen,Svalbard&JanMayenflag,flagSvalbard&JanMayen	挪威屬斯瓦巴及尖棉,旗子,Svalbard & Jan Mayen,flag,Svalbard&JanMayen
+🇸🇰	斯洛伐克國旗,斯洛伐克旗,Slovakia flag,flag Slovakia,Slovakiaflag,flagSlovakia	斯洛伐克,旗子,Slovakia,flag
+🇸🇱	獅子山國旗,獅子山旗,Sierra Leone flag,flag Sierra Leone,SierraLeoneflag,flagSierraLeone	獅子山,旗子,Sierra Leone,flag,SierraLeone
+🇸🇲	聖馬利諾國旗,聖馬利諾旗,San Marino flag,flag San Marino,SanMarinoflag,flagSanMarino	聖馬利諾,旗子,San Marino,flag,SanMarino
+🇸🇳	塞內加爾國旗,塞內加爾旗,Senegal flag,flag Senegal,Senegalflag,flagSenegal	塞內加爾,旗子,Senegal,flag
+🇸🇴	索馬利亞國旗,索馬利亞旗,Somalia flag,flag Somalia,Somaliaflag,flagSomalia	索馬利亞,旗子,Somalia,flag
+🇸🇷	蘇利南國旗,蘇利南旗,Suriname flag,flag Suriname,Surinameflag,flagSuriname	蘇利南,旗子,Suriname,flag
+🇸🇸	南蘇丹國旗,南蘇丹旗,South Sudan flag,flag South Sudan,SouthSudanflag,flagSouthSudan	南蘇丹,旗子,South Sudan,flag,SouthSudan
+🇸🇹	聖多美普林西比國旗,聖多美普林西比旗,São Tomé & Príncipe flag,flag São Tomé & Príncipe,SãoTomé&Príncipeflag,flagSãoTomé&Príncipe	聖多美普林西比,旗子,São Tomé & Príncipe,flag,SãoTomé&Príncipe
+🇸🇻	薩爾瓦多國旗,薩爾瓦多旗,El Salvador flag,flag El Salvador,ElSalvadorflag,flagElSalvador	薩爾瓦多,旗子,El Salvador,flag,ElSalvador
+🇸🇽	荷屬聖馬丁國旗,荷屬聖馬丁旗,Sint Maarten flag,flag Sint Maarten,SintMaartenflag,flagSintMaarten	荷屬聖馬丁,旗子,Sint Maarten,flag,SintMaarten
+🇸🇾	敘利亞國旗,敘利亞旗,Syria flag,flag Syria,Syriaflag,flagSyria	敘利亞,旗子,Syria,flag
+🇸🇿	史瓦帝尼國旗,史瓦帝尼旗,Eswatini flag,flag Eswatini,Eswatiniflag,flagEswatini	史瓦帝尼,旗子,Eswatini,flag
+🇹🇦	特里斯坦達庫尼亞群島國旗,特里斯坦達庫尼亞群島旗,Tristan da Cunha flag,flag Tristan da Cunha,TristandaCunhaflag,flagTristandaCunha	特里斯坦達庫尼亞群島,旗子,Tristan da Cunha,flag,TristandaCunha
+🇹🇨	土克斯及開科斯群島國旗,土克斯及開科斯群島旗,Turks & Caicos Islands flag,flag Turks & Caicos Islands,Turks&CaicosIslandsflag,flagTurks&CaicosIslands	土克斯及開科斯群島,旗子,Turks & Caicos Islands,flag,Turks&CaicosIslands
+🇹🇩	查德國旗,查德旗,Chad flag,flag Chad,Chadflag,flagChad	查德,旗子,Chad,flag
+🇹🇫	法屬南部屬地國旗,法屬南部屬地旗,French Southern and Antarctic Lands flag,flag French Southern and Antarctic Lands,FrenchSouthernandAntarcticLandsflag,flagFrenchSouthernandAntarcticLands	法屬南部屬地,旗子,French Southern and Antarctic Lands,flag,FrenchSouthernandAntarcticLands
+🇹🇬	多哥國旗,多哥旗,Togo flag,flag Togo,Togoflag,flagTogo	多哥,旗子,Togo,flag
+🇹🇭	泰國國旗,泰國旗,Thailand flag,flag Thailand,Thailandflag,flagThailand	泰國,旗子,Thailand,flag
+🇹🇯	塔吉克國旗,塔吉克旗,Tajikistan flag,flag Tajikistan,Tajikistanflag,flagTajikistan	塔吉克,旗子,Tajikistan,flag
+🇹🇰	托克勞群島國旗,托克勞群島旗,Tokelau flag,flag Tokelau,Tokelauflag,flagTokelau	托克勞群島,旗子,Tokelau,flag
+🇹🇱	東帝汶國旗,東帝汶旗,Timor-Leste flag,flag Timor-Leste,Timor-Lesteflag,flagTimor-Leste	東帝汶,旗子,Timor-Leste,flag
+🇹🇲	土庫曼國旗,土庫曼旗,Turkmenistan flag,flag Turkmenistan,Turkmenistanflag,flagTurkmenistan	土庫曼,旗子,Turkmenistan,flag
+🇹🇳	突尼西亞國旗,突尼西亞旗,Tunisia flag,flag Tunisia,Tunisiaflag,flagTunisia	突尼西亞,旗子,Tunisia,flag
+🇹🇴	東加國旗,東加旗,Tonga flag,flag Tonga,Tongaflag,flagTonga	東加,旗子,Tonga,flag
+🇹🇷	土耳其國旗,土耳其旗,Türkiye flag,flag Türkiye,Türkiyeflag,flagTürkiye	土耳其,旗子,Türkiye,flag
+🇹🇹	千里達及托巴哥國旗,千里達及托巴哥旗,Trinidad & Tobago flag,flag Trinidad & Tobago,Trinidad&Tobagoflag,flagTrinidad&Tobago	千里達及托巴哥,旗子,Trinidad & Tobago,flag,Trinidad&Tobago
+🇹🇻	吐瓦魯國旗,吐瓦魯旗,Tuvalu flag,flag Tuvalu,Tuvaluflag,flagTuvalu	吐瓦魯,旗子,Tuvalu,flag
+🇹🇼	台灣國旗,台灣旗,Taiwan flag,flag Taiwan,Taiwanflag,flagTaiwan	台灣,旗子,Taiwan,flag
+🇹🇿	坦尚尼亞國旗,坦尚尼亞旗,Tanzania flag,flag Tanzania,Tanzaniaflag,flagTanzania	坦尚尼亞,旗子,Tanzania,flag
+🇺🇦	烏克蘭國旗,烏克蘭旗,Ukraine flag,flag Ukraine,Ukraineflag,flagUkraine	烏克蘭,旗子,Ukraine,flag
+🇺🇬	烏干達國旗,烏干達旗,Uganda flag,flag Uganda,Ugandaflag,flagUganda	烏干達,旗子,Uganda,flag
+🇺🇲	美國本土外小島嶼國旗,美國本土外小島嶼旗,U.S. Outlying Islands flag,flag U.S. Outlying Islands,U.S.OutlyingIslandsflag,flagU.S.OutlyingIslands	美國本土外小島嶼,旗子,U.S. Outlying Islands,flag,U.S.OutlyingIslands
+🇺🇳	聯合國國旗,聯合國旗,United Nations flag,flag United Nations,UnitedNationsflag,flagUnitedNations	聯合國,旗子,United Nations,flag,UnitedNations
+🇺🇸	美國國旗,美國旗,United States flag,flag United States,UnitedStatesflag,flagUnitedStates	美國,旗子,United States,flag,UnitedStates
+🇺🇾	烏拉圭國旗,烏拉圭旗,Uruguay flag,flag Uruguay,Uruguayflag,flagUruguay	烏拉圭,旗子,Uruguay,flag
+🇺🇿	烏茲別克國旗,烏茲別克旗,Uzbekistan flag,flag Uzbekistan,Uzbekistanflag,flagUzbekistan	烏茲別克,旗子,Uzbekistan,flag
+🇻🇦	梵蒂岡國旗,梵蒂岡旗,Vatican City flag,flag Vatican City,VaticanCityflag,flagVaticanCity	梵蒂岡,旗子,Vatican City,flag,VaticanCity
+🇻🇨	聖文森及格瑞那丁國旗,聖文森及格瑞那丁旗,St. Vincent & Grenadines flag,flag St. Vincent & Grenadines,St.Vincent&Grenadinesflag,flagSt.Vincent&Grenadines	聖文森及格瑞那丁,旗子,St. Vincent & Grenadines,flag,St.Vincent&Grenadines
+🇻🇪	委內瑞拉國旗,委內瑞拉旗,Venezuela flag,flag Venezuela,Venezuelaflag,flagVenezuela	委內瑞拉,旗子,Venezuela,flag
+🇻🇬	英屬維京群島國旗,英屬維京群島旗,British Virgin Islands flag,flag British Virgin Islands,BritishVirginIslandsflag,flagBritishVirginIslands	英屬維京群島,旗子,British Virgin Islands,flag,BritishVirginIslands
+🇻🇮	美屬維京群島國旗,美屬維京群島旗,U.S. Virgin Islands flag,flag U.S. Virgin Islands,U.S.VirginIslandsflag,flagU.S.VirginIslands	美屬維京群島,旗子,U.S. Virgin Islands,flag,U.S.VirginIslands
+🇻🇳	越南國旗,越南旗,Vietnam flag,flag Vietnam,Vietnamflag,flagVietnam	越南,旗子,Vietnam,flag
+🇻🇺	萬那杜國旗,萬那杜旗,Vanuatu flag,flag Vanuatu,Vanuatuflag,flagVanuatu	萬那杜,旗子,Vanuatu,flag
+🇼🇫	瓦利斯群島和富圖那群島國旗,瓦利斯群島和富圖那群島旗,Wallis & Futuna flag,flag Wallis & Futuna,Wallis&Futunaflag,flagWallis&Futuna	瓦利斯群島和富圖那群島,旗子,Wallis & Futuna,flag,Wallis&Futuna
+🇼🇸	薩摩亞國旗,薩摩亞旗,Samoa flag,flag Samoa,Samoaflag,flagSamoa	薩摩亞,旗子,Samoa,flag
+🇽🇰	科索沃國旗,科索沃旗,Kosovo flag,flag Kosovo,Kosovoflag,flagKosovo	科索沃,旗子,Kosovo,flag
+🇾🇪	葉門國旗,葉門旗,Yemen flag,flag Yemen,Yemenflag,flagYemen	葉門,旗子,Yemen,flag
+🇾🇹	馬約特島國旗,馬約特島旗,Mayotte flag,flag Mayotte,Mayotteflag,flagMayotte	馬約特島,旗子,Mayotte,flag
+🇿🇦	南非國旗,南非旗,South Africa flag,flag South Africa,SouthAfricaflag,flagSouthAfrica	南非,旗子,South Africa,flag,SouthAfrica
+🇿🇲	尚比亞國旗,尚比亞旗,Zambia flag,flag Zambia,Zambiaflag,flagZambia	尚比亞,旗子,Zambia,flag
+🇿🇼	辛巴威國旗,辛巴威旗,Zimbabwe flag,flag Zimbabwe,Zimbabweflag,flagZimbabwe	辛巴威,旗子,Zimbabwe,flag
+🏴󠁧󠁢󠁥󠁮󠁧󠁿	英格蘭國旗,英格蘭旗,England flag,flag England,Englandflag,flagEngland	英格蘭,旗子,England,flag
+🏴󠁧󠁢󠁳󠁣󠁴󠁿	蘇格蘭國旗,蘇格蘭旗,Scotland flag,flag Scotland,Scotlandflag,flagScotland	蘇格蘭,旗子,Scotland,flag
+🏴󠁧󠁢󠁷󠁬󠁳󠁿	威爾斯國旗,威爾斯旗,Wales flag,flag Wales,Walesflag,flagWales	威爾斯,旗子,Wales,flag
