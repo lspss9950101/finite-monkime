@@ -4,6 +4,7 @@ Lattice 以「按鍵位置」為節點（0..len(keys)），邊有：
 - zh：一段按鍵 -> 一個或多個音節 -> 詞庫裡的詞
 - en：一整段連續英文字母（前後都不是字母）-> 英文詞；保留使用者打的大小寫
 - abbrev：簡拼，每個按鍵是一個音節的第一個注音符號（rw = ㄐㄊ -> 今天），只查 2 字以上的詞
+- code：程式碼片段（路徑、網址、識別字、旗標……，見 code.py），原樣輸出
 - space：沒被當成一聲的空白，原樣輸出一個空白
 - raw：單一按鍵原樣輸出，成本很高，保證一定有路徑
 """
@@ -16,6 +17,7 @@ from typing import Protocol
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, MAX_SYLLABLE_SYMBOLS, format_syllable
 from .dictionary import Dictionary
+from .code import code_spans
 from .english import EnglishLexicon
 
 # (結束位置, base, tone 或 None, 校正成本, 校正描述或 None, 打出來的是不是合法音節)
@@ -27,7 +29,7 @@ class Segment:
     start: int  # 按鍵位置（含）
     end: int  # 按鍵位置（不含）
     text: str
-    kind: str  # "zh" | "abbrev" | "en" | "space" | "raw"
+    kind: str  # "zh" | "abbrev" | "en" | "code" | "space" | "raw"
     reading: tuple[str, ...] = ()  # 使用者實際打的音節（未打聲調的不帶聲調符號）
     cost: float = 0.0
     typo: tuple = ()  # 被校正過的錯誤描述（見 typo.py）；空的表示照打的
@@ -87,6 +89,10 @@ class EngineConfig:
     en_split_case: float = 0.5  # 大寫轉小寫（YT｜g）
     en_split_known: float = 3.0  # 前半段是已知英文詞
     en_split_upper_oov: float = 5.0  # 前半段含大寫但不在詞表
+    # 程式碼片段（各模式的成本見 code.py）
+    code: bool = True
+    code_split: float = 2.0  # 片段後面直接黏著英數字（可能是接中文的注音）時，在這裡切開的懲罰
+    code_unknown_tail: float = 6.0  # 片段結尾的英文詞不在詞表（--tokensdk 的 tokensdk）
     # 簡拼
     abbrev: bool = True
     abbrev_penalty: float = 3.0  # 每個簡拼音節的懲罰
@@ -358,6 +364,35 @@ class Engine:
                 end = k
                 out[i].append(Segment(i, end, keys[i:end], "en", (), cost + cfg.en_penalty))
             i = j
+        # 程式碼片段後面直接黏著英文字母（origin/mainTZ）：片段結尾也是一個英文詞的起點
+        seen: set[int] = set()
+        for edges in self.code_edges(keys):
+            for seg in edges:
+                e = seg.end
+                if e in seen or e >= n or not _is_letter(keys[e]) or not _is_letter(keys[e - 1]):
+                    continue
+                seen.add(e)
+                j = e
+                while j < n and _is_letter(keys[j]):
+                    j += 1
+                word = keys[e:j]
+                out[e].append(Segment(e, j, word, "en", (), self._en_cost(word) + cfg.en_penalty))
+        return out
+
+    def code_edges(self, keys: str) -> list[list[Segment]]:
+        return self._cached(keys, "code", None, (), lambda: self._compute_code_edges(keys))
+
+    def _compute_code_edges(self, keys: str) -> list[list[Segment]]:
+        """程式碼片段邊：證據很強的路徑、網址、識別字等（code.code_spans），原樣輸出。"""
+        out: list[list[Segment]] = [[] for _ in range(len(keys))]
+        if not self.config.code:
+            return out
+        for i in range(len(keys)):
+            for end, cost, glued, tail in code_spans(keys, i, self.english.__contains__):
+                cost += self.config.code_split if glued else 0.0
+                if tail and (len(tail) < 3 or tail not in self.english):  # 結尾不是英文詞：可能吞了後面的注音
+                    cost += self.config.code_unknown_tail
+                out[i].append(Segment(i, end, keys[i:end], "code", (), cost))
         return out
 
     def _extra_edges(self, keys: str, pos: int) -> list[Segment]:
@@ -383,6 +418,7 @@ class Engine:
         segs = list(self._words_from(keys, syl, start, None, scorer))
         segs += [s for s in self.english_edges(keys)[start]]
         segs += self.abbrev_edges(keys, cap=None, extra=scorer)[start]
+        segs += self.code_edges(keys)[start]
         segs += self._extra_edges(keys, start)
         if end is not None:
             segs = [s for s in segs if s.end == end]
@@ -427,6 +463,7 @@ class Engine:
         edges = self.word_edges(keys, extra=scorer)
         en_edges = self.english_edges(keys)
         ab_edges = self.abbrev_edges(keys, extra=scorer)
+        code_edges = self.code_edges(keys)
         beam = max(self.config.beam, n)
         size = len(keys)
 
@@ -455,12 +492,12 @@ class Engine:
             current = sorted(hyps[pos].items(), key=lambda kv: kv[1][0])[:beam]
             if pos in forced:
                 c = forced[pos]
-                pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *self._extra_edges(keys, pos))
+                pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
                 out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
                 if not out and c.text is not None:
                     out = [Segment(c.start, c.end, c.text, "user", (), 0.0)]
             else:
-                out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *self._extra_edges(keys, pos))
+                out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
                        if not any(c.start < s.end < c.end for c in constraints)
                        and not any(s.start < c.start < s.end for c in constraints)]
             for seg in out:
