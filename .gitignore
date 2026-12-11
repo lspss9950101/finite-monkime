@@ -22,3 +22,9 @@ data/chinese/bigram.tsv
 data/chinese/wiki_words.tsv
 # 候選重排模型（由 train/ 在 GPU 機器上訓練，以維基訓練；不進版控）
 data/reranker/
+# 訓練輸出（學生權重以維基 CC-BY-SA 訓練）：只收錄要帶回開發機的 int8 模型與字表
+train/out*/
+!train/out_pt_s6/
+train/out_pt_s6/*
+!train/out_pt_s6/reranker.int8.onnx
+!train/out_pt_s6/vocab.json
