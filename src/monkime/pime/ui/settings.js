@@ -85,15 +85,24 @@ function drawPreview(el, dark) {
   const cands = ["輸入法", "輸入", "書", "樹", "shu"];
   const corner = {2: 8, 3: 4}[st.corner] ?? 0;
   const barH = st.barHeightPct;
+  const win = (rows, extra = "") => `<div class="cand" style="${font};left:0;top:calc(100% + ${px(st.windowGap)});padding:${px(st.margin)};background:${pal.bg};border:1px solid ${pal.border};border-radius:${corner * ZOOM}px;box-shadow:0 8px 24px rgb(0 0 0/${dark ? .45 : .14});${extra}">${rows}</div>`;
+  const row = (inner, bg = "", bar = "", i = 0) => `<div class="r" style="${bg}border-radius:${px(st.radius)};padding:${px(st.padY)} ${px(st.padX)};margin-top:${i ? px(st.rowSpacing) : 0}">${bar}${inner}</div>`;
   const rows = cands.map((c, i) => {
     const on = i === 0;
     const bg = on && st.hiliteFill ? `background:${pal.hilite};` : "";
     const bar = on && st.hiliteBar ? `<i class="bar" style="width:${px(st.barWidth)};height:${barH}%;top:${(100 - barH) / 2}%;border-radius:${px(st.barWidth / 2)};background:${pal.accent}"></i>` : "";
     const key = keys ? `<span style="color:${pal.subtext};margin-right:${px(st.selKeyGap)};min-width:1ch">${esc(keys[i] || "")}</span>` : "";
-    return `<div class="r" style="${bg}border-radius:${px(st.radius)};padding:${px(st.padY)} ${px(st.padX)};margin-top:${i ? px(st.rowSpacing) : 0}">${bar}${key}<span style="color:${pal.text}">${c}</span></div>`;
+    return row(`${key}<span style="color:${pal.text}">${c}</span>`, bg, bar, i);
   }).join("");
-  el.innerHTML = `<div class="line" style="${appFont};color:${appText}">我想用<span style="position:relative;display:inline-block">${seg("有限猴子", "comp")}${seg("輸入法", "target")}<i class="caret" style="height:1.2em"></i>` +
-    `<div class="cand" style="${font};left:0;top:calc(100% + ${px(st.windowGap)});padding:${px(st.margin)};background:${pal.bg};border:1px solid ${pal.border};border-radius:${corner * ZOOM}px;box-shadow:0 8px 24px rgb(0 0 0/${dark ? .45 : .14})">${rows}</div></span></div>`;
+  const caret = `<i class="caret" style="height:1.2em"></i>`;
+  const scene = (label, comp, window, reserve) =>
+    `<div class="scene" style="padding-bottom:${reserve}px"><div class="tag">${label}</div><div class="line" style="${appFont};color:${appText}">我想用<span style="position:relative;display:inline-block">${comp}${caret}${window}</span></div></div>`;
+  // 打字中：候選沒開，候選視窗顯示目前分段實際打的注音（原始輸入）；不反白、沒有選字鍵
+  const readingH = st.windowGap + 2 * st.margin + 2 * st.padY + fs * 1.35 + 2 + 18;
+  const typing = v.show_reading
+    ? scene("打字中", seg("有限猴子", "comp") + seg("輸入法", "comp"), win(row(`<span style="color:${pal.text}">ㄕㄨ ㄖㄨˋ ㄈㄚˇ</span>`)), readingH)
+    : scene("打字中（不顯示原始輸入）", seg("有限猴子", "comp") + seg("輸入法", "comp"), "", 18);
+  el.innerHTML = typing + scene("選字", seg("有限猴子", "comp") + seg("輸入法", "target"), win(rows), 0);
 }
 
 const PRESETS = ["#279165", "#0f6cbd", "#038387", "#5c2e91", "#c239b3", "#d13438", "#ca5010", "#986f0b", "#4c5a63"];
