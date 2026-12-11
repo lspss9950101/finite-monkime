@@ -17,7 +17,8 @@ from pathlib import Path
 from .english import DATA_DIR, EnglishLexicon
 
 DICT_FILE = DATA_DIR / "spell.txt"
-SEED_FILE = DATA_DIR / "seed.txt"  # 中英混打常見詞（技術用語）：也當拼對的字
+SEED_FILE = DATA_DIR / "seed.txt"  # 中英混打常見詞：也當拼對的字
+TECH_FILE = DATA_DIR / "tech.txt"  # 程式與科技用語（config、repo、json）：也當拼對的字
 
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 _ROWS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
@@ -45,17 +46,21 @@ class SpellConfig:
     unknown_min_len: int = 5  # 不在詞表的字太短：只收兩個字母對調（hte、adn），其他不修（cfg、ctx 多半是縮寫）
     margin: float = 2.5  # 英數模式（Tab 直接替換）：修正後要比打的常見這麼多（-log）才建議
     candidate_margin: float = 1.5  # 注音模式的選字清單：寬一點，反正要使用者自己選
+    apostrophe: float = 0.3  # 一個錯再加少打撇號（dnot → don't）
+    two_edits: float = 4.5  # 差兩個字母的成本（兩個錯，比一個錯貴；選字清單裡一律排在差一個的後面）
+    tech_cost: float = 10.0  # 程式用語的詞頻（詞頻表低估了：json 和少見字一樣）
+    two_edit_min_len: int = 5
     known_margin: float = 2.5  # 拼對的字（選字清單才看）：鄰居要常見這麼多（form → from；monkey 不給 money）
 
 
-def load_dictionary(paths=(DICT_FILE, SEED_FILE)) -> set[str]:
+def load_dictionary(paths=(DICT_FILE, SEED_FILE, TECH_FILE)) -> set[str]:
     words: set[str] = set()
     for path in paths:
         if Path(path).exists():
             for line in Path(path).read_text(encoding="utf-8").splitlines():
-                w = line.split("\t")[0].strip().lower()
-                if w and not w.startswith("#"):
-                    words.add(w)
+                line = line.split("\t")[0].strip().lower()
+                if line and not line.startswith("#"):
+                    words.update(line.split())  # tech.txt 一行好幾個
     return words
 
 
@@ -66,12 +71,32 @@ class Speller:
         # 字典沒有（還沒產生 spell.txt）時退回用詞頻表當字典
         self.words = words if words is not None else load_dictionary()
         self.has_dict = len(self.words) > 10000
+        self.tech = load_dictionary((TECH_FILE,))
+
+    def _within_two(self, w: str):
+        """字典裡和 w 差兩個以內（含相鄰對調）的字；依開頭兩個字母與長度分組，只比附近的。"""
+        if not hasattr(self, "_buckets"):
+            buckets: dict[tuple[str, int], list[tuple[str, int]]] = {}
+            for x in self.words:
+                if len(x) >= 3 and x.isalpha():
+                    buckets.setdefault((x[:2], len(x)), []).append((x, _mask(x)))
+            self._buckets = buckets
+        mw = _mask(w)
+        for L in range(len(w) - 2, len(w) + 3):
+            for x, mx in self._buckets.get((w[:2], L), ()):
+                if (mw ^ mx).bit_count() > 4:  # 兩個錯最多改變四個字母的有無：先用位元篩掉
+                    continue
+                d = _dl2(w, x)
+                if d <= 2:
+                    yield x, d
 
     def known(self, w: str) -> bool:
         return w in self.words if self.has_dict else w in self.lex
 
     def _cost(self, w: str) -> float:
         c = self.lex.cost(w.replace("'", ""))
+        if w in self.tech:
+            return min(c, self.config.tech_cost) if c is not None else self.config.tech_cost
         return WORD_COST if c is None else c
 
     def _edits(self, w: str):
@@ -129,15 +154,27 @@ class Speller:
         elif not known:
             typed = max(typed, WORD_COST)  # 字典沒有：詞頻表裡的多半是常見錯字
         best: dict[str, float] = {}
-        for cand, penalty in self._edits(w):
+        def consider(cand: str, penalty: float, edits: int = 1) -> None:
             if swaps_only and sorted(cand.replace("'", "")) != sorted(w):
-                continue
+                return
             if cand == w or not self.known(cand):
-                continue
-            cost = self._cost(cand)
-            score = cost + penalty
-            if score + margin <= typed and score < best.get(cand, 1e9):
-                best[cand] = score
+                return
+            score = self._cost(cand) + penalty
+            if score + margin <= typed and (edits, score) < best.get(cand, (9, 1e9)):
+                best[cand] = (edits, score)
+
+        for cand, penalty in self._edits(w):
+            consider(cand, penalty)
+            if "'" not in cand and len(cand) >= 2 and not self.known(cand):  # 再補撇號：dnot → dont → don't
+                for i in range(1, len(cand)):
+                    consider(cand[:i] + "'" + cand[i:], penalty + c.apostrophe)
+        tab_mode = margin >= c.margin
+        if not swaps_only and len(w) >= c.two_edit_min_len and not known and not (tab_mode and best):
+            # 差兩個字母（tommorow、recieev、definatly → definitely）：只比開頭兩個字母相同、長度差不多的字。
+            # 英數模式只在差一個的都對不到時才試（Tab 直接換，要保守）
+            for cand, d in self._within_two(w):
+                if d == 2:
+                    consider(cand, c.two_edits, edits=2)
         out = sorted(best, key=best.get)[:n]
         return [_match_case(word, x) for x in out]
 
@@ -157,3 +194,33 @@ def _match_case(typed: str, word: str) -> str:
     if typed[0].isupper() or word.startswith("i'"):  # I'm、I'll 一定大寫
         return word[0].upper() + word[1:]
     return word
+
+
+def _dl2(a: str, b: str) -> int:
+    """Damerau-Levenshtein 距離（相鄰對調算一次），超過 2 就回傳 3（提早結束）。"""
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 2:
+        return 3
+    prev2: list[int] | None = None
+    prev = list(range(lb + 1))
+    for i in range(1, la + 1):
+        cur = [i] + [0] * lb
+        ai = a[i - 1]
+        low = 3
+        for j in range(1, lb + 1):
+            v = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ai != b[j - 1]))
+            if prev2 is not None and j > 1 and ai == b[j - 2] and a[i - 2] == b[j - 1]:
+                v = min(v, prev2[j - 2] + 1)
+            cur[j] = v
+            low = min(low, v)
+        if low > 2:
+            return 3
+        prev2, prev = prev, cur
+    return prev[lb]
+
+
+def _mask(w: str) -> int:
+    m = 0
+    for ch in w:
+        m |= 1 << (ord(ch) - 97)
+    return m

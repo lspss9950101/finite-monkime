@@ -64,6 +64,9 @@ CTRL_PUNCT = {
     (VK_OEM_COMMA, True): "《", (VK_OEM_PERIOD, True): "》", (VK_OEM_2, True): "？",
     (VK_OEM_1, True): "：", (0x31, True): "！", (VK_OEM_4, True): "『", (VK_OEM_6, True): "』",
 }
+# 工作列中英圖示的右鍵選單（onMenu）：命令 id -> 設定視窗的頁面
+ID_SETTINGS, ID_TUTORIAL, ID_KEYS = 10, 11, 12
+MENU_PAGES = {ID_SETTINGS: "", ID_TUTORIAL: "tutorial", ID_KEYS: "keys"}
 # 標點：直接放進組字區（非 ASCII 字元在引擎裡是原樣輸出的邊）。只有不按 Shift、又不是注音鍵的這三個；
 # 按住 Shift 打的符號跟大寫英文一樣照原樣（半形），全形標點用 Ctrl+按鍵（CTRL_PUNCT）
 PUNCT = {"[": "「", "]": "」", "'": "、"}
@@ -132,9 +135,21 @@ class MonkimeService:
         elif method == "onCommand":
             # 點語言列的中英圖示：PIME 這時沒有編輯工作階段，不能送出文字或顯示訊息
             # （官方 DLL 會當掉，見 DESIGN.md）。組字中就不切換
-            if msg.get("id") == 1 and not self.composing:
+            cid = msg.get("id")
+            if cid == 1 and not self.composing:
                 self._toggle_english(notify=False)
-        elif method in ("onPreservedKey", "onMenu", "onCompartmentChanged"):
+            elif cid in MENU_PAGES:
+                self.open_settings(MENU_PAGES[cid])
+        elif method == "onMenu":
+            # 在工作列的中英圖示按右鍵：選單
+            ret = [
+                {"text": "設定… (&S)", "id": ID_SETTINGS},
+                {"text": "新手教學 (&T)", "id": ID_TUTORIAL},
+                {"text": "快捷鍵 (&K)", "id": ID_KEYS},
+                {},
+                {"text": "英數模式" if not self.english else "中文模式", "id": 1},
+            ]
+        elif method in ("onPreservedKey", "onCompartmentChanged"):
             ret = False if method == "onPreservedKey" else None
         else:
             success = False
@@ -145,6 +160,21 @@ class MonkimeService:
         reply["success"] = success
         reply["seqNum"] = msg.get("seqNum", 0)
         return reply
+
+    @staticmethod
+    def open_settings(page: str = "") -> None:
+        """開設定視窗（另一個行程；已經開著就叫到前面）。用 pythonw 才不會跳出主控台視窗。"""
+        import subprocess
+        import sys
+
+        exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if not os.path.exists(exe):
+            exe = sys.executable
+        args = [exe, "-m", "monkime.pime.settings_ui"] + (["--page", page] if page else [])
+        try:
+            subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
+        except OSError:
+            log.exception("開不了設定視窗")
 
     def on_activate(self) -> None:
         self._spell_off()
