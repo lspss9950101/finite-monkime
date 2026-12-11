@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from typing import Callable
 
-from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_zhuyin
+from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display, keys_to_zhuyin
 from .engine import Candidate, Constraint, Engine, Segment
 from .learning import UserModel
 from .spacing import SpacingPolicy, render
+from .typinglog import Report
 
 PAGE_SIZE = 9
 
@@ -63,6 +65,11 @@ class Session:
     context_text: str = ""  # 組字區前面已送出的文字（最後 64 字），給重排模型當前文
     last_commit: Committed | None = None
     _best: Candidate | None = None
+    # 打字紀錄（typinglog.py）：組字中的編輯次數與值得分析的問題；送出、放棄時交給 report_sink
+    report_sink: Callable[[Report], None] | None = None
+    _rep: Report = field(default_factory=Report)
+    _seg_snapshot: list[tuple[int, int, str]] | None = None  # 第一次改分段前的自動分段
+    _resize_span: tuple[int, int] | None = None
 
     # ---- 查詢 ----
 
@@ -192,6 +199,10 @@ class Session:
             start = at - 1  # 打到一半的音節、英文：一個鍵
         else:
             start = max(u for u in self.units() if u < at)
+            if self.caret is None:
+                self._rep.retypes += 1
+            else:
+                self._rep.mid_deletes += 1
         self._delete(start, at)
 
     def delete_forward(self) -> None:
@@ -199,6 +210,7 @@ class Session:
         at = self.caret_pos()
         if at >= len(self.keys):
             return
+        self._rep.mid_deletes += 1
         self._delete(at, min(u for u in self.units() if u > at))
 
     def _delete(self, start: int, end: int) -> None:
@@ -265,6 +277,13 @@ class Session:
         seg = self.current_segment()
         if seg is None or not (seg.start < new_end <= len(self.keys)):
             return
+        self._rep.resizes += 1
+        if self._seg_snapshot is None:
+            self._seg_snapshot = [(g.start, g.end, g.text) for g in self.segments()]
+        lo, hi = seg.start, max(seg.end, new_end)
+        if self._resize_span is not None:
+            lo, hi = min(lo, self._resize_span[0]), max(hi, self._resize_span[1])
+        self._resize_span = (lo, hi)
         self.constraints = [
             c for c in self.constraints if c.end <= seg.start or c.start >= new_end
         ] + [Constraint(seg.start, new_end, None)]
@@ -410,6 +429,7 @@ class Session:
             return
         chosen = self.candidates[index]
         prev = self._prev_of(chosen)
+        self._note_pick(index, chosen)
         # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段。選符號、注音不算（想要 🐎 不代表「馬」錯）
         for s in self.segments() if chosen.kind not in ("sym", "zhuyin") else ():
             if s.end > chosen.start and s.start < chosen.end and (s.start, s.end) not in self.manual:
@@ -425,11 +445,38 @@ class Session:
             self._set_caret(chosen.end)
         self._changed()
 
+    def _note_pick(self, index: int, chosen: Segment) -> None:
+        """打字紀錄：選字次數；第二頁以後才找到、打錯校正被換掉，記成問題。選符號、注音不算修正。"""
+        if chosen.kind in ("sym", "zhuyin"):
+            return
+        if chosen.kind == "raw":
+            self._rep.toggles += 1
+            return
+        self._rep.picks += 1
+        keys = self.keys[chosen.start : chosen.end]
+        replaced = [s for s in self.segments() if s.end > chosen.start and s.start < chosen.end
+                    and (s.start, s.end) not in self.manual]
+        auto = "".join(s.text for s in replaced)
+        if auto == chosen.text:
+            return
+        if index >= PAGE_SIZE:
+            self._rep.far_picks += 1
+            self._problem("pick_far", f"{keys}→{chosen.text}",
+                          {"keys": keys, "reading": keys_to_display(keys), "auto": auto, "final": chosen.text, "rank": index + 1})
+        if any(s.typo for s in replaced):
+            descs = [list(d) for s in replaced for d in s.typo]
+            self._problem("reverted_correction", f"{keys}:{auto}→{chosen.text}",
+                          {"keys": keys, "reading": keys_to_display(keys), "auto": auto, "final": chosen.text, "typo": descs})
+
+    def _problem(self, kind: str, sig: str, sample: dict) -> None:
+        self._rep.problems.append({"kind": kind, "sig": sig, "sample": sample})
+
     def toggle_raw(self) -> None:
         """目前分段在「中文 → 原始英文（按鍵原樣）→ 注音符號 → 中文」間切換（不是注音鍵就沒有注音那一步）。"""
         seg = self.current_segment()
         if seg is None:
             return
+        self._rep.toggles += 1
         raw = self.keys[seg.start : seg.end]
         zhuyin = keys_to_zhuyin(raw)
         if seg.text == raw and zhuyin and zhuyin != raw:
@@ -483,6 +530,8 @@ class Session:
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
         # 先依「送出前」的習慣決定輸出，再學習
         record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context)
+        if self.report_sink is not None:
+            self._finish_report(segs, record.text)
         if self.user is not None:
             self.user.observe_commit(
                 segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
@@ -541,7 +590,78 @@ class Session:
                 break
         return found
 
+    def _finish_report(self, segs: list[Segment], text: str) -> None:
+        rep = self._rep
+        rep.chars, rep.keys = len(text), len(self.keys)
+        try:
+            self._retype_problems(segs)
+            self._resegment_problem(segs)
+        except Exception:  # 紀錄出錯不能影響送出
+            pass
+        self.report_sink(rep)  # type: ignore[misc]
+
+    def _retype_problems(self, segs: list[Segment]) -> None:
+        """刪掉重打：退格前後的按鍵只差一點（≤ 2 個鍵）才算打錯；差很多是換了說法，不記。"""
+        known = {(s.start, s.text): s.typo for s in self._retyped_typos(segs)}
+        new = self.keys
+        for old in self.retyped_from:
+            p = 0
+            while p < min(len(old), len(new)) and old[p] == new[p]:
+                p += 1
+            q = 0
+            while q < min(len(old), len(new)) - p and old[-1 - q] == new[-1 - q]:
+                q += 1
+            # 差異擴大到整個音節（ㄨˇ → ㄨㄛˇ 只多一個鍵）：往前到上一個聲調鍵之後，往後到下一個聲調鍵
+            while p > 0 and old[p - 1] not in KEY_TO_TONE:
+                p -= 1
+            old_end, new_end = len(old) - q, len(new) - q
+            while old_end < len(old) and (old_end == p or old[old_end - 1] not in KEY_TO_TONE):
+                old_end += 1
+                new_end += 1
+            if old_end == p or old[old_end - 1] not in KEY_TO_TONE:
+                continue  # 還沒打完聲調就改掉：打字中的自我修正，太常見，不記
+            old_mid = old[p:old_end]
+            new_mid = new[p : max(new_end, p)]
+            tones = sum(ch in KEY_TO_TONE for ch in old_mid)
+            seen = 0
+            for i, ch in enumerate(new_mid):  # 重打後又繼續打：只比到同樣多的音節
+                seen += ch in KEY_TO_TONE
+                if seen == tones:
+                    new_mid = new_mid[: i + 1]
+                    break
+            if not new_mid or old_mid == new_mid or len(old_mid) > 8 or _lev(old_mid, new_mid) > 2:
+                continue
+            seg = next((s for s in segs if s.start <= p < s.end), None)
+            if seg is None or seg.kind != "zh":
+                continue
+            descs = known.get((seg.start, seg.text))
+            if descs is not None and self.user is not None and all(
+                self.user._effective(self.user.typo_pat, d) >= 3 for d in descs
+            ):
+                continue  # 已經學成習慣的錯：不用再分析
+            kind = "retype_known" if descs is not None else "retype_unknown"
+            sample = {"typed": keys_to_display(old_mid), "fixed": keys_to_display(new_mid), "keys": f"{old_mid}→{new_mid}",
+                      "final": seg.text}
+            if descs:
+                sample["typo"] = [list(d) for d in descs]
+            self._problem(kind, f"{keys_to_display(old_mid)}→{keys_to_display(new_mid)}", sample)
+
+    def _resegment_problem(self, segs: list[Segment]) -> None:
+        if self._seg_snapshot is None or self._resize_span is None:
+            return
+        lo, hi = self._resize_span
+        before = [t for a, b, t in self._seg_snapshot if b > lo and a < hi]
+        after = [s.text for s in segs if s.end > lo and s.start < hi]
+        if "".join(before) == "".join(after) and len(before) == len(after):
+            return
+        keys = self.keys[lo:hi]
+        self._problem("resegment", f"{'｜'.join(before)}→{'｜'.join(after)}",
+                      {"keys": keys, "reading": keys_to_display(keys), "auto": "｜".join(before), "final": "｜".join(after)})
+
     def reset(self) -> None:
+        self._rep = Report()
+        self._seg_snapshot = None
+        self._resize_span = None
         self.retyped_from = []
         self._backspacing = False
         self.keys = ""
@@ -557,6 +677,14 @@ class Session:
         if self.candidates is not None:
             self.close_candidates()
         else:
+            rep = self._rep
+            if self.keys and self.report_sink is not None:
+                rep.committed = False
+                if not rep.first_ok:  # 改過還是放棄
+                    keys = self.keys[-24:]
+                    self._problem("abandon", f"{keys}",
+                                  {"keys": keys, "reading": keys_to_display(keys), "auto": self.text[-12:]})
+                self.report_sink(rep)
             self.reset()
 
     def forget_candidate(self, index: int) -> None:
@@ -576,5 +704,17 @@ class Session:
             self.user.undo_last_commit()
         text = self.last_commit.text
         self.prev_context = self.last_commit.prev
+        if self.report_sink is not None:
+            self.report_sink(Report(committed=False, undo=True))
         self.last_commit = None
         return text
+
+
+def _lev(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]

@@ -54,9 +54,13 @@ class Shared:
     """所有 client 共用：引擎、使用者模型、存檔。"""
 
     def __init__(self, engine: Engine, user: UserModel, store: UserStore | None):
+        from ..typinglog import TypingLog, version_tag
+
         self.engine = engine
         self.user = user
         self.store = store
+        # 打字紀錄（統計與值得分析的問題）；main() 換成有存檔的
+        self.typing_log = TypingLog(None, version_tag(lm=engine.lm is not None, rerank=engine.reranker is not None))
         self.dirty = False
         self.last_save = time.monotonic()
         # 按鍵處理（主執行緒）與本機 API（pipe 的執行緒）共用；RLock：API 裡會再呼叫 mark_dirty 等
@@ -105,6 +109,10 @@ class Shared:
             return
         if not force and time.monotonic() - self.last_save < SAVE_INTERVAL:
             return
+        try:
+            self.typing_log.flush()
+        except Exception:
+            log.exception("打字紀錄寫入失敗")
         t = time.perf_counter()
         try:
             self.store.daily_backup()  # 每天第一次存檔前留一份
@@ -132,13 +140,18 @@ class Server:
     def _new_service(self) -> MonkimeService:
         sh = self.shared
         return MonkimeService(
-            Session(sh.engine, sh.user),
+            Session(sh.engine, sh.user, report_sink=self._report),
             settings=self.settings,
             icon_dir=self.icon_dir,
             app_lookup=winctx.foreground_app,
             on_commit=sh.mark_dirty,
             modes=self.modes,
         )
+
+    def _report(self, rep) -> None:
+        """Session 送出／放棄時的打字紀錄；設定關掉就不記。"""
+        if self.settings.typing_log:
+            self.shared.typing_log.add(rep)
 
     def composing_in_foreground(self) -> bool:
         """給 Alt 攔截用（在另一個執行緒呼叫，只讀狀態）：前景視窗正是最後打字的地方，而且正在組字。"""
@@ -247,6 +260,12 @@ def main() -> None:
         settings = Settings()
         server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
         server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
+        try:
+            from ..typinglog import TypingLog
+
+            shared.typing_log = TypingLog(data_dir() / "typing_log.sqlite", shared.typing_log.version)
+        except Exception:
+            log.exception("打字紀錄開不起來（只影響統計頁）")
         server.modes = ModeMemory(data_dir() / "app_modes.json")
         server.settings_file.refresh(force=True)
         if sys.platform == "win32":
