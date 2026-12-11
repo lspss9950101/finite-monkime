@@ -705,14 +705,15 @@ function fillForm() {
 
 let fontsLoaded = false;
 async function loadFonts() {
-  // 系統安裝的字型：下拉選單分「可顯示中文」與「其他」兩組，每個選項用自己的字型顯示；讀不到時用常見的幾個
+  // 系統安裝的字型：下拉選單分「可顯示中文」與「其他」兩組；讀不到時用常見的幾個。
+  // 選項不用各自的字型顯示：點開時要一次載入兩百多個字型檔（中文字型每個好幾 MB），第一次會卡好幾秒；效果看旁邊的預覽
   if (fontsLoaded) return;
   fontsLoaded = true;
   let list = [];
   try { list = await api.fonts(); } catch (e) { list = []; }
   if (!Array.isArray(list) || !list.length)
     list = ["Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PMingLiU", "DFKai-SB", "Segoe UI"].map(name => ({name, cjk: true}));
-  const opt = f => `<option value="${esc(f.name)}" style="font-family:'${esc(f.name)}'">${esc(f.name)}</option>`;
+  const opt = f => `<option value="${esc(f.name)}">${esc(f.name)}</option>`;
   const group = (label, fs) => fs.length ? `<optgroup label="${label}">${fs.map(opt).join("")}</optgroup>` : "";
   $("#font").innerHTML = group("可顯示中文", list.filter(f => f.cjk)) + group("其他", list.filter(f => !f.cjk));
   showFont(S.values.font);
