@@ -90,7 +90,10 @@ def window_title(hwnd: int) -> str:
 
 AGENT_EXES = {"claude.exe", "codex.exe", "gemini.exe", "aider.exe", "opencode.exe", "cursor-agent.exe", "amp.exe",
               "copilot.exe"}
-MAYBE_AGENT = {"node.exe", "bun.exe", "python.exe"}  # npm／pip 裝的 agent 跑在這些裡面，但也可能只是開發伺服器
+# 「可能」：看不到裡面在跑什麼，交給標題判斷。npm／pip 裝的 agent 跑在 node 等裡面（也可能只是開發伺服器）；
+# ssh／WSL／容器裡的 agent 本機行程樹看不到，但 Claude Code 改標題的控制碼會一路傳回 Windows Terminal
+MAYBE_AGENT = {"node.exe", "bun.exe", "python.exe", "ssh.exe", "plink.exe", "mosh.exe", "mosh-client.exe",
+               "wsl.exe", "wslhost.exe", "docker.exe", "podman.exe", "kubectl.exe"}
 SHELLS = {"powershell.exe", "pwsh.exe", "cmd.exe", "bash.exe", "wsl.exe", "nu.exe", "fish.exe", "zsh.exe"}
 HOSTS = {"openconsole.exe", "conhost.exe"}
 _procs: tuple[float, list[tuple[int, int, str]]] = (0.0, [])
