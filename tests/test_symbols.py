@@ -78,7 +78,7 @@ def test_symbols_do_not_flood(engine):
     for keys in ("z;6vu;6", "ek u/ ", "ru04w.6", "su3cl3", "a83"):
         s, _ = cands(engine, keys)
         kinds = [x.kind for x in s.candidates]
-        normal = [i for i, k in enumerate(kinds) if k != "sym"]
+        normal = [i for i, k in enumerate(kinds) if k not in ("sym", "zhuyin")]  # 注音符號本身排在最後，不算一般選字
         # 第一頁的符號最多兩個，在第七個之後，或一般選字本來就不到一頁（接在後面）
         assert kinds[:9].count("sym") <= 2
         assert all(i >= 7 or i > max(normal[:9]) for i, k in enumerate(kinds[:9]) if k == "sym")
