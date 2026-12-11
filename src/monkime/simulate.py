@@ -26,6 +26,7 @@ from .engine import Engine, Segment
 from .english import EnglishLexicon
 from .learning import LearnConfig, UserModel
 from .reverse import ReverseLookupError, sentence_to_units
+from .bopomofo import KEY_TO_TONE
 from .typo import Typist
 from .session import PAGE_SIZE, Session
 
@@ -43,6 +44,8 @@ class SentenceResult:
     gave_up: bool
     space_boundaries: int = 0  # 中英交界數（只算最後修正正確的句子）
     space_match: int = 0  # 其中空白與原文一致的
+    syllables: int = 0  # 中文音節數
+    tones_typed: int = 0  # 其中打了聲調的
 
 
 def _ref_spans(units: list[tuple[str, str]]) -> tuple[dict[int, int], dict[tuple[int, int], str]]:
@@ -115,10 +118,42 @@ def _select_span(session: Session, start: int, end: int) -> int | None:
     return None
 
 
-def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]]) -> SentenceResult:
-    keys = "".join(k for _, k in units)
-    for k in keys:
-        session.type(k)
+def _is_toned(text: str, keys: str) -> bool:
+    """中文單位而且最後一個鍵是聲調鍵（沒打聲調的音節不會以聲調鍵結尾：3 4 6 7 空白都不是注音符號）。"""
+    return not text.isascii() and bool(keys) and keys[-1] in KEY_TO_TONE
+
+
+def _type_lazy(session: Session, units: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """看結果決定要不要打聲調：每個音節先不打，組字區到目前為止不對才補打聲調。回傳實際打的單位。"""
+    typed: list[tuple[str, str]] = []
+    want = ""
+    for text, keys in units:
+        want += text.replace(" ", "")
+        if not _is_toned(text, keys):
+            for k in keys:
+                session.type(k)
+            typed.append((text, keys))
+            continue
+        for k in keys[:-1]:
+            session.type(k)
+        if session.text.replace(" ", "") == want:
+            typed.append((text, keys[:-1]))
+        else:
+            session.type(keys[-1])
+            typed.append((text, keys))
+    return typed
+
+
+def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]], lazy_tone: bool = False) -> SentenceResult:
+    if lazy_tone:
+        units = _type_lazy(session, units)
+        keys = "".join(k for _, k in units)
+    else:
+        keys = "".join(k for _, k in units)
+        for k in keys:
+            session.type(k)
+    syllables = sum(not t.isascii() for t, _ in units)
+    tones_typed = sum(_is_toned(t, k) for t, k in units)
     unit_end, ref = _ref_spans(units)
     first = session.best.text
     norm_ref = sentence.replace(" ", "")
@@ -177,6 +212,8 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
         keys=len(keys),
         actions=actions,
         gave_up=gave_up,
+        syllables=syllables,
+        tones_typed=tones_typed,
         **_space_score(sentence, final),
     )
 
@@ -200,6 +237,8 @@ class Totals:
     gave_up: int = 0
     space_boundaries: int = 0
     space_match: int = 0
+    syllables: int = 0
+    tones_typed: int = 0
     curve: list[list[bool]] = field(default_factory=list)  # 每個使用者的 first_correct 序列
 
     def add(self, r: SentenceResult) -> None:
@@ -213,6 +252,8 @@ class Totals:
         self.gave_up += r.gave_up
         self.space_boundaries += r.space_boundaries
         self.space_match += r.space_match
+        self.syllables += r.syllables
+        self.tones_typed += r.tones_typed
 
     def summary(self) -> dict:
         s, c = max(self.sentences, 1), max(self.chars, 1)
@@ -227,6 +268,7 @@ class Totals:
             "gave_up": self.gave_up,
             "space_match": self.space_match / max(self.space_boundaries, 1),
             "space_boundaries": self.space_boundaries,
+            "tone_rate": self.tones_typed / max(self.syllables, 1),
         }
 
     def curve_deciles(self) -> list[float]:
@@ -258,6 +300,8 @@ class SimOptions:
     adapt: bool = False  # 依最近的打錯率自動調整倍數（typo.TypoRate）
     project_words: tuple = ()  # 專案英文詞（projectscan）
     no_tone: bool = False  # 省略所有聲調
+    tone_drop: float = 0.0  # 每個音節漏打聲調的機率
+    lazy_tone: bool = False  # 看結果決定要不要打聲調（組字區到目前為止不對才補打）
     overrides: tuple = ()  # 掃參數用：(("engine" | "rerank", 欄位, 值), …)，見 --set
 
 
@@ -279,6 +323,14 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     engine.typo_rate = TypoRate() if opts.adapt else None
     engine.set_project_words(opts.project_words)
     session = Session(engine, model)
+    for target, key, value in opts.overrides:
+        if target == "session":
+            if not hasattr(session, key):
+                raise ValueError(f"session 沒有 {key}")
+            setattr(session, key, value)
+    import random
+
+    drop = random.Random(f"{user}-tone-drop")
     seq = []
     t0 = time.perf_counter()
     for line in lines:
@@ -288,9 +340,11 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
                                       abbrev=opts.abbrev, typist=typist)
         except ReverseLookupError:
             continue
+        if opts.tone_drop:
+            units = [(t, k[:-1]) if _is_toned(t, k) and drop.random() < opts.tone_drop else (t, k) for t, k in units]
         if model is not None:
             model.set_scope(board, thread)
-        r = simulate_sentence(session, text, units)
+        r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone)
         totals.add(r)
         seq.append(r.first_correct)
     return totals, seq, time.perf_counter() - t0
@@ -313,6 +367,8 @@ def _apply_overrides(engine: Engine, overrides: tuple) -> None:
     for k, v in _BASE[1].items():
         setattr(_RR, k, v)
     for target, key, value in overrides:
+        if target == "session":
+            continue  # simulate_user 建好 Session 之後再設
         obj = engine.config if target == "engine" else _RR
         if obj is None:
             continue
@@ -326,8 +382,8 @@ def parse_override(text: str) -> tuple[str, str, object]:
     """engine.toneless_penalty=3、rerank.top_k=16、rerank.margin=null"""
     name, _, raw = text.partition("=")
     target, _, key = name.partition(".")
-    if target not in ("engine", "rerank") or not key or not raw:
-        raise argparse.ArgumentTypeError(f"格式是 engine.欄位=值 或 rerank.欄位=值：{text}")
+    if target not in ("engine", "rerank", "session") or not key or not raw:
+        raise argparse.ArgumentTypeError(f"格式是 engine.欄位=值、rerank.欄位=值 或 session.欄位=值：{text}")
     try:
         value = json.loads(raw)
     except ValueError:
@@ -366,7 +422,7 @@ def run_many(users: list[str], runs: list[SimOptions], jobs: int = 1, verbose: b
     def collect(i: int, user: str, t: Totals, seq: list[bool], secs: float) -> None:
         tot = totals[i]
         for f in ("sentences", "first_correct", "final_correct", "char_errors", "chars", "keys", "actions",
-                  "gave_up", "space_boundaries", "space_match"):
+                  "gave_up", "space_boundaries", "space_match", "syllables", "tones_typed"):
             setattr(tot, f, getattr(tot, f) + getattr(t, f))
         tot.curve.append(seq)
         if verbose:
@@ -402,6 +458,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--json", type=Path, help="把結果存成 JSON")
     ap.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
     ap.add_argument("--no-tone", action="store_true", help="省略所有聲調")
+    ap.add_argument("--tone-drop", type=float, default=0.0, help="每個音節漏打聲調的機率")
+    ap.add_argument("--lazy-tone", action="store_true", help="看結果決定要不要打聲調：組字區到目前為止不對才補打")
     ap.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
     ap.add_argument("--noise", type=float, default=0.0, help="每個音節隨機打錯的機率")
     ap.add_argument("--habits", type=int, default=0, help="每位使用者固定的錯誤習慣數")
@@ -432,7 +490,7 @@ def main(argv: list[str] | None = None) -> None:
     opts = [
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
                    not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words, args.no_tone,
-                   tuple(args.overrides))
+                   overrides=tuple(args.overrides), tone_drop=args.tone_drop, lazy_tone=args.lazy_tone)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)
@@ -441,13 +499,13 @@ def main(argv: list[str] | None = None) -> None:
     print()
     keys = ["sentences", "first_choice_sentence_acc", "first_choice_char_acc", "actions_per_sentence",
             "keys_per_char", "keys_plus_actions_per_char", "final_correct", "gave_up",
-            "space_boundaries", "space_match"]
+            "space_boundaries", "space_match", "tone_rate"]
     labels = ["句數", "整句首選正確率", "字正確率", "每句修正動作", "每字按鍵", "每字按鍵＋修正", "修正後正確", "放棄修正",
-              "中英交界數", "中英空白符合率"]
+              "中英交界數", "中英空白符合率", "打聲調的音節"]
     print(f"{'':16}" + "".join(f"{n:>12}" for n in results))
     for k, lab in zip(keys, labels):
         row = "".join(
-            f"{v[k]:>12.1%}" if isinstance(v[k], float) and k.endswith(("acc", "correct", "match")) else
+            f"{v[k]:>12.1%}" if isinstance(v[k], float) and k.endswith(("acc", "correct", "match", "rate")) else
             f"{v[k]:>12.2f}" if isinstance(v[k], float) else f"{v[k]:>12}"
             for v in results.values()
         )
