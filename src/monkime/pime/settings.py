@@ -7,7 +7,7 @@
 | font | "Microsoft JhengHei UI" | 候選視窗字型 |
 | font_size | 12 | 字級（點數，跟著螢幕縮放） |
 | accent_color | "#279165" | 主題色：反白的細條、選字中範圍的底色 |
-| theme | "system" | "system" 跟系統、"light" 淺色、"dark" 深色 |
+| theme | "system" | 候選視窗的深淺色："system" 跟系統、"light" 淺色、"dark" 深色。組字區畫在程式裡，一律跟著系統的程式深淺色 |
 | show_reading | true | 候選沒開時顯示實際打的注音／英文 |
 | ctrl_punct | true | Ctrl+按鍵輸入標點 |
 | symbols | true | 選字清單裡列出名稱對得到的符號與 emoji（第一頁最多兩個、在最後） |
@@ -120,14 +120,16 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "light": {
             "bg": light_bg, "border": "#dcdcdc", "text": "#1a1a1a", "subtext": "#808080",
             "hilite": mix(accent, light_bg, 14), "accent": accent,
-            # 組字區（程式自己畫；null = 用程式的顏色）：還沒確認的字是淡主題色底，目前分段是主題色底白字
-            "compBg": mix(accent, "#ffffff", 22), "compText": None, "compLine": None,
+            # 組字區（程式自己畫；null = 用程式的顏色）：還沒確認的字是淡主題色底，目前分段是主題色底白字。
+            # 字色要明確給：Windows Terminal 只在字色和底色都有給時才套用（只給底色會整組忽略）；
+            # 組字區跟著系統的程式深淺色（DLL 的 ApplyCompositionStyle），所以字色和程式的背景配得上
+            "compBg": mix(accent, "#ffffff", 22), "compText": "#1a1a1a", "compLine": None,
             "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
         },
         "dark": {
             "bg": dark_bg, "border": "#464646", "text": "#ffffff", "subtext": "#a0a0a0",
             "hilite": mix(accent, dark_bg, 25), "accent": mix(accent, "#ffffff", 80),
-            "compBg": mix(accent, "#1e1e1e", 40), "compText": None, "compLine": None,
+            "compBg": mix(accent, "#1e1e1e", 40), "compText": "#f0f0f0", "compLine": None,
             "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
         },
         # 候選視窗（96 DPI 的像素，會隨螢幕縮放）

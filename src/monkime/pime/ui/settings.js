@@ -744,5 +744,36 @@ async function init() {
   go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }
+// ---- 試打區：WebView 不畫輸入法組字的底色（只認底線），組字時自己畫一層（顏色照 DLL：S.style）----
+(() => {
+  const input = $("#try"), ov = $("#try-ov"), box = input && input.parentElement;
+  if (!input) return;
+  let start = 0, comp = "", seq = 0;
+  // 組字區跟著程式（這一頁）的深淺色，不跟候選視窗的設定（DLL 的 ApplyCompositionStyle 也是）
+  const imeDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+  async function draw() {
+    const my = ++seq, want = comp;
+    let hl = null;
+    try {
+      const r = await api.composition();
+      if (r && r.text === want && Array.isArray(r.highlight)) hl = r.highlight;
+    } catch (e) { /* 連不上輸入法：只畫還沒確認的底色 */ }
+    if (my !== seq || !comp || !S.style) return;
+    const pal = S.style[imeDark() ? "dark" : "light"];
+    const span = (t, kind) => t ? `<span style="background:${pal[kind + "Bg"] || "transparent"};color:${pal[kind + "Text"] || "var(--ink)"}">${esc(t)}</span>` : "";
+    const v = input.value;
+    const c = v.slice(start, start + want.length) === want ? want : v.slice(start);
+    const [a, b] = hl || [0, 0];
+    ov.innerHTML = esc(v.slice(0, start)) + span(c.slice(0, a), "comp") + span(c.slice(a, b), "target") +
+      span(c.slice(b), "comp") + esc(v.slice(start + c.length));
+    ov.style.transform = `translateX(${-input.scrollLeft}px)`;
+    box.classList.add("composing");
+  }
+  input.addEventListener("compositionstart", () => { start = input.selectionStart ?? input.value.length; comp = ""; });
+  input.addEventListener("compositionupdate", e => { comp = e.data || ""; if (comp) draw(); else box.classList.remove("composing"); });
+  input.addEventListener("compositionend", () => { comp = ""; seq++; box.classList.remove("composing"); });
+  input.addEventListener("scroll", () => { ov.style.transform = `translateX(${-input.scrollLeft}px)`; });
+})();
+
 if (window.pywebview?.api) init(); else addEventListener("pywebviewready", init);
 }

@@ -149,6 +149,13 @@ class JsApi:
         style = values.get("style") if isinstance(values.get("style"), dict) else {}
         return merge(default_style(accent, theme), style)
 
+    def composition(self) -> dict | None:
+        """試打區：輸入法目前的組字（WebView 不畫組字的底色，由頁面自己畫）。"""
+        try:
+            return self._backend.call("composition.preview", pid=os.getpid())
+        except Exception:
+            return None
+
     def fonts(self) -> list[dict]:
         """系統安裝的字型（中文的在前）。"""
         from .fonts import installed_fonts

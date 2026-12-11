@@ -221,7 +221,7 @@ index feb9813..2579a71 100644
  
  private:
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..0047d1d 100644
+index 3e09587..c52d2f0 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -20,6 +20,7 @@
@@ -232,7 +232,7 @@ index 3e09587..0047d1d 100644
  #include <string>
  #include <fstream>
  #include <cstring>
-@@ -44,10 +45,49 @@ const GUID g_textServiceClsid =
+@@ -44,10 +45,52 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
@@ -243,7 +243,10 @@ index 3e09587..0047d1d 100644
 +
 +// finite-monkime：組字區的顯示屬性套用 ImeStyle（目前的深淺色）
 +void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target) {
-+    const ImePalette& p = CurrentImePalette();
++    // 組字區是程式自己畫的、文字顏色也是程式的：底色跟著系統的程式深淺色，不跟候選視窗的 themeMode
++    // （輸入法設成淺色、系統是深色時，淺色的淡底配上深色程式的淺色字會看不清楚）
++    const ImeStyle& st = GetImeStyle();
++    const ImePalette& p = AppsAreDark() ? st.dark : st.light;
 +    const ImeStyle& style = GetImeStyle();
 +    auto set = [](Ime::DisplayAttributeInfo* info, long bg, long text, long line, int lineStyle, bool bold) {
 +        if (!info)

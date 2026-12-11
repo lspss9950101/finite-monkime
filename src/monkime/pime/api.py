@@ -23,6 +23,7 @@ MCP（agent）來的請求另外檢查設定：mcp_enabled 關著全部拒絕；
 | terms.remove_project | project | 拿掉一個專案的所有用詞 |
 | agent.attach | project, pid, chain | MCP 橋接程式報到：chain 是往上的行程 [[pid, 執行檔], …]（pime/agents.py） |
 | agent.list | | 目前記得的 agent（專案、在哪個程式裡） |
+| composition.preview | pid | 目前的組字文字與目前分段（設定視窗的試打區自己畫底色）；只有前景視窗是 pid 這個行程時才回傳 |
 | data.export | path | 匯出成 JSON |
 | data.import | path | 從匯出的 JSON 或備份檔匯入（先留一份備份） |
 | data.backups | | 備份列表 |
@@ -83,6 +84,7 @@ class Api:
             "terms.remove_project": self.terms_remove_project,
             "agent.attach": self.agent_attach,
             "agent.list": self.agent_list,
+            "composition.preview": self.composition_preview,
             "data.export": self.data_export,
             "data.import": self.data_import,
             "data.backups": self.data_backups,
@@ -299,6 +301,16 @@ class Api:
 
     def agent_list(self) -> dict:
         return {"agents": self.server.agents.describe(), "current": sorted(self.server.current_projects())}
+
+    def composition_preview(self, pid: int) -> dict | None:
+        """試打區（WebView 不畫組字的底色）：回傳 {text, highlight}。只給正在前景的那個行程，別的程式打的字不外流。"""
+        from . import winctx
+
+        svc = self.server.focus
+        if svc is None or svc.preview is None or winctx.foreground_pid() != pid:
+            return None
+        text, hl = svc.preview
+        return {"text": text, "highlight": hl}
 
     def terms_projects(self) -> dict:
         return self.shared.user.project_terms()

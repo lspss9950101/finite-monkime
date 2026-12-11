@@ -315,3 +315,20 @@ def test_bridge_attaches_on_sync(api, tmp_path):
     b._chain = [(4242, "python.exe"), (41, "claude.exe"), (7, "windowsterminal.exe")]
     b.sync()
     assert api.server.agents.projects_for(7) == {str(tmp_path)}
+
+
+def test_composition_preview_only_for_foreground_process(api, monkeypatch):
+    from monkime.pime import winctx
+
+    svc = api.server._new_service()
+    for ch in "ji3ap":
+        svc.s.type(ch)
+    svc._update(True)
+    api.server.focus = svc
+    monkeypatch.setattr(winctx, "foreground_pid", lambda: 4242)
+    r = ok(api, "composition.preview", pid=4242)
+    assert r == {"text": "我們", "highlight": [0, 2]}
+    assert ok(api, "composition.preview", pid=1) is None  # 別的行程問：不給
+    svc.s.reset()
+    svc._update(True)
+    assert ok(api, "composition.preview", pid=4242) is None  # 沒在組字
