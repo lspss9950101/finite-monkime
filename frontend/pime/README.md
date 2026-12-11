@@ -30,6 +30,8 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 | show_reading | true | 顯示實際打的注音／英文 |
 | ctrl_punct | true | Ctrl+按鍵輸入標點 |
 | sel_keys | "123456789" | 選字鍵 |
+| mcp_enabled | false | 允許 agent 透過 MCP 呼叫本機 API（只有加詞等低風險的寫入） |
+| mcp_read | false | 另外允許 agent 讀學到的詞（隱私） |
 | style | {} | 外觀細節（需要 finite-monkime 版 DLL），見下面 |
 
 **style**：DLL 的外觀全部是參數，改了存檔就套用，不用重新編譯。只要寫想改的鍵，其他照預設（預設由主題色推出）。

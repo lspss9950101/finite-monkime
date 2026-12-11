@@ -4,6 +4,8 @@
 - cells：所有 Decayed 計數表的格子 (表, 鍵, 程式, 情境) -> (值, 上次更新時鐘)。鍵是 JSON（tuple 存成 list）
 - meta：時鐘、學習參數、使用者新詞、候選新詞等小資料（JSON，每次存檔整筆覆寫）
 - 存檔用交易：當機不會寫壞；WAL 模式讓設定視窗等其他行程可以同時讀
+- 備份在 backups/：每天第一次存檔前一份（保留最近 7 天，再往前每週留一份、保留 4 週）；
+  匯入、還原、重設之前另留一份（pre-*，保留最近 5 份）
 - 第一次用時，舊的 user_model.json 自動轉移（原檔改名留著）
 
 UserModel.to_json／from_json 仍保留，給匯出、匯入用。
@@ -15,9 +17,10 @@ import json
 import logging
 import shutil
 import sqlite3
+import re
 import time
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from .learning import TABLE_NAMES, Decayed, Entry, LearnConfig, UserModel, _dec, _enc
@@ -25,6 +28,10 @@ from .learning import TABLE_NAMES, Decayed, Entry, LearnConfig, UserModel, _dec,
 log = logging.getLogger("monkime.store")
 
 SCHEMA_VERSION = 1
+KEEP_DAILY = 7
+KEEP_WEEKLY = 4
+KEEP_PRE = 5
+_DAILY = re.compile(r"^daily-(\d{4}-\d{2}-\d{2})\.sqlite$")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -41,13 +48,16 @@ def _key(k: object) -> str:
 
 
 class UserStore:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, read_only: bool = False):
         self.path = Path(path)
+        self.read_only = read_only  # 讀備份用：不改檔案（連 WAL 標記都不寫）
         self.db: sqlite3.Connection | None = None
 
     # ---- 連線 ----
 
     def _open(self) -> sqlite3.Connection:
+        if self.db is None and self.read_only:
+            self.db = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True, check_same_thread=False)
         if self.db is None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(self.path, check_same_thread=False)
@@ -71,7 +81,11 @@ class UserStore:
     def load(self) -> UserModel | None:
         """讀出使用者模型；資料庫還沒有資料時回傳 None。"""
         db = self._open()
-        meta = {name: json.loads(value) for name, value in db.execute("SELECT name, value FROM meta")}
+        try:
+            rows = list(db.execute("SELECT name, value FROM meta"))
+        except sqlite3.OperationalError:  # 唯讀開的檔案沒有表（不是我們的備份）
+            return None
+        meta = {name: json.loads(value) for name, value in rows}
         if "clock" not in meta:
             return None
         m = UserModel(LearnConfig(**meta["config"]))
@@ -132,21 +146,73 @@ class UserStore:
         target = sqlite3.connect(tmp)
         try:
             self._open().backup(target)
+            target.execute("PRAGMA journal_mode=DELETE")  # 備份是單一檔案（可以直接複製、唯讀開啟）
         finally:
             target.close()
         tmp.replace(dest)
 
-    def daily_backup(self) -> None:
-        bak = self.path.with_name(self.path.stem + ".bak.sqlite")
-        if not bak.exists() or date.fromtimestamp(bak.stat().st_mtime) != date.today():
-            self.backup(bak)
+    # ---- 備份（輪替）----
+
+    @property
+    def backup_dir(self) -> Path:
+        return self.path.parent / "backups"
+
+    def backups(self) -> list[Path]:
+        """所有備份，新的在前。"""
+        if not self.backup_dir.exists():
+            return []
+        return sorted(self.backup_dir.glob("*.sqlite"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+    def daily_backup(self, today: date | None = None) -> Path | None:
+        """今天還沒備份就備份一份，然後輪替；回傳新備份（今天已經有就 None）。"""
+        today = today or date.today()
+        dest = self.backup_dir / f"daily-{today.isoformat()}.sqlite"
+        if dest.exists():
+            return None
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        self.backup(dest)
+        self.rotate()
+        return dest
+
+    def snapshot(self, reason: str) -> Path:
+        """匯入、還原、重設之前留一份（不算在每日備份裡）。"""
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
+        dest = self.backup_dir / f"pre-{reason}-{stamp}.sqlite"
+        self.backup(dest)
+        self.rotate()
+        return dest
+
+    def rotate(self) -> list[Path]:
+        """每日備份：最近 KEEP_DAILY 份全留，更早的每個 ISO 週留最新一份、最多 KEEP_WEEKLY 週；pre-* 留最近 KEEP_PRE 份。"""
+        removed = []
+        daily = []
+        for p in self.backup_dir.glob("daily-*.sqlite"):
+            m = _DAILY.match(p.name)
+            if m:
+                daily.append((date.fromisoformat(m.group(1)), p))
+        daily.sort(reverse=True)
+        keep = {p for _, p in daily[:KEEP_DAILY]}
+        weeks: set[tuple[int, int]] = set()
+        for d, p in daily[KEEP_DAILY:]:
+            week = d.isocalendar()[:2]
+            if week not in weeks and len(weeks) < KEEP_WEEKLY:
+                weeks.add(week)
+                keep.add(p)
+        pre = sorted(self.backup_dir.glob("pre-*.sqlite"), key=lambda p: p.name, reverse=True)
+        keep.update(pre[:KEEP_PRE])
+        for p in [p for _, p in daily] + pre:
+            if p not in keep:
+                p.unlink(missing_ok=True)
+                removed.append(p)
+        return removed
 
 
 def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> tuple[UserStore, UserModel]:
     """開資料庫並讀出使用者模型。
 
     - 資料庫還沒有資料、但有舊的 user_model.json：轉移後把舊檔改名成 .migrated.json
-    - 資料庫壞掉：留一份 .broken-<時間>.sqlite 給使用者檢查，改用每日備份（沒有備份就從空白開始）
+    - 資料庫壞掉：留一份 .broken-<時間>.sqlite 給使用者檢查，改用最新的可用備份（都沒有就從空白開始）
     """
     path = Path(path)
     store = UserStore(path)
@@ -159,17 +225,19 @@ def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> 
         bad = path.with_name(f"{path.stem}.broken-{int(time.time())}.sqlite")
         shutil.move(path, bad)
         log.exception("使用者資料庫讀取失敗，已移到 %s", bad)
-        bak = path.with_name(path.stem + ".bak.sqlite")
         model = None
-        if bak.exists():
+        for bak in store.backups():
             try:
                 shutil.copy2(bak, path)
                 model = store.load()
-                log.warning("已從每日備份還原")
+                log.warning("已從備份 %s 還原", bak.name)
+                break
             except sqlite3.DatabaseError:
                 store.close()
                 path.unlink(missing_ok=True)
-                log.exception("備份也讀不了，從空白開始")
+                log.exception("備份 %s 也讀不了", bak.name)
+        if model is None:
+            log.error("沒有可用的備份，從空白開始")
     if model is None and legacy_json is not None and Path(legacy_json).exists():
         legacy = Path(legacy_json)
         try:
@@ -183,3 +251,18 @@ def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> 
     if model is None:
         model = UserModel()
     return store, model
+
+
+def load_file(path: str | Path) -> UserModel:
+    """讀一個備份檔或匯出的 JSON（不修改它）。"""
+    path = Path(path)
+    if path.suffix.lower() == ".json":
+        return UserModel.load(path)
+    store = UserStore(path, read_only=True)
+    try:
+        model = store.load()
+    finally:
+        store.close()
+    if model is None:
+        raise ValueError(f"{path.name} 不是使用者模型")
+    return model

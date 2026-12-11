@@ -192,8 +192,10 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
 4. **學習紀錄（可解釋、可撤銷）**：候選旁顯示為什麼（「你在 VS Code 常這樣打（23 次）」「前文提到『照片』」
    「你常把 ㄣ 打成 ㄥ」）；每筆學習記錄何時、在哪裡學到，像 git log 一樣可撤銷任何一筆。全部在本機
 
-## 本機服務與儲存（規劃）
-順序：SQLite 儲存 → named pipe API → 設定視窗（用 API）→ stdio MCP 橋接。
+## 本機服務與儲存
+順序：SQLite 儲存（完成，store.py）→ named pipe API（完成，pipe.py、pime/api.py）→ 設定視窗（用 API）→ stdio MCP 橋接。
+備份輪替：backups/ 每天一份、保留 7 天，更早的每週留一份、保留 4 週；匯入、還原、重設前另留 pre-*（最近 5 份）。
+命令列：`uv run python -m monkime.pipe <方法> '{參數 JSON}'`（方法列表見 pime/api.py）。
 
 - **儲存改 SQLite**（標準庫 sqlite3）：不是為了查詢速度（解碼查的是記憶體裡的 dict，照舊），而是
   整份 JSON 每 10 秒重寫一次，檔案長大後會在主執行緒卡住打字（使用約 8 小時已經 70 KB）。
@@ -259,7 +261,7 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
   - TSF 按鍵事件會同步卡住程式的 UI：每個回覆都要快（p95 12 ms）；出錯時清掉組字、把按鍵交還給程式
 - 安裝：`uv run python scripts/install_pime.py`（UAC；複製 ime.json 與圖示、改 backends.json、重新註冊 DLL、
   以一般身分重啟 PIMELauncher）。程式碼直接從 repo 執行，git pull 後切換一次輸入法即可
-- 使用者模型：%APPDATA%\finite-monkime\user_model.sqlite（store.py；送出後 10 秒內只寫變動的鍵、交易保護、WAL；每天一份 .bak.sqlite；壞檔時保留並改讀備份；舊的 user_model.json 第一次啟動自動轉移，原檔改名 .migrated.json）
+- 使用者模型：%APPDATA%\finite-monkime\user_model.sqlite（store.py；送出後 10 秒內只寫變動的鍵、交易保護、WAL；備份輪替在 backups/；壞檔時保留並改讀備份；舊的 user_model.json 第一次啟動自動轉移，原檔改名 .migrated.json）
 - 學習的「程式」層：後端自己查前景視窗的執行檔名稱（PIME 不提供）；**不用視窗標題**（可能有私人內容，模型會存檔）
 - 標點：Shift+標點 -> 全形（，。？：；！（）『』～），[ ] ' -> 「」、；標點進組字區，跟整句一起轉換
   - Ctrl+按鍵（同微軟注音）：Ctrl+, ， Ctrl+. 。 Ctrl+/ ？ Ctrl+; ； Ctrl+' 、 Ctrl+[ ] 「」；

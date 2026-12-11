@@ -13,6 +13,8 @@
 | sel_keys | "123456789" | 選字鍵 |
 | style | {} | 外觀細節（覆蓋預設值）：間距、圓角、反白樣式、各種顏色。完整的鍵與目前的值見同資料夾的
 |  |  | settings.reference.json（每次啟動重寫）；例：{"radius": 6, "light": {"compBg": "#e0f0e8"}} |
+| mcp_enabled | false | 允許 agent 透過 MCP 呼叫本機 API（只有加詞等低風險的寫入） |
+| mcp_read | false | 另外允許 agent 讀學到的詞（隱私，要 mcp_enabled 也打開） |
 
 外觀（主題色、深淺色、style）需要 finite-monkime 版的 PIME DLL（scripts/build_pime_dll.py）；官方 DLL 只認字型與字級。
 顏色是 "#rrggbb"；組字區的顏色（comp*、target*）可以是 null，表示用程式自己的顏色。
@@ -44,6 +46,8 @@ class Settings:
     show_reading: bool = True
     ctrl_punct: bool = True  # Ctrl+按鍵輸入標點（會蓋過程式的 Ctrl+, Ctrl+[ 等快捷鍵）
     style: dict = field(default_factory=dict)  # 外觀細節的覆蓋值（見 default_style）
+    mcp_enabled: bool = False  # 允許 MCP（agent）呼叫本機 API
+    mcp_read: bool = False  # 允許 MCP 讀使用者的學習資料
     # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24（不開放設定）
     pick_key: int = VK_MENU
     version: int = 0  # 每次從檔案套用新設定就加一；service 用來判斷要不要重送外觀
@@ -111,7 +115,10 @@ def merge(base: dict, over: dict) -> dict:
     return out
 
 
-USER_KEYS = ("font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "sel_keys", "style")
+USER_KEYS = (
+    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "sel_keys", "style",
+    "mcp_enabled", "mcp_read",
+)
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -124,7 +131,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct"):
+    if key in ("show_reading", "ctrl_punct", "mcp_enabled", "mcp_read"):
         return isinstance(value, bool)
     if key == "style":
         return isinstance(value, dict)

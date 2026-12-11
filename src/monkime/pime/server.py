@@ -8,6 +8,7 @@
 每個 client（每個載入輸入法的程式）一個 Session；引擎與使用者模型共用。
 使用者模型存在 %APPDATA%\\finite-monkime\\user_model.sqlite（見 store.py；送出後最多 10 秒內只寫變動的項目，每天留一份備份）。
 記錄檔在 %LOCALAPPDATA%\\finite-monkime\\pime.log。
+本機 API（設定視窗、MCP 橋接用）：named pipe，見 monkime/pipe.py 與 api.py。
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import logging
 import logging.handlers
 import os
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -55,6 +57,20 @@ class Shared:
         self.engine = engine
         self.user = user
         self.store = store
+        self.dirty = False
+        self.last_save = time.monotonic()
+        # 按鍵處理（主執行緒）與本機 API（pipe 的執行緒）共用；RLock：API 裡會再呼叫 mark_dirty 等
+        self.lock = threading.RLock()
+
+    def replace_user(self, new: UserModel) -> None:
+        """整份換掉使用者模型（匯入、還原、重設）。原地換內容：所有 Session 拿的是同一個物件。"""
+        version = self.user.version + 1 + new.version  # 一定變大，引擎快取才會失效
+        scope = self.user.scope
+        self.user.__dict__.update(new.__dict__)
+        self.user.version = version
+        self.user.scope = scope
+        if self.store is not None:
+            self.store.save(self.user, full=True)
         self.dirty = False
         self.last_save = time.monotonic()
 
@@ -109,6 +125,7 @@ class Server:
         self.settings_file: SettingsFile | None = None
         self.modes = ModeMemory()  # main() 換成有存檔的
         self.focus_hwnd = 0  # 當時的前景視窗
+        self.pipe = None  # 本機 API（monkime.pipe.PipeServer）
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
@@ -186,11 +203,26 @@ class Server:
 
     def run(self, stdin, stdout) -> None:
         for line in stdin:
-            out = self.handle_line(line)
+            with self.shared.lock:
+                out = self.handle_line(line)
             if out is not None:
                 stdout.write(out + "\n")
                 stdout.flush()
-        self.shared.maybe_save(force=True)
+        with self.shared.lock:
+            self.shared.maybe_save(force=True)
+
+
+def start_api(server: Server) -> None:
+    """開本機 API（named pipe）；失敗只記錄，不影響打字。"""
+    from ..pipe import PipeServer
+    from .api import Api
+
+    try:
+        api = Api(server, data_dir(), log_dir() / "pime.log")
+        server.pipe = PipeServer(api.dispatch)
+        server.pipe.start()
+    except Exception:
+        log.exception("本機 API 沒有開成（設定視窗、MCP 不能用；打字不受影響）")
 
 
 def main() -> None:
@@ -217,6 +249,7 @@ def main() -> None:
             settings.pick_key = VK_F24
             server.hook = AltHook(server.composing_in_foreground, server.describe_focus)
             server.hook.start()
+            start_api(server)
         server.run(stdin, stdout)
     except Exception:
         log.critical("後端結束：\n%s", traceback.format_exc())
