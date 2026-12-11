@@ -289,6 +289,9 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
 - 注音模式：英文段打錯時選字清單放修正；英數模式：游標旁小視窗顯示修正、Tab 替換（DLL 的 spellHint、replaceBeforeCaret，
   替換前先確認游標前面真的是打的字）。兩個都可以在設定關掉；英數模式同一個字兩次沒接受就不再提示
 - 判斷對錯用字典（SCOWL size 70 ＋ seed.txt ＋ tech.txt 程式用語），排序用詞頻（wordfreq，裡面也有常見錯字，不拿來判斷）
+  - 專案用詞與使用者的英文詞（Engine.set_project_words → Speller.set_extra）也算拼對的字、也是修正目標（monkmie → monkime）
+- 大寫照樣修（DESGIN → DESIGN，保留大小寫樣式）；檔名、路徑這類程式碼片段，選字清單一次修其中一個英文字
+  （DESGIN.md → DESIGN.md、src/TYPINGLGO.py → src/TYPINGLOG.py），太短的（md、py）不修
 - 比對：差一個（產生所有改一個字母的字串、查雜湊集合，約 1 毫秒）、一個錯再補撇號（dnot → don't）；
   差兩個：依「開頭兩個字母＋長度」分組的雜湊表取出附近的字，先用字母集合位元篩，再算 Damerau-Levenshtein（最慢約 6 毫秒）
 

@@ -177,6 +177,7 @@ class Engine:
         words = frozenset(w.lower() for w in words)
         if words != self.project_words:
             self.project_words = words
+            self.speller.set_extra(words)
             self._memo_keys = None
 
     def set_typo_options(self, off=(), fuzzy_off=()) -> None:

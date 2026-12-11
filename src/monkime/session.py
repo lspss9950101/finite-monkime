@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 import math
 from dataclasses import dataclass, field, replace
 from typing import Callable
@@ -492,10 +493,19 @@ class Session:
 
     def _add_spelling(self, cands: list[Segment], seg: Segment, raw: str) -> None:
         """英文段打錯（teh、recieve）：修正放在首選後面。"""
-        if not self.show_spelling or not cands or cands[0].kind not in ("en", "raw"):
+        if not self.show_spelling or not cands or cands[0].kind not in ("en", "raw", "code"):
             return
         word = cands[0].text
         have = {c.text for c in cands}
+        if cands[0].kind == "code":
+            # 檔名、路徑裡的英文字打錯（DESGIN.md、TYPINGLGO.py）：一次修一個字，其餘照打的
+            fixes = []
+            for m in re.finditer(r"[A-Za-z]+", word):
+                for w in self.engine.speller.candidates(m.group())[:2]:
+                    fixes.append(word[: m.start()] + w + word[m.end() :])
+            fixes = [w for w in dict.fromkeys(fixes) if w not in have][:3]
+            cands[1:1] = [Segment(seg.start, seg.end, w, "code") for w in fixes]
+            return
         fixes = [w for w in self.engine.speller.candidates(word) if w not in have]
         cands[1:1] = [Segment(seg.start, seg.end, w, "en") for w in fixes]
 
