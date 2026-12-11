@@ -27,7 +27,9 @@ class Reranker:
         self.session = session
         self.share_prefix = share_prefix
         self.margin: float | None = 4.0  # 評測：3–6 準確率都一樣，4 中位延遲最低
-        self.cjk_bonus = 4.0  # 長度補償：每多一個中文字（log 機率單位），見 length_bonus
+        # 長度補償：每多一個中文字（log 機率單位），見 length_bonus。s6 模型用 4（多對 1 句）；
+        # s13 模型 0–8 評測都一樣、巴哈模擬 4 反而錯 1 句，所以關掉（換模型時再量）
+        self.cjk_bonus = 0.0
         self.stoi = {c: i for i, c in enumerate(itos)}
         self.weight = weight
         self.top_k = top_k
