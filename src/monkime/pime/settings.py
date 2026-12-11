@@ -14,6 +14,7 @@
 | symbol_off | [] | 關掉的符號類別（arrows、math、emoji_people…，見 symbols.CATEGORIES） |
 | spell_candidates | true | 注音模式：英文段打錯時，選字清單放修正（teh → the） |
 | typing_log | true | 打字紀錄：統計首選直接送出的比例、修正次數，並記下值得分析的問題（刪掉重打、分段不對…）；只存在這台電腦，可在設定的「打字狀況」清除 |
+| ask_rating | true | 出了嚴重問題（刪掉重打、改分段…）時在游標旁問「影響大嗎？」，F1 很卡、F2 還好、F3 這類別再問；按別的鍵或 10 秒沒回答就消失。一開始問得多，回答或忽略後越問越少，只問還不確定感受的問題 |
 | spell_tab | true | 英數模式：打錯的英文字在小視窗顯示修正，Tab 直接替換（需要 finite-monkime 版 DLL） |
 | sel_keys | "123456789" | 選字鍵 |
 | style | {} | 外觀細節（覆蓋預設值）：間距、圓角、反白樣式、各種顏色。完整的鍵與目前的值見同資料夾的
@@ -60,6 +61,7 @@ class Settings:
     mcp_enabled: bool = False  # 允許 MCP（agent）呼叫本機 API
     mcp_read: bool = False  # 允許 MCP 讀使用者的學習資料
     typing_log: bool = True  # 打字紀錄：統計次數與值得分析的問題（只存在這台電腦）
+    ask_rating: bool = True  # 出了嚴重問題時自動問「影響大嗎？」（F1／F2／F3 回答；要開著打字紀錄）
     # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24（不開放設定）
     pick_key: int = VK_MENU
     version: int = 0  # 每次從檔案套用新設定就加一；service 用來判斷要不要重送外觀
@@ -139,7 +141,7 @@ def merge(base: dict, over: dict) -> dict:
 
 USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "sel_keys", "style",
-    "keys", "mcp_enabled", "mcp_read", "typing_log",
+    "keys", "mcp_enabled", "mcp_read", "typing_log", "ask_rating",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -153,7 +155,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "mcp_enabled", "mcp_read", "typing_log"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "mcp_enabled", "mcp_read", "typing_log", "ask_rating"):
         return isinstance(value, bool)
     if key == "symbol_off":
         from ..symbols import CATEGORIES

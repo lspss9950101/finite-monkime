@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -57,6 +58,7 @@ ZH_KEYS = frozenset(KEY_TO_SYMBOL) | (frozenset(KEY_TO_TONE) - {" "})
 TONE_MARKS = frozenset("ˉˊˇˋ˙")
 # Ctrl+按鍵輸入標點（同微軟注音）：(虛擬鍵碼, 是否按 Shift) -> 標點
 VK_OEM_1, VK_OEM_COMMA, VK_OEM_PERIOD, VK_OEM_2 = 0xBA, 0xBC, 0xBE, 0xBF  # ; , . /
+ANSWER_KEYS = {0x70: "bad", 0x71: "ok", 0x72: "mute"}  # 自動提問：F1 很卡、F2 還好、F3 這類別再問
 VK_OEM_4, VK_OEM_6, VK_OEM_7 = 0xDB, 0xDD, 0xDE  # [ ] '
 CTRL_PUNCT = {
     (VK_OEM_COMMA, False): "，", (VK_OEM_PERIOD, False): "。", (VK_OEM_2, False): "？",
@@ -104,6 +106,10 @@ class MonkimeService:
         self._ui_version = -1  # 已經送給 PIME 的外觀設定版本（設定檔改了就重送）
         self._reading = ""  # 候選視窗顯示中的原始輸入
         self._reply: dict = {}
+        # 自動提問（askrate.py）：顯示中的問題；on_answer(問題, 回答) 由 Server 設定
+        self._ask = None
+        self._hide_pending = False  # filterKeyDown 的回覆 PIME 不套用：關訊息要等下一個會套用的回覆
+        self.on_answer: Callable | None = None
 
     # ---- PIME 協定 ----
 
@@ -123,6 +129,7 @@ class MonkimeService:
         elif method == "onActivate":
             self.on_activate()
         elif method == "onDeactivate":
+            self.ask_done("ignored")
             self._abandon()
             self._spell_off()
         elif method == "onKeyboardStatusChanged":
@@ -155,6 +162,12 @@ class MonkimeService:
             success = False
         reply = self._reply
         self._reply = {}
+        if self._hide_pending and method in ("onKeyDown", "onKeyUp"):
+            # 提問結束要關訊息。filterKeyDown 的回覆 PIME 不套用，所以等到 on 的回覆；
+            # PIME 先顯示再關閉，同一個回覆有新訊息（回答的謝謝、新的提問）時不能關，新訊息本來就會取代
+            if "showMessage" not in reply:
+                reply["hideMessage"] = True
+            self._hide_pending = False
         if ret is not None:
             reply["return"] = ret
         reply["success"] = success
@@ -237,6 +250,10 @@ class MonkimeService:
         if ev.key_code in (VK_SHIFT, VK_CONTROL):
             self._shift_tap = self._is_tap_down(ev)
             return False
+        if self._ask is not None:
+            if self._ask_key(ev) is not None:
+                return True
+            self.ask_done("ignored")  # 按了別的鍵（繼續打字）：算沒回答，按鍵照常處理
         self._shift_tap = False
         if ev.key_code == self.cfg.pick_key:
             if not km.pick_enabled:
@@ -288,6 +305,11 @@ class MonkimeService:
         s = self.s
         km = self.keymap
         k = ev.key_code
+        if self._ask is not None:
+            answer = self._ask_key(ev)
+            if answer is not None:
+                self.ask_done(answer)
+                return True
         if not self.composing and self.spell.wants_tab(ev):  # 英數模式：Tab 換成修正
             self._reply["replaceBeforeCaret"] = self.spell.accept()
             self._spell_hint()
@@ -454,6 +476,37 @@ class MonkimeService:
             self._message(f"已加入「{text}」")
         if self.on_commit is not None:
             self.on_commit()
+
+    # ---- 自動提問 ----
+
+    def ask(self, question) -> None:
+        """在游標旁顯示問題（PIME 的訊息視窗，TIMEOUT 秒後自己消失）。"""
+        from .askrate import TIMEOUT
+
+        if self._ask is not None:
+            self.ask_done("ignored")
+        self._ask = question
+        self._message(question.text, duration=int(TIMEOUT))
+
+    def _ask_key(self, ev: KeyEvent) -> str | None:
+        """F1／F2／F3（不按修飾鍵）是回答；過了時間就不算。"""
+        from .askrate import TIMEOUT
+
+        if ev.ctrl or ev.alt or ev.shift or ev.key_code not in ANSWER_KEYS:
+            return None
+        if time.time() - self._ask.asked_at > TIMEOUT + 1:
+            return None
+        return ANSWER_KEYS[ev.key_code]
+
+    def ask_done(self, answer: str) -> None:
+        q, self._ask = self._ask, None
+        if q is None:
+            return
+        self._hide_pending = True
+        if answer != "ignored":
+            self._message({"bad": "謝謝，會優先改善這類問題", "ok": "謝謝，知道了", "mute": "好，這類不再問"}[answer])
+        if self.on_answer is not None:
+            self.on_answer(q, answer)
 
     def _abandon(self) -> None:
         """離開輸入法、關閉鍵盤：組字結束後文字會留在文件裡；不學習（使用者沒有確認過）。"""

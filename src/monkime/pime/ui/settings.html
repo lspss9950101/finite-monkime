@@ -204,12 +204,18 @@
           <div><b>記錄打字狀況</b><span>關掉後不再記錄；已經記的保留，可以在最下面清除</span></div>
           <label class="switch"><input type="checkbox" id="typing-log"><i></i></label>
         </div>
+        <div class="row">
+          <div><b>出問題時問我感覺</b><span>刪掉重打、改分段之後，在游標旁問「影響大嗎？」：<kbd>F1</kbd> 很卡、<kbd>F2</kbd> 還好、<kbd>F3</kbd> 這類別再問。繼續打字就消失；回答或忽略越多，問得越少</span></div>
+          <label class="switch"><input type="checkbox" id="ask-rating"><i></i></label>
+        </div>
       </div>
       <div class="stat-cards" id="stat-cards"></div>
       <h3 class="sec">各版本<span>引擎或模型改了就是新版本：+lm 有通用語言模型、+rr 有重排模型</span></h3>
       <div class="table" id="stat-versions"></div>
       <h3 class="sec">值得分析的問題<span>同樣的問題合併計數；正常的選字不會出現在這裡</span></h3>
       <div class="table" id="stat-problems"></div>
+      <h3 class="sec">提問的回答<span>回答「很卡」的類別在分析時優先處理</span></h3>
+      <div class="table" id="stat-ratings"></div>
       <div class="danger">
         <div><b>清除打字紀錄</b><span>只清統計與問題，不影響學到的詞</span></div>
         <div id="stats-clear-box"><button class="btn danger-btn" id="stats-clear">清除…</button></div>
