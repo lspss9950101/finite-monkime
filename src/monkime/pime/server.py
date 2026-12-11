@@ -291,6 +291,9 @@ def main() -> None:
         settings = Settings()
         server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
         server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
+        from ..typo import TypoRate
+
+        shared.engine.typo_rate = TypoRate()  # 依最近的打錯率調整校正成本（只在記憶體，重開從 1 開始）
         try:
             from ..typinglog import TypingLog
 

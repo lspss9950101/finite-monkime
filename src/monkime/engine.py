@@ -109,6 +109,7 @@ class EngineConfig:
     typo_max_per_word: int = 1  # 每個詞最多校正幾個音節（控制誤改與速度）
     neutral_tone_single: bool = True  # 單字也允許輕聲和其他聲調互相校正（的／得）
     neutral_tone_cost: float = 2.5  # 論壇模擬：2 不打錯時略差、3 救回的 的／得 較少
+    typo_scale: float = 1.0  # 校正成本的倍數；有 typo_rate 時依最近的打錯率自動調整（見 typo.TypoRate）
     typo_valid_extra: float = 4.0  # 打出來是合法音節卻當成打錯（模糊音、隔壁鍵、聲調）的額外懲罰
 
 
@@ -143,6 +144,11 @@ class Engine:
         # 依使用者模型的 version 區分，學習後自動失效
         self._memo_keys: str | None = None
         self._memo: dict = {}
+        self.typo_rate = None  # typo.TypoRate：最近的打錯率 → 校正成本倍數；None 用固定的 config.typo_scale
+
+    @property
+    def typo_scale(self) -> float:
+        return self.typo_rate.scale if self.typo_rate is not None else self.config.typo_scale
 
     def _cached(self, keys: str, name: str, extra: object | None, args: tuple, compute):
         if keys != self._memo_keys:
@@ -207,7 +213,7 @@ class Engine:
         if cap == -1:
             cap = self.config.max_words_per_span
         return self._cached(
-            keys, "words", extra, (cap,),
+            keys, "words", extra, (cap, self.typo_scale),
             lambda: [self._words_from(keys, syl, start, cap, extra) for start in range(len(keys))],
         )
 
@@ -216,7 +222,7 @@ class Engine:
         extra: object | None = None,
     ) -> list[Segment]:
         return self._cached(
-            keys, "from", extra, (start, cap), lambda: self._compute_words_from(keys, syl, start, cap, extra)
+            keys, "from", extra, (start, cap, self.typo_scale), lambda: self._compute_words_from(keys, syl, start, cap, extra)
         )
 
     def _compute_words_from(
@@ -230,6 +236,7 @@ class Engine:
         typo_on = self.config.typo
         max_err = self.config.typo_max_per_word
         tone_cost = self.typos.config.tone
+        scale = self.typo_scale
         knows = getattr(extra, "knows", None)
         best: dict[tuple[int, str], Segment] = {}
         # DFS：(位置, 已收集的音節, 已校正的音節數)
@@ -255,8 +262,10 @@ class Engine:
                 if entries:
                     tones_in = [e[2] for e in new_path]
                     toneless = sum(t is None for t in tones_in)
-                    ecost = sum(e[3] + (self.config.typo_valid_extra if e[5] and e[4] is not None else 0.0)
-                                for e in new_path)
+                    ecost = sum(
+                        (e[3] + (self.config.typo_valid_extra if e[5] else 0.0)) * scale if e[4] is not None else e[3]
+                        for e in new_path
+                    )
                     descs = tuple(e[4] for e in new_path if e[4] is not None)
                     end = edge[0]
                     reading = tuple(format_syllable(e[1], e[2]) for e in new_path)
@@ -289,6 +298,7 @@ class Engine:
                                 extra_cost = self.config.neutral_tone_cost * len(wrong)
                             else:
                                 extra_cost = (tone_cost + self.config.typo_valid_extra) * len(wrong)
+                            extra_cost *= scale
                             n_wrong += 1
                         else:
                             n_exact += 1

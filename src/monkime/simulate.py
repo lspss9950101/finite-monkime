@@ -235,6 +235,8 @@ class SimOptions:
     typo: bool = True  # 引擎打錯校正
     lm: bool = True  # 通用語言模型（有 data/chinese/bigram.tsv 時）
     rerank: bool = True  # 候選重排模型（有 data/reranker/ 時）
+    typo_scale: float = 1.0  # 固定的校正成本倍數
+    adapt: bool = False  # 依最近的打錯率自動調整倍數（typo.TypoRate）
 
 
 def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
@@ -248,6 +250,10 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     engine.lm = _LM if opts.lm else None
     engine.reranker = _RR if opts.rerank else None
     engine._memo_keys = None
+    engine.config.typo_scale = opts.typo_scale
+    from .typo import TypoRate
+
+    engine.typo_rate = TypoRate() if opts.adapt else None
     session = Session(engine, model)
     seq = []
     t0 = time.perf_counter()
@@ -340,6 +346,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-typo", action="store_true", help="關閉引擎的打錯校正")
     ap.add_argument("--no-lm", action="store_true", help="不用通用語言模型")
     ap.add_argument("--no-rerank", action="store_true", help="不用候選重排模型")
+    ap.add_argument("--typo-scale", type=float, default=1.0, help="固定的校正成本倍數")
+    ap.add_argument("--adapt", action="store_true", help="依最近的打錯率自動調整校正成本")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="平行行程數")
     args = ap.parse_args(argv)
 
@@ -355,7 +363,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"{args.split}：{len(users)} 人" + (f"，每人最多 {per_user} 句" if per_user else "") + "；" + "、".join(n for n, _ in runs))
     opts = [
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
-                   not args.no_lm, not args.no_rerank)
+                   not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)

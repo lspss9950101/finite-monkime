@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import math
+
 import random
 from dataclasses import dataclass
 
@@ -230,3 +232,36 @@ class Typist:
         if self.rate and self.rng.random() < self.rate:
             return corrupt_syllable(base, tone, self.rng)
         return None
+
+
+class TypoRate:
+    """最近的打錯率 → 校正成本的倍數（同一個人不同時候打字的準確度不一樣）。
+
+    每次送出時 observe：音節數、確認過的校正（送出的句子裡經過校正的音節）、被換掉的校正（改過頭）。
+    兩者都用指數加權平均（半衰期約 half_life 個音節），一開始有 prior 個音節的「平常打錯率」base。
+    倍數 = 1 − k·log(有效打錯率 / base)，夾在 [lo, hi]：打錯多就便宜（敢改），打得準就貴（少誤改）。
+    有效打錯率 = 確認的 − 被換掉的 × over（改過頭的懲罰），最少 0.1·base。
+    """
+
+    def __init__(self, base: float = 0.03, half_life: float = 150.0, prior: float = 100.0, k: float = 0.15,
+                 lo: float = 0.75, hi: float = 1.3, over: float = 2.0):
+        self.base, self.k, self.lo, self.hi, self.over = base, k, lo, hi, over
+        self.decay = 0.5 ** (1.0 / half_life)
+        self.syl = prior
+        self.typos = prior * base
+        self.reverted = 0.0
+        self.scale = 1.0
+
+    def observe(self, syllables: int, typos: int, reverted: int = 0) -> None:
+        if syllables <= 0 and not reverted:
+            return
+        f = self.decay ** max(syllables, 1)
+        self.syl = self.syl * f + syllables
+        self.typos = self.typos * f + typos
+        self.reverted = self.reverted * f + reverted
+        rate = max(0.1 * self.base, (self.typos - self.over * self.reverted) / max(self.syl, 1.0))
+        self.scale = min(self.hi, max(self.lo, 1.0 - self.k * math.log(rate / self.base)))
+
+    @property
+    def rate(self) -> float:
+        return self.typos / max(self.syl, 1.0)
