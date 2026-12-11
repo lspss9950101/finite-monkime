@@ -259,7 +259,7 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
   - TSF 按鍵事件會同步卡住程式的 UI：每個回覆都要快（p95 12 ms）；出錯時清掉組字、把按鍵交還給程式
 - 安裝：`uv run python scripts/install_pime.py`（UAC；複製 ime.json 與圖示、改 backends.json、重新註冊 DLL、
   以一般身分重啟 PIMELauncher）。程式碼直接從 repo 執行，git pull 後切換一次輸入法即可
-- 使用者模型：%APPDATA%\finite-monkime\user_model.json（送出後 10 秒內存檔；暫存檔 + 取代，每天一份備份；壞檔時保留並改讀備份）
+- 使用者模型：%APPDATA%\finite-monkime\user_model.sqlite（store.py；送出後 10 秒內只寫變動的鍵、交易保護、WAL；每天一份 .bak.sqlite；壞檔時保留並改讀備份；舊的 user_model.json 第一次啟動自動轉移，原檔改名 .migrated.json）
 - 學習的「程式」層：後端自己查前景視窗的執行檔名稱（PIME 不提供）；**不用視窗標題**（可能有私人內容，模型會存檔）
 - 標點：Shift+標點 -> 全形（，。？：；！（）『』～），[ ] ' -> 「」、；標點進組字區，跟整句一起轉換
   - Ctrl+按鍵（同微軟注音）：Ctrl+, ， Ctrl+. 。 Ctrl+/ ？ Ctrl+; ； Ctrl+' 、 Ctrl+[ ] 「」；

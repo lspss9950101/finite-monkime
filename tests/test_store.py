@@ -1,0 +1,74 @@
+"""SQLite 儲存：存了讀回一樣、只寫變動的鍵、刪除會同步、轉移舊 JSON、壞檔改用備份。"""
+
+from __future__ import annotations
+
+from monkime.learning import Entry, UserModel
+from monkime.store import UserStore, open_user_model
+
+
+def sample() -> UserModel:
+    m = UserModel()
+    m.set_scope("code.exe", "")
+    m._add(m.uni, "我們", 3.0)
+    m._add(m.bi, ("我們", "的"), 1.5)
+    m._add(m.typo_word, ("我們", (("over", "ㄛ", "ㄜ"),)), 1.0)
+    m.set_scope("chrome.exe", "")
+    m._add(m.uni, "我們", 1.0)
+    m.clock = 42.0
+    m.words[("ㄋㄧˇ", "ㄏㄠˇ")].append(Entry("妳好", (3, 3), 50))
+    m.prefixes.update({("ㄋㄧˇ",), ("ㄋㄧˇ", "ㄏㄠˇ")})
+    m.auto_words.add("妳好")
+    return m
+
+
+def test_roundtrip(tmp_path):
+    m = sample()
+    store = UserStore(tmp_path / "u.sqlite")
+    store.save(m)
+    got = UserStore(tmp_path / "u.sqlite").load()
+    assert got.to_json() == m.to_json()
+    assert got.prefixes == m.prefixes
+
+
+def test_only_dirty_keys_written(tmp_path):
+    m = sample()
+    store = UserStore(tmp_path / "u.sqlite")
+    assert store.save(m) == 3  # uni 我們、bi、typo_word 各一個鍵（spacing 等沒動）
+    assert store.save(m) == 0
+    m._add(m.uni, "你好", 1.0)
+    assert store.save(m) == 1
+    assert UserStore(tmp_path / "u.sqlite").load().uni.data["你好"]
+
+
+def test_forget_removes_rows(tmp_path):
+    m = sample()
+    store = UserStore(tmp_path / "u.sqlite")
+    store.save(m)
+    m.uni.remove(lambda k: k == "我們")
+    store.save(m)
+    assert "我們" not in UserStore(tmp_path / "u.sqlite").load().uni.data
+
+
+def test_migrate_legacy_json(tmp_path):
+    m = sample()
+    legacy = tmp_path / "user_model.json"
+    m.save(legacy)
+    store, got = open_user_model(tmp_path / "u.sqlite", legacy)
+    assert got.to_json() == m.to_json()
+    assert not legacy.exists() and (tmp_path / "user_model.migrated.json").exists()
+    store.close()
+    # 第二次直接讀資料庫
+    _, again = open_user_model(tmp_path / "u.sqlite", legacy)
+    assert again.to_json() == m.to_json()
+
+
+def test_broken_db_uses_backup(tmp_path):
+    path = tmp_path / "u.sqlite"
+    store = UserStore(path)
+    store.save(sample())
+    store.daily_backup()
+    store.close()
+    path.write_bytes(b"not a database" * 100)
+    _, got = open_user_model(path)
+    assert got.uni.data["我們"]
+    assert list(tmp_path.glob("u.broken-*.sqlite"))

@@ -6,7 +6,7 @@
 - 第一個請求是 {"method": "init", "id": <輸入法 GUID>, ...}；{"method": "close"} 表示 client 離開
 
 每個 client（每個載入輸入法的程式）一個 Session；引擎與使用者模型共用。
-使用者模型存在 %APPDATA%\\finite-monkime\\user_model.json（送出後最多 10 秒內存檔；先寫暫存檔再取代，每天留一份備份）。
+使用者模型存在 %APPDATA%\\finite-monkime\\user_model.sqlite（見 store.py；送出後最多 10 秒內只寫變動的項目，每天留一份備份）。
 記錄檔在 %LOCALAPPDATA%\\finite-monkime\\pime.log。
 """
 
@@ -16,11 +16,9 @@ import json
 import logging
 import logging.handlers
 import os
-import shutil
 import sys
 import time
 import traceback
-from datetime import date
 from pathlib import Path
 
 from ..dictionary import Dictionary
@@ -29,6 +27,7 @@ from ..english import EnglishLexicon
 from ..learning import UserModel
 from ..lm import BigramLM
 from ..session import Session
+from ..store import UserStore, open_user_model
 from . import winctx
 from .althook import VK_F24, AltHook
 from .service import MonkimeService
@@ -52,15 +51,15 @@ def log_dir() -> Path:
 class Shared:
     """所有 client 共用：引擎、使用者模型、存檔。"""
 
-    def __init__(self, engine: Engine, user: UserModel, user_path: Path | None):
+    def __init__(self, engine: Engine, user: UserModel, store: UserStore | None):
         self.engine = engine
         self.user = user
-        self.user_path = user_path
+        self.store = store
         self.dirty = False
         self.last_save = time.monotonic()
 
     @classmethod
-    def load(cls, user_path: Path | None = None) -> Shared:
+    def load(cls, db_path: Path | None = None, legacy_json: Path | None = None) -> Shared:
         t = time.perf_counter()
         d = Dictionary.load()
         lm = BigramLM.load()
@@ -72,48 +71,31 @@ class Shared:
         except Exception:
             log.exception("載入重排模型失敗，不用重排")
         engine = Engine(d, EnglishLexicon.load(), lm=lm, reranker=reranker)
-        user = UserModel()
-        if user_path is not None and user_path.exists():
-            try:
-                user = UserModel.load(user_path)
-            except Exception:
-                # 壞檔：留下來給使用者檢查，從備份或空白開始
-                bad = user_path.with_suffix(f".broken-{int(time.time())}.json")
-                shutil.copy2(user_path, bad)
-                log.exception("使用者模型讀取失敗，已備份到 %s", bad)
-                backup = user_path.with_suffix(".bak.json")
-                if backup.exists():
-                    try:
-                        user = UserModel.load(backup)
-                    except Exception:
-                        log.exception("備份也讀不了")
+        store, user = (None, UserModel()) if db_path is None else open_user_model(db_path, legacy_json)
         log.info(
             "引擎載入 %.1f 秒（通用語言模型：%s，重排：%s）",
             time.perf_counter() - t, lm is not None, reranker is not None,
         )
-        return cls(engine, user, user_path)
+        return cls(engine, user, store)
 
     def mark_dirty(self) -> None:
         self.dirty = True
         self.maybe_save()
 
     def maybe_save(self, force: bool = False) -> None:
-        if not self.dirty or self.user_path is None:
+        if not self.dirty or self.store is None:
             return
         if not force and time.monotonic() - self.last_save < SAVE_INTERVAL:
             return
-        path = self.user_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        backup = path.with_suffix(".bak.json")
-        if path.exists() and (
-            not backup.exists() or date.fromtimestamp(backup.stat().st_mtime) != date.today()
-        ):
-            shutil.copy2(path, backup)  # 每天第一次存檔前留一份
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.user.to_json(), ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        t = time.perf_counter()
+        try:
+            self.store.daily_backup()  # 每天第一次存檔前留一份
+        except Exception:
+            log.exception("每日備份失敗")
+        n = self.store.save(self.user)
         self.dirty = False
         self.last_save = time.monotonic()
+        log.debug("存檔 %d 個鍵，%.1f ms", n, (time.perf_counter() - t) * 1000)
 
 
 class Server:
@@ -224,7 +206,7 @@ def main() -> None:
     sys.stdout = sys.stderr
     icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # 工作目錄是 PIME\monkime
     try:
-        shared = Shared.load(data_dir() / "user_model.json")
+        shared = Shared.load(data_dir() / "user_model.sqlite", legacy_json=data_dir() / "user_model.json")
         settings = Settings()
         server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
         server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
