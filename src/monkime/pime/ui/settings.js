@@ -382,6 +382,7 @@ function bind() {
   document.querySelectorAll(".chip[data-keys]").forEach(b => b.addEventListener("click", () => selKeys(b.dataset.keys)));
   $("#show-reading").addEventListener("change", e => setValue("show_reading", e.target.checked));
   $("#ctrl-punct").addEventListener("change", e => setValue("ctrl_punct", e.target.checked));
+  $("#symbols").addEventListener("change", e => setValue("symbols", e.target.checked));
   $("#mcp-enabled").addEventListener("change", e => { setValue("mcp_enabled", e.target.checked); $("#mcp-read-row").classList.toggle("off", !e.target.checked); });
   $("#mcp-read").addEventListener("change", e => setValue("mcp_read", e.target.checked));
   // 快捷鍵
@@ -448,6 +449,7 @@ function fillForm() {
   $("#sel-keys").value = v.sel_keys;
   $("#show-reading").checked = v.show_reading;
   $("#ctrl-punct").checked = v.ctrl_punct;
+  $("#symbols").checked = v.symbols;
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
   $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);

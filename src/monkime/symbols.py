@@ -7,27 +7,29 @@
 
 格式：符號<Tab>主要名稱<Tab>關鍵字（名稱之間逗號；關鍵字欄可省略）。
 
-比對分等級（數字小的排前面）：
-- EXACT：主要名稱完全相同（「箭頭」「讚」「thumbsup」）
-- CLOSE：模糊比對且很接近：中文照順序包含在名稱裡、蓋過大半（「右箭頭」→「朝右箭頭」、「約等於」→「約略等於」）；
-  英文是開頭（thumb → thumbs up）或差一個字母（arow → arrow）
-- KEYWORD：關鍵字完全相同（「哈哈」→ 😂、「臉」→ 上百個表情）
-- LOOSE：模糊比對但差比較多
+比對算一個分數（0～1 多一點，越大越前面），見 SymbolTable.lookup：
+- 名稱怎麼對到：完全相同 1.0；連續包含（「右箭頭」在「朝右箭頭」裡、thumb 是 thumbs up 的開頭）0.55～0.9、
+  照順序包含（「約等於」→「約略等於」）0.45～0.8，都依打的佔名稱多少；英文開頭佔不到一半的算弱（lol → lollipop）；
+  英文差一個字母（arow）0.8
+- 對到哪一欄：主要名稱 ×1、關鍵字 ×0.65（「哈哈」→ 😂），關鍵字對到越多符號（「臉」上百個）分數越低
+- 名稱多了否定字（「開心」對「不開心」）減半；同一個符號對到好幾個名稱，另外加一點
+選字清單裡，分數到 EARLY 的排在首選後面，其他排最後；使用者選過的符號另外加分（session 處理）。
 名稱不分大小寫，也接受加了「符號／號」或英文複數的說法。符號只出現在選字清單，不會被自動選成首選。
 """
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_left
 from pathlib import Path
 
 HERE = Path(__file__).parent
 BUILTIN = (HERE / "symbols.txt", HERE / "symbols_unicode.txt")
 _ZH_SUFFIXES = ("符號", "記號", "號", "標記", "標誌", "表情", "圖案")
-EXACT, CLOSE, KEYWORD, LOOSE = 0, 1, 2, 3
-CLOSE_COVER = 0.6  # 中文模糊比對：打的字數 / 名稱字數 到這個比例算 CLOSE
-_NEGATIONS = set("不沒非無未")  # 名稱多了否定字（「開心」對「不開心」）只算 LOOSE
-
+EARLY = 0.7  # 分數到這裡：排在首選後面
+EXACT = 0.95  # 主要名稱完全相同（單字首選時放第一頁最後的門檻）
+KEYWORD_WEIGHT = 0.65
+_NEGATIONS = set("不沒非無未")
 
 def _norm(name: str) -> str:
     return " ".join(name.lower().split())
@@ -59,8 +61,10 @@ class SymbolTable:
         self.primary: dict[str, list[str]] = {}
         self.keywords: dict[str, list[str]] = {}
         self.all_symbols: set[str] = set()
+        self._order: dict[str, int] = {}  # 表內順序（同分時，手寫表、常用的在前）
         for sym, names, kws in rows or []:
             self.all_symbols.add(sym)
+            self._order.setdefault(sym, len(self._order))
             for table, ns in ((self.primary, names), (self.keywords, kws)):
                 for n in ns:
                     lst = table.setdefault(_norm(n), [])
@@ -139,8 +143,8 @@ class SymbolTable:
             out.append(n[:-1])
         return out
 
-    def _fuzzy(self, q: str) -> list[tuple[str, int, float]]:
-        """[(名稱, 等級, 分數)]：分數越大越接近。"""
+    def _fuzzy(self, q: str) -> list[tuple[str, float]]:
+        """[(名稱, 比對品質)]：不含完全相同（另外算）。"""
         out = []
         if q.isascii():
             if len(q) < 3:
@@ -148,12 +152,13 @@ class SymbolTable:
             i = bisect_left(self._ascii, q)
             while i < len(self._ascii) and self._ascii[i].startswith(q):
                 n = self._ascii[i]
-                if n != q:
-                    out.append((n, CLOSE if len(q) / len(n) >= 0.5 else LOOSE, len(q) / len(n)))
+                if n != q:  # 開頭：打的佔不到一半（lol → lollipop）算弱
+                    cover = len(q) / len(n)
+                    out.append((n, (0.4 if cover >= 0.5 else 0.25) + 0.5 * cover))
                 i += 1
             if len(q) >= 4:
                 for L in (len(q) - 1, len(q), len(q) + 1):
-                    out += [(n, CLOSE, 0.9) for n in self._by_len.get(L, ()) if _edit1(q, n)]
+                    out += [(n, 0.8) for n in self._by_len.get(L, ()) if _edit1(q, n)]
             return out
         if len(q) < 2:
             return out
@@ -161,38 +166,48 @@ class SymbolTable:
         if not all(pools):
             return out
         for n in set.intersection(*pools):
-            if n != q and _is_subseq(q, n):
-                cover = len(q) / len(n)
-                close = cover >= CLOSE_COVER and not (set(n) - set(q)) & _NEGATIONS
-                out.append((n, CLOSE if close else LOOSE, cover))
+            if n == q:
+                continue
+            cover = len(q) / len(n)
+            if q in n:
+                quality = 0.55 + 0.35 * cover
+            elif _is_subseq(q, n):
+                quality = 0.45 + 0.35 * cover
+            else:
+                continue
+            if (set(n) - set(q)) & _NEGATIONS:
+                quality *= 0.5
+            out.append((n, quality))
         return out
 
-    def lookup(self, name: str) -> list[tuple[str, int]]:
-        """[(符號, 等級)]，依等級、接近程度排好，同一個符號只留最好的等級。"""
+    def _specific(self, name: str) -> float:
+        k = len(self.keywords.get(name, ()))
+        return 1.0 / (1.0 + 0.1 * math.log(max(k, 1)))
+
+    def lookup(self, name: str) -> list[tuple[str, float]]:
+        """[(符號, 分數)]，分數由大到小（同分照表內順序）。"""
         n = _norm(name)
         if not n:
             return []
         if n in self._memo:
             return self._memo[n]
-        hits: list[tuple[int, float, int, str]] = []  # (等級, -分數, 表內順序, 符號)
-        for v in self._variants(n):
-            for i, s in enumerate(self.primary.get(v, ())):
-                hits.append((EXACT, 0.0, i, s))
-            for i, s in enumerate(self.keywords.get(v, ())):
-                hits.append((KEYWORD, 0.0, i, s))
-        for fname, level, score in self._fuzzy(n):
-            for i, s in enumerate(self.primary.get(fname, ())):
-                hits.append((level, -score, i, s))
-            for i, s in enumerate(self.keywords.get(fname, ())):
-                hits.append((max(level, KEYWORD) if level == CLOSE else LOOSE, -score, i, s))
-        best: dict[str, int] = {}
-        for level, _, _, s in sorted(hits):
-            best.setdefault(s, level)
-        out = list(best.items())
+        matches = [(v, 1.0 if v == n else 0.97) for v in self._variants(n)] + self._fuzzy(n)
+        per_sym: dict[str, list[float]] = {}
+        for fname, quality in matches:
+            # 專一程度只算在關鍵字（主要名稱本來就是在講這個符號）
+            for table, weight in ((self.primary, 1.0), (self.keywords, KEYWORD_WEIGHT * self._specific(fname))):
+                for sym in table.get(fname, ()):
+                    per_sym.setdefault(sym, []).append(quality * weight)
+        scored = []
+        for sym, xs in per_sym.items():
+            xs.sort(reverse=True)
+            scored.append((sym, xs[0] + min(0.1, 0.05 * sum(xs[1:]))))
+        order = self._order
+        scored.sort(key=lambda t: (-round(t[1], 6), order.get(t[0], 1 << 30)))
         if len(self._memo) > 512:
             self._memo.clear()
-        self._memo[n] = out
-        return out
+        self._memo[n] = scored
+        return scored
 
-    def symbols(self, name: str, max_level: int = LOOSE) -> list[str]:
-        return [s for s, lv in self.lookup(name) if lv <= max_level]
+    def symbols(self, name: str, min_score: float = 0.0) -> list[str]:
+        return [s for s, sc in self.lookup(name) if sc >= min_score]

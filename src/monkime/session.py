@@ -300,43 +300,62 @@ class Session:
         self.candidates = cands
         self.highlight = 0
 
+    # 符號與 emoji 不能淹沒一般選字：第一頁最多 SYMBOLS_FIRST_PAGE 個、放在第一頁最後，其餘接在所有一般候選後面
+    show_symbols = True  # 設定 symbols（前端改）
+    SYMBOLS_FIRST_PAGE = 2
+    SYMBOLS_TAIL = 30
+
     def _add_symbols(self, cands: list[Segment], seg: Segment, raw: str) -> None:
-        """名稱對得到的特殊符號與 emoji（見 symbols.py 的比對等級）：
-        - 首選（兩個字以上）或打的英文：名稱相同或很接近的放首選後面（最多一頁），其餘放最後
-        - 首選是單字（度、讚）：名稱相同的放第一頁最後
-        - 關鍵字、差比較多的、其他同音詞的名稱：放最後"""
-        from .symbols import CLOSE, EXACT
+        """名稱對得到的符號與 emoji（分數見 symbols.py；選過的另外加分）。
+        - 第一頁最後：首選（兩個字以上）或打的英文對到、分數到 EARLY 的最多兩個；首選是單字（度、火）只放名稱相同的一個
+        - 其餘（關鍵字、差比較多的、其他同音詞的名稱）接在所有一般候選後面"""
+        if not self.show_symbols or not cands:
+            return
+        from .symbols import EARLY, EXACT
 
         table = self.engine.symbols
         table.refresh()
-        if not cands:
-            return
-        have = {c.text for c in cands}
-        early: list[str] = []
-        single: list[str] = []
-        late: list[str] = []
-
-        def put(bucket: list[str], sym: str) -> None:
-            if sym not in have:
-                have.add(sym)
-                bucket.append(sym)
-
+        bonus = self.user.symbol_bonus if self.user is not None else (lambda s: 0.0)
         top = cands[0].text
-        queries = [n for n in dict.fromkeys((top, raw)) if len(n) >= 2]
-        for q in queries:
-            for sym, level in table.lookup(q):
-                put(early if level <= CLOSE and len(early) < 9 else late, sym)
-        if len(top) == 1:
-            for sym, level in table.lookup(top):
-                put(single if level == EXACT and len(single) < 3 else late, sym)
-        for c in cands[1:10]:
-            for sym in table.symbols(c.text, EXACT):
-                put(late, sym)
+        scores: dict[str, float] = {}
+
+        def add(name: str, min_score: float = 0.0, scale: float = 1.0) -> None:
+            for sym, sc in table.lookup(name):
+                if sc >= min_score:
+                    sc = sc * scale + bonus(sym)
+                    if sc > scores.get(sym, -1.0):
+                        scores[sym] = sc
+
+        single_top = len(top) == 1
+        for q in dict.fromkeys((top, raw)):
+            if len(q) >= 2 or (q == top and single_top):
+                add(q)
+        for c in cands[1:10]:  # 同音詞的名稱：只收名稱相同的，分數打折
+            add(c.text, EXACT, 0.5)
+        have = {c.text for c in cands}
+        ranked = [s for s in sorted(scores, key=lambda s: -scores[s]) if s not in have]
+        from .learning import symbol_class
+
+        # 第一頁放幾個：依使用者習慣（emoji、其他符號分開；一直不選的就不放，見 UserModel.symbol_slots）
+        limit, threshold = (1, EXACT) if single_top else (self.SYMBOLS_FIRST_PAGE, EARLY)
+        user = self.user
+        slots = {c: (user.symbol_slots(c, limit) if user is not None else limit) for c in ("emoji", "symbol")}
+        if single_top:
+            slots = {c: min(n, 1) for c, n in slots.items()}
+        first: list[str] = []
+        for sym in ranked:
+            if scores[sym] < threshold or len(first) >= max(slots.values()):
+                break
+            if slots[symbol_class(sym)] > sum(symbol_class(f) == symbol_class(sym) for f in first):
+                first.append(sym)
+        if user is not None:
+            for c in {symbol_class(f) for f in first}:
+                user.symbol_shown(c)
+        late = [s for s in ranked if s not in first][: self.SYMBOLS_TAIL]
         mk = lambda t: Segment(seg.start, seg.end, t, "sym")  # noqa: E731
-        cands[1:1] = [mk(t) for t in early]
-        pos = min(8, len(cands))
-        cands[pos:pos] = [mk(t) for t in single]
-        cands.extend(mk(t) for t in late[:300])
+        pos = min(PAGE_SIZE - len(first), len(cands))
+        cands[pos:pos] = [mk(t) for t in first]
+        cands.extend(mk(t) for t in late)
 
     def close_candidates(self) -> None:
         self.candidates = None
@@ -348,8 +367,8 @@ class Session:
             return
         chosen = self.candidates[index]
         prev = self._prev_of(chosen)
-        # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段
-        for s in self.segments():
+        # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段。選符號不算（想要 🐎 不代表「馬」錯）
+        for s in self.segments() if chosen.kind != "sym" else ():
             if s.end > chosen.start and s.start < chosen.end and (s.start, s.end) not in self.manual:
                 if s.text != chosen.text and s.kind not in ("space", "raw", "code"):
                     self.rejected.append((prev, s))

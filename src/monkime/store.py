@@ -103,6 +103,8 @@ class UserStore:
         m.auto_words = set(meta.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in meta.get("term_sources", {}).items()}
         m.term_owned = set(meta.get("term_owned", []))
+        m.symbol_picks = dict(meta.get("symbol_picks", {}))
+        m.symbol_stats = {k: list(v) for k, v in meta.get("symbol_stats", {}).items()}
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         return m
@@ -136,6 +138,8 @@ class UserStore:
                 "auto_words": sorted(m.auto_words),
                 "term_sources": {w: sorted(p) for w, p in m.term_sources.items()},
                 "term_owned": sorted(m.term_owned),
+                "symbol_picks": m.symbol_picks,
+                "symbol_stats": m.symbol_stats,
             }
             db.executemany(
                 "INSERT OR REPLACE INTO meta VALUES (?, ?)",

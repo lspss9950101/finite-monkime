@@ -98,6 +98,11 @@ class Decayed:
             self.dirty.add(k)
 
 
+def symbol_class(sym: str) -> str:
+    """emoji 或其他符號（→、°）：兩種習慣分開算。"""
+    return "emoji" if "\ufe0f" in sym or any(ord(c) >= 0x1F000 for c in sym) else "symbol"
+
+
 class UserModel:
     """實作 engine.Scorer；另外提供使用者新詞（lexicon）。"""
 
@@ -123,6 +128,9 @@ class UserModel:
         # 專案用詞（MCP）：詞 -> 哪些專案加的；term_owned 是因為專案才新增的詞（移除專案時一起拿掉）
         self.term_sources: dict[str, set[str]] = {}
         self.term_owned: set[str] = set()
+        self.symbol_picks: dict[str, int] = {}  # 選過的符號與 emoji：次數（選字清單排序加分）
+        # 符號習慣（emoji、其他符號分開）：[在第一頁出現的次數, 選的次數]，決定第一頁放幾個（symbol_slots）
+        self.symbol_stats: dict[str, list[int]] = {}
         self.scope: Scope = ("", "")
         self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
         self._journal: list[tuple] | None = None
@@ -258,6 +266,9 @@ class UserModel:
         chars = 0
         for i, seg in enumerate(segments):
             if seg.kind in _SKIP_KINDS:
+                if seg.kind == "sym":
+                    self.symbol_picks[seg.text] = self.symbol_picks.get(seg.text, 0) + 1
+                    self.symbol_stats.setdefault(symbol_class(seg.text), [0, 0])[1] += 1
                 if prev is not None and is_punct(seg):
                     self._add(self.bi, (prev, seg.text), cfg.accept_weight)
                 prev = None if seg.kind == "space" else prev
@@ -348,6 +359,25 @@ class UserModel:
             self.prefixes.add(bases[:i])
         return True
 
+    def symbol_bonus(self, sym: str) -> float:
+        n = self.symbol_picks.get(sym, 0)
+        return min(0.45, 0.25 + 0.1 * math.log2(n)) if n else 0.0  # 選過一次就能排到前面
+
+    def symbol_slots(self, cls: str, default: int = 2) -> int:
+        """第一頁放幾個這類符號：一直沒選（出現 20 次、選不到 2%）就不放，常選就放三個。"""
+        shown, picks = self.symbol_stats.get(cls, (0, 0))
+        if shown >= 20 and picks < 0.02 * shown:
+            return 0
+        if picks >= 5 and picks >= 0.2 * shown:
+            return default + 1
+        return default
+
+    def symbol_shown(self, cls: str) -> None:
+        st = self.symbol_stats.setdefault(cls, [0, 0])
+        st[0] += 1
+        if st[0] > 400:  # 舊的習慣慢慢淡掉
+            st[0], st[1] = st[0] // 2, st[1] // 2
+
     def has_word(self, word: str) -> bool:
         return any(e.word == word for es in self.words.values() for e in es)
 
@@ -415,6 +445,7 @@ class UserModel:
         self.typo_word.remove(lambda k: k[0] == word)
         self.auto_words.discard(word)
         self.term_sources.pop(word, None)
+        self.symbol_picks.pop(word, None)
         self.term_owned.discard(word)
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
@@ -445,6 +476,8 @@ class UserModel:
             "auto_words": sorted(self.auto_words),
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
+            "symbol_picks": self.symbol_picks,
+            "symbol_stats": self.symbol_stats,
         }
 
     @classmethod
@@ -465,6 +498,8 @@ class UserModel:
         m.auto_words = set(data.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
         m.term_owned = set(data.get("term_owned", []))
+        m.symbol_picks = dict(data.get("symbol_picks", {}))
+        m.symbol_stats = {k: list(v) for k, v in data.get("symbol_stats", {}).items()}
         return m
 
     def save(self, path: str | Path) -> None:

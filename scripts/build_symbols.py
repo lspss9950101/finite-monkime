@@ -5,6 +5,7 @@
 來源（Unicode License v3，可以隨產品散布，授權全文一起放在 symbols_unicode.LICENSE）：
 - CLDR annotations／annotationsDerived（cldr-json）：每個符號的名稱（tts）與關鍵字
 - emoji-test.txt：把 emoji 補成完整形式（加 U+FE0F，才會顯示成彩色 emoji 而不是文字符號）
+- GitHub gemoji（MIT）：大家熟悉的英文短名（smile、joy、+1、tada、fire，Slack、Discord 也用），當主要名稱；tags 當關鍵字
 
 輸出一行一個符號：符號<Tab>主要名稱（逗號分隔）<Tab>關鍵字（逗號分隔）。
 主要名稱在選字清單排在前面；關鍵字（例如「臉」對到上百個 emoji）排在最後。
@@ -31,6 +32,8 @@ SOURCES = {
     "emoji-test.txt": "https://unicode.org/Public/emoji/latest/emoji-test.txt",
     "LICENSE": "https://raw.githubusercontent.com/unicode-org/cldr-json/main/LICENSE",
     "package.json": f"{CLDR}/cldr-annotations-full/package.json",
+    "gemoji.json": "https://raw.githubusercontent.com/github/gemoji/master/db/emoji.json",
+    "gemoji-LICENSE": "https://raw.githubusercontent.com/github/gemoji/master/LICENSE",
 }
 SKIN = re.compile("[\U0001f3fb-\U0001f3ff]")
 # 打得出來的名稱：中文字、英數、空白與少數連接符號
@@ -109,6 +112,12 @@ def main() -> None:
     zh, en = annotations(args.cache, "zh"), annotations(args.cache, "en")
     full, order = qualified(args.cache)
     rank = {s: i for i, s in enumerate(order)}
+    gemoji: dict[str, tuple[list[str], list[str]]] = {}
+    for e in json.loads((args.cache / "gemoji.json").read_text(encoding="utf-8")):
+        aliases = []
+        for a in e.get("aliases", []):  # ok_hand → ok_hand、ok hand、okhand
+            aliases += [a, a.replace("_", " "), a.replace("_", "")]
+        gemoji[e["emoji"].replace("\ufe0f", "")] = (aliases, e.get("tags", []))
     rows = []
     for sym in zh.keys() | en.keys():
         if SKIN.search(sym):
@@ -116,7 +125,12 @@ def main() -> None:
         shown = full.get(sym.replace("️", ""), sym)
         zp, zk = names_from(zh.get(sym), english=False)
         ep, ek = names_from(en.get(sym), english=True)
-        primary, keywords = zp + ep, zk + ek
+        ga, gt = gemoji.get(sym.replace("\ufe0f", ""), ([], []))
+        seen = {x.lower() for x in zp + ep}
+        ga = [a for a in dict.fromkeys(ga) if a.lower() not in seen]
+        primary = zp + ga + ep
+        seen |= {x.lower() for x in ga}
+        keywords = [k for k in dict.fromkeys(zk + ek + gt) if k.lower() not in seen]
         if primary or keywords:
             rows.append((rank.get(shown, -1), ord(sym[0]), shown, primary, keywords))
     # 非 emoji 的符號照碼位排在前面，emoji 照標準順序（表情、人、動物…）
@@ -124,11 +138,17 @@ def main() -> None:
     version = json.loads((args.cache / "package.json").read_text(encoding="utf-8"))["version"]
     header = (
         f"# Unicode CLDR {version} 的符號與 emoji 名稱（台灣正體中文＋英文），由 scripts/build_symbols.py 產生，不要手改\n"
-        "# Copyright © 1991-2024 Unicode, Inc. Unicode License v3，見 symbols_unicode.LICENSE\n"
+        "# Copyright © 1991-2024 Unicode, Inc.（Unicode License v3）；英文短名來自 GitHub gemoji（MIT）。授權見 symbols_unicode.LICENSE\n"
         "# 格式：符號<Tab>主要名稱<Tab>關鍵字\n"
     )
     OUT.write_text(header + "".join(f"{s}\t{','.join(p)}\t{','.join(k)}\n" for _, _, s, p, k in rows), encoding="utf-8")
-    LICENSE_OUT.write_bytes((args.cache / "LICENSE").read_bytes())
+    LICENSE_OUT.write_bytes(
+        b"symbols_unicode.txt combines Unicode CLDR annotations and emoji-test.txt (Unicode License v3)\n"
+        b"with GitHub gemoji aliases and tags (MIT License). Both notices follow.\n\n"
+        + (args.cache / "LICENSE").read_bytes()
+        + b"\n\n---------------------------------------------------------------------\n\ngemoji\n\n"
+        + (args.cache / "gemoji-LICENSE").read_bytes()
+    )
     print(f"{OUT.relative_to(ROOT)}：{len(rows)} 個符號（{sum(r[0] >= 0 for r in rows)} 個 emoji）")
 
 
