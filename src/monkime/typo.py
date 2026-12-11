@@ -102,8 +102,10 @@ class TypoConfig:
 
 
 class TypoTable:
-    def __init__(self, syllables: set[str], config: TypoConfig | None = None):
+    def __init__(self, syllables: set[str], config: TypoConfig | None = None, popularity: dict[str, float] | None = None):
+        """popularity：音節多常見（同成本的校正先留常見的：ㄨ 少打 ㄛ 時要留 ㄨㄛ「我」）。"""
         self.config = cfg = config or TypoConfig()
+        pop = popularity or {}
         table: dict[str, dict[str, tuple[float, TypoDesc]]] = {}
 
         def add(typed: str, base: str, cost: float, desc: TypoDesc) -> None:
@@ -139,7 +141,10 @@ class TypoTable:
                     add(s[:i] + wrong + s[i:], base, cfg.overwrite, ("over", ch, wrong))
 
         self.table: dict[str, list[tuple[str, float, TypoDesc]]] = {
-            typed: sorted(((b, c, d) for b, (c, d) in cands.items()), key=lambda x: x[1])[: cfg.max_per_typed]
+            # 依成本，同成本依音節多常見，再依音節本身：結果固定（以前同成本的順序看 set 的雜湊，每次啟動都不同）
+            typed: sorted(((b, c, d) for b, (c, d) in cands.items()), key=lambda x: (x[1], -pop.get(x[0], 0.0), x[0]))[
+                : cfg.max_per_typed
+            ]
             for typed, cands in table.items()
         }
         self.max_typed_len = max((len(t) for t in self.table), default=0)

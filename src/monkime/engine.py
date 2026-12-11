@@ -122,7 +122,11 @@ class Engine:
         self.config = config or EngineConfig()
         from .typo import TypoTable
 
-        self.typos = TypoTable(dictionary.syllables)
+        popularity: dict[str, float] = {}  # 音節多常見：這個讀音的單字頻率總和
+        for bases, entries in dictionary.by_bases.items():
+            if len(bases) == 1:
+                popularity[bases[0]] = popularity.get(bases[0], 0.0) + sum(e.freq for e in entries)
+        self.typos = TypoTable(dictionary.syllables, popularity=popularity)
         from .symbols import SymbolTable
 
         self.symbols = SymbolTable.load()  # 特殊符號（選字清單用；server 會換成含使用者表的版本）
