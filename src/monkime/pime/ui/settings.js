@@ -263,7 +263,7 @@ function problemText(p) {
 async function loadStats() {
   const cards = $("#stat-cards"), vers = $("#stat-versions"), probs = $("#stat-problems");
   if (!S.online) {
-    cards.innerHTML = "";
+    cards.innerHTML = ""; $("#stat-typo").textContent = "";
     vers.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法，這裡就會顯示打字狀況。</div>`;
     probs.innerHTML = `<div class="empty">—</div>`; $("#stat-ratings").innerHTML = ""; return;
   }
@@ -277,6 +277,9 @@ async function loadStats() {
     card(num(w.keys_per_char, 2), "每字按鍵", `全部 ${num(all.keys_per_char, 2)}`),
     card(w.sentences || 0, "最近 7 天句數", `全部 ${all.sentences || 0}`),
   ].join("");
+  const ty = sm.typo || {};
+  $("#stat-typo").textContent = ty.rate == null ? "" :
+    `打錯校正：最近約 ${pct(ty.rate)} 的字是打錯再校正的，校正成本 × ${num(ty.scale, 2)}（打得越準越不會亂改，打得亂就放寬；重開輸入法從 × 1 開始）`;
   vers.innerHTML = sm.versions.length ? sm.versions.slice().reverse().map(v => `<div class="tr vrow">
       <div><b class="mono">${esc(v.key)}</b>${v.key === sm.version ? ' <span class="kind">目前</span>' : ""}<div class="meta">${esc(v.first_day)}${v.last_day !== v.first_day ? " ～ " + esc(v.last_day) : ""}</div></div>
       <span class="meta">${v.sentences} 句</span><span class="meta">首選 ${pct(v.first_ok_rate)}</span><span class="meta">每句修正 ${num(v.edits_per_sentence, 2)}</span></div>`).join("")

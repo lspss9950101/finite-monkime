@@ -351,6 +351,8 @@ class Api:
     def stats_summary(self, days: int = 30) -> dict:
         out = self.shared.typing_log.summary(days=max(1, min(int(days), 365)))
         out["enabled"] = self.settings.typing_log
+        rate = getattr(self.shared.engine, "typo_rate", None)
+        out["typo"] = {"scale": self.shared.engine.typo_scale, "rate": rate.rate if rate is not None else None}
         return out
 
     def stats_problems(self, limit: int = 50, kind: str | None = None) -> list[dict]:

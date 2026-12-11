@@ -70,6 +70,7 @@ class Session:
     _rep: Report = field(default_factory=Report)
     _seg_snapshot: list[tuple[int, int, str]] | None = None  # 第一次改分段前的自動分段
     _resize_span: tuple[int, int] | None = None
+    _n_reverted: int = 0  # 這句被換掉的校正（給 engine.typo_rate）
 
     # ---- 查詢 ----
 
@@ -471,6 +472,7 @@ class Session:
             self._problem("pick_far", f"{keys}→{chosen.text}",
                           {"keys": keys, "reading": keys_to_display(keys), "auto": auto, "final": chosen.text, "rank": index + 1})
         if any(s.typo for s in replaced):
+            self._n_reverted += 1
             descs = [list(d) for s in replaced for d in s.typo]
             self._problem("reverted_correction", f"{keys}:{auto}→{chosen.text}",
                           {"keys": keys, "reading": keys_to_display(keys), "auto": auto, "final": chosen.text, "typo": descs})
@@ -537,6 +539,10 @@ class Session:
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
         # 先依「送出前」的習慣決定輸出，再學習
         record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context)
+        rate = getattr(self.engine, "typo_rate", None)
+        if rate is not None:  # 最近的打錯率：調整校正成本
+            zh = [s for s in segs if s.kind == "zh"]
+            rate.observe(sum(len(s.reading) for s in zh), sum(len(s.typo) for s in zh), self._n_reverted)
         if self.report_sink is not None:
             self._finish_report(segs, record.text)
         if self.user is not None:
@@ -667,6 +673,7 @@ class Session:
 
     def reset(self) -> None:
         self._rep = Report()
+        self._n_reverted = 0
         self._seg_snapshot = None
         self._resize_span = None
         self.retyped_from = []
