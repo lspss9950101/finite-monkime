@@ -346,14 +346,14 @@ class MonkimeService:
             s.cancel()
         elif action == "backspace":
             s.backspace()
-        elif action == "caret_left":  # 插入點一次移一個字；Ctrl 一次一個詞
+        elif action == "caret_left":  # 插入點一次移一個詞；Ctrl 一次一個字
             s.caret_left()
         elif action == "caret_right":
             s.caret_right()
-        elif action == "caret_word_left":
-            s.caret_left(word=True)
-        elif action == "caret_word_right":
-            s.caret_right(word=True)
+        elif action == "caret_char_left":
+            s.caret_left(word=False)
+        elif action == "caret_char_right":
+            s.caret_right(word=False)
         elif action == "shrink":
             s.shrink()
         elif action == "extend":

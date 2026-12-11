@@ -186,7 +186,8 @@ class Session:
         self.manual = {move(a, b) for a, b in self.manual if keep(a, b)}
 
     def backspace(self) -> None:
-        """刪前一個字：打完聲調的音節整個刪（像一般注音）；還在打的音節（最後沒有聲調鍵）一鍵一鍵刪。"""
+        """在最後面：刪前一個字，打完聲調的音節整個刪（像一般注音），還在打的音節（最後沒有聲調鍵）一鍵一鍵刪。
+        在句中：插入點在詞的邊界（方向鍵停的地方）刪前一個詞；用 Ctrl+方向鍵停在詞中間時刪一個字。"""
         if not self.keys:
             return
         if not self._backspacing:
@@ -198,7 +199,11 @@ class Session:
         if self.caret is None and self.keys[at - 1] not in KEY_TO_TONE:
             start = at - 1  # 打到一半的音節、英文：一個鍵
         else:
-            start = max(u for u in self.units() if u < at)
+            bounds = self._word_bounds()
+            if self.caret is not None and at in bounds:
+                start = max(b for b in bounds if b < at)
+            else:
+                start = max(u for u in self.units() if u < at)
             if self.caret is None:
                 self._rep.retypes += 1
             else:
@@ -206,12 +211,14 @@ class Session:
         self._delete(start, at)
 
     def delete_forward(self) -> None:
-        """Delete：刪掉插入點後面的音節。"""
+        """Delete：刪掉插入點後面的詞（在詞中間時刪一個字）。"""
         at = self.caret_pos()
         if at >= len(self.keys):
             return
         self._rep.mid_deletes += 1
-        self._delete(at, min(u for u in self.units() if u > at))
+        bounds = self._word_bounds()
+        stops = bounds if at in bounds else self.units()
+        self._delete(at, min(u for u in stops if u > at))
 
     def _delete(self, start: int, end: int) -> None:
         if start > 0 and end < len(self.keys):
@@ -232,18 +239,18 @@ class Session:
                 self.constraints.append(Constraint(seg.start, seg.end, seg.text))
 
     def _word_bounds(self) -> list[int]:
-        """插入點用方向鍵移動時停的位置：分段（詞）邊界。刪除則是一次一個音節（units）。"""
+        """插入點用方向鍵移動時停的位置：分段（詞）邊界。句中的退格／Delete 也一次一個詞。"""
         return sorted({0, len(self.keys), *(b for seg in self.segments() for b in (seg.start, seg.end))})
 
-    def caret_left(self, word: bool = False) -> None:
-        """一次一個字（中文一個音節）；word=True 一次一個詞。"""
+    def caret_left(self, word: bool = True) -> None:
+        """一次一個詞（分段）；word=False 一次一個字（中文一個音節）。"""
         at = self.caret_pos()
         before = [u for u in (self._word_bounds() if word else self.units()) if u < at]
         if before:
             self._set_caret(before[-1])
             self.candidates = None
 
-    def caret_right(self, word: bool = False) -> None:
+    def caret_right(self, word: bool = True) -> None:
         at = self.caret_pos()
         after = [u for u in (self._word_bounds() if word else self.units()) if u > at]
         if after:
