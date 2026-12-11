@@ -20,6 +20,7 @@
       <span class="brand-name">有限猴子<small>輸入法</small></span>
     </div>
     <div class="nav" id="nav">
+      <button data-page="setup"><svg viewBox="0 0 20 20"><path d="M10 3.5l1.6 3.6 3.9.4-2.9 2.6.8 3.9L10 12l-3.4 2 .8-3.9-2.9-2.6 3.9-.4z"/></svg>快速設定</button>
       <button data-page="tutorial"><svg viewBox="0 0 20 20"><path d="M4 16V4h9l-1.5 3L13 10H4"/></svg>新手教學<span class="nav-badge" id="nav-stars"></span></button>
       <button data-page="look"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><circle cx="7.5" cy="8" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="13" cy="11.5" r="1"/></svg>外觀</button>
       <button data-page="input"><svg viewBox="0 0 20 20"><rect x="2.5" y="5.5" width="15" height="9" rx="1.5"/><path d="M5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6.5 11.5h7"/></svg>輸入</button>
@@ -35,6 +36,14 @@
 
   <main class="main">
     <!-- 新手教學 -->
+    <section class="page" id="page-setup">
+      <header class="head"><div><h1>快速設定</h1><p class="lead">回答幾個關於打字習慣的問題，幫你挑合適的設定。最後會列出要改什麼，確認了才套用；之後隨時可以重做。</p></div>
+        <div class="actions"><button class="btn ghost" id="setup-skip">略過</button></div></header>
+      <div class="setup-steps" id="setup-steps"></div>
+      <div class="setup-card" id="setup-card"></div>
+      <div class="setup-nav"><button class="btn ghost" id="setup-back">上一題</button><button class="btn primary" id="setup-next">下一題</button></div>
+    </section>
+
     <section class="page" id="page-tutorial">
       <header class="head">
         <div>

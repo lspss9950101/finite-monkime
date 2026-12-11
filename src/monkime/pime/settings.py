@@ -17,6 +17,7 @@
 | ask_rating | true | 出了嚴重問題（刪掉重打、改分段…）時在游標旁問「影響大嗎？」，F1 很卡、F2 還好、F3 這類別再問；按別的鍵或 10 秒沒回答就消失。一開始問得多，回答或忽略後越問越少，只問還不確定感受的問題 |
 | typo_off | [] | 關掉的打錯校正：neighbor（隔壁鍵）、delete（漏打）、insert（多打）、swap（顛倒）、overwrite（先錯再對）、tone（聲調）、fuzzy（模糊音） |
 | fuzzy_off | [] | 關掉的模糊音組合："ㄣㄥ"、"ㄓㄗ"、"ㄔㄘ"、"ㄕㄙ"、"ㄈㄏ"、"ㄌㄋ"、"ㄢㄤ" |
+| setup_done | false | 做過（或略過）設定視窗的「快速設定」；false 時第一次打開設定視窗會先進問答 |
 | default_mode | "zh" | 沒切換過模式的程式從中文（"zh"）還是英數（"en"）開始 |
 | spell_tab | true | 英數模式：打錯的英文字在小視窗顯示修正，Tab 直接替換（需要 finite-monkime 版 DLL） |
 | sel_keys | "123456789" | 選字鍵 |
@@ -68,6 +69,7 @@ class Settings:
     typo_off: list = field(default_factory=list)  # 關掉的打錯校正種類（typo.TYPO_KINDS 的鍵）
     fuzzy_off: list = field(default_factory=list)  # 關掉的模糊音組合（"ㄣㄥ"）
     default_mode: str = "zh"  # 沒記過模式的程式從中文（zh）或英數（en）開始
+    setup_done: bool = False  # 做過（或略過）設定視窗的「快速設定」問答
     # 按住選字的鍵。TSF 不會把 Alt 送給輸入法，server 裝了鍵盤攔截（althook）時改成 F24（不開放設定）
     pick_key: int = VK_MENU
     version: int = 0  # 每次從檔案套用新設定就加一；service 用來判斷要不要重送外觀
@@ -148,7 +150,7 @@ def merge(base: dict, over: dict) -> dict:
 USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "ask_rating",
-    "typo_off", "fuzzy_off", "default_mode",
+    "typo_off", "fuzzy_off", "default_mode", "setup_done",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -162,7 +164,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "mcp_enabled", "mcp_read", "typing_log", "ask_rating"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "setup_done"):
         return isinstance(value, bool)
     if key == "typo_off":
         from ..typo import TYPO_KINDS
