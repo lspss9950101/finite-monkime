@@ -296,8 +296,33 @@ class Session:
         raw = self.keys[seg.start : seg.end]
         if raw.strip() and all(c.text != raw for c in cands):
             cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
+        self._add_symbols(cands, seg, raw)
         self.candidates = cands
         self.highlight = 0
+
+    def _add_symbols(self, cands: list[Segment], seg: Segment, raw: str) -> None:
+        """名稱對得到的特殊符號。首選（或打的英文）是兩個字以上的名稱：放在首選後面；
+        單字名稱（度、乘）：放在第一頁最後；其他同音詞對到的：放最後。"""
+        table = self.engine.symbols
+        table.refresh()
+        if not cands:
+            return
+        have = {c.text for c in cands}
+
+        def take(names) -> list[Segment]:
+            out = [Segment(seg.start, seg.end, t, "sym") for t in table.for_names(names) if t not in have]
+            have.update(c.text for c in out)
+            return out
+
+        top = cands[0].text
+        names = [n for n in (top, raw) if len(n) >= 2]
+        early = take(names)
+        single = take([top] if len(top) == 1 else [])
+        rest = take(c.text for c in cands[1:20])
+        cands[1:1] = early
+        pos = min(8, len(cands))
+        cands[pos:pos] = single
+        cands.extend(rest)
 
     def close_candidates(self) -> None:
         self.candidates = None

@@ -48,6 +48,11 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 移除：`uv run python scripts/install_pime.py --uninstall`（使用者資料保留在 `%APPDATA%\finite-monkime`）。
 更新 PIME 後要重跑安裝腳本（PIME 安裝程式會覆蓋 `backends.json`）。
 
+## 特殊符號
+
+打符號的名稱再開選字清單（↓），符號就在清單裡：「箭頭」→ → ← ⇒…、「度」→ °、「約等於」→ ≈、`arrow`、`check` → ✓。
+內建的表在 `src/monkime/symbols.txt`；自己的表放在資料夾的 `symbols.txt`（格式一樣：`符號<Tab>名稱,名稱`），排在內建的前面，存檔就生效。
+
 ## 設定視窗
 `uv run python -m monkime.pime.settings_ui [--page 教學]`：新手教學（八關互動練習，照著打、過關拿星星）、外觀（含淺色／深色即時預覽、進階的 style 參數）、輸入、
 各程式的中英模式、Agent（MCP 開關）、資料（匯出入、備份還原、重設）、診斷（DLL 版本、記錄）。
