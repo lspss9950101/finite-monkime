@@ -239,3 +239,17 @@ def test_toneless_then_first_tone(engine, keys, expected):
 ])
 def test_neutral_tone_typo(engine, keys, expected):
     assert engine.convert(keys)[0].text == expected
+
+
+def test_real_reranker_packed_matches_single():
+    from monkime.rerank import Reranker
+
+    r = Reranker.load()
+    if r is None:
+        pytest.skip("沒有重排模型或 onnxruntime")
+    ctx = "數學是研究數量、結構以及空間等概念及其變化的一門學科，"
+    cands = ["屬於形式科學的一種", "屬於形式科學地一種", "屬於型式科學的一種", "屬於刑事科學的一種"]
+    packed = r.scores(ctx, cands)
+    alone = [r.scores(ctx, [c])[0] for c in cands]
+    assert max(abs(a - b) for a, b in zip(packed, alone)) < 0.5  # int8 量化：排法不同有小誤差
+    assert max(range(4), key=packed.__getitem__) == 0

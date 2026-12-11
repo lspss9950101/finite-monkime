@@ -215,7 +215,9 @@ def main(argv: list[str] | None = None) -> None:
 
     rr = None if args.no_rerank else Reranker.load()
     if rr is not None:
-        print("（使用候選重排模型 data/reranker/）")
+        from .rerank import DEFAULT_MODEL
+
+        print(f"（使用候選重排模型 {DEFAULT_MODEL.relative_to(DEFAULT_MODEL.parents[2])}）")
     engine = Engine(d, en, EngineConfig(typo=not args.no_typo, code=not args.no_code), lm=lm, reranker=rr)
 
     tokens = None
