@@ -73,3 +73,11 @@ def test_project_scan_and_english_words(tmp_path):
     for k in "pime2k7dll":
         s.type(k)
     assert s.text == "pime的dll"
+
+
+def test_untoned_zhi_syllable_is_not_overwrite_typo():
+    from monkime import Dictionary, Engine, EnglishLexicon
+
+    e = Engine(Dictionary.load(), EnglishLexicon.load())
+    assert e.convert("tz0", n=1)[0].text == "吃飯"  # ㄔㄈㄢ：不是「ㄔ打錯、蓋成 ㄈ」
+    assert e.convert("gc.", n=1)[0].text == "時候"
