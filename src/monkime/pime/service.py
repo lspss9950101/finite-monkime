@@ -108,8 +108,6 @@ class MonkimeService:
         self._reply: dict = {}
         # 自動提問（askrate.py）：顯示中的問題；on_answer(問題, 回答) 由 Server 設定
         self._ask = None
-        self._fg_ctx = None  # 上次看到的前景程式（終端機分 agent 分頁）；變了就套用那裡記住的中英模式
-        self._icon_pending = False
         self._hide_pending = False  # filterKeyDown 的回覆 PIME 不套用：關訊息要等下一個會套用的回覆
         self.on_answer: Callable | None = None
 
@@ -164,9 +162,6 @@ class MonkimeService:
             success = False
         reply = self._reply
         self._reply = {}
-        if self._icon_pending and method in ("onKeyDown", "onKeyUp") and self.icon_dir:
-            reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
-            self._icon_pending = False
         if self._hide_pending and method in ("onKeyDown", "onKeyUp"):
             # 提問結束要關訊息。filterKeyDown 的回覆 PIME 不套用，所以等到 on 的回覆；
             # PIME 先顯示再關閉，同一個回覆有新訊息（回答的謝謝、新的提問）時不能關，新訊息本來就會取代
@@ -201,8 +196,7 @@ class MonkimeService:
         self._ui_version = self.cfg.version
         self._window = ""
         if self.modes is not None and self.app_lookup is not None and not self.composing:
-            self._fg_ctx = self.app_lookup()
-            remembered = self.modes.get(self._fg_ctx)  # 這個程式上次用的模式
+            remembered = self.modes.get(self.app_lookup())  # 這個程式上次用的模式
             self.english = remembered if remembered is not None else self.cfg.default_mode == "en"
         if self.icon_dir:
             self._reply["addButton"] = [{
@@ -273,7 +267,6 @@ class MonkimeService:
         if g == "toggle_english":
             return True
         if not self.composing:
-            self._check_context()
             if g == "undo_learn" and self._just_committed:
                 return True
             if self.english or ev.toggled(VK_CAPITAL):
@@ -518,21 +511,6 @@ class MonkimeService:
         """離開輸入法、關閉鍵盤：組字結束後文字會留在文件裡；不學習（使用者沒有確認過）。"""
         self.s.reset()
         self.page = 0
-
-    def _check_context(self) -> None:
-        """同一個視窗裡換了情境（終端機從 shell 分頁切到 agent 分頁）時，沒有 onActivate：在下一個按鍵時套用記住的模式。"""
-        if self.modes is None or self.app_lookup is None:
-            return
-        ctx = self.app_lookup()
-        if self._fg_ctx is None or ctx == self._fg_ctx:
-            self._fg_ctx = ctx
-            return
-        self._fg_ctx = ctx
-        remembered = self.modes.get(ctx)
-        english = remembered if remembered is not None else self.cfg.default_mode == "en"
-        if english != self.english:
-            self.english = english
-            self._icon_pending = True  # filterKeyDown 的回覆 PIME 不套用：下一個 on 回覆再換圖示
 
     def _toggle_english(self, notify: bool = True) -> None:
         if self.composing:

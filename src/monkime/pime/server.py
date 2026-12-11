@@ -160,7 +160,7 @@ class Server:
             Session(sh.engine, sh.user),
             settings=self.settings,
             icon_dir=self.icon_dir,
-            app_lookup=winctx.foreground_context,
+            app_lookup=winctx.foreground_app,
             on_commit=sh.mark_dirty,
             modes=self.modes,
         )

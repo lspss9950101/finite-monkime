@@ -220,7 +220,7 @@ function addBind(id, combo) {
 function renderModes() {
   const apps = Object.entries(S.modes);
   $("#modes").innerHTML = apps.length ? apps.map(([app, m]) =>
-    `<div class="tr"><span class="name">${esc(app.endsWith(":agent") ? app.slice(0, -6) + "（agent 分頁）" : app)}</span><span class="seg" data-app="${esc(app)}"><button data-v="zh" class="${m === "zh" ? "on" : ""}">中文</button><button data-v="en" class="${m === "en" ? "on" : ""}">英數</button></span><button class="btn ghost small" data-forget="${esc(app)}">忘記</button></div>`).join("")
+    `<div class="tr"><span class="name">${esc(app)}</span><span class="seg" data-app="${esc(app)}"><button data-v="zh" class="${m === "zh" ? "on" : ""}">中文</button><button data-v="en" class="${m === "en" ? "on" : ""}">英數</button></span><button class="btn ghost small" data-forget="${esc(app)}">忘記</button></div>`).join("")
     : `<div class="empty">還沒有記錄。在某個程式裡切換過中英模式就會出現在這裡。</div>`;
 }
 
