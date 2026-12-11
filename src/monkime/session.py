@@ -486,6 +486,11 @@ class Session:
                 (i for i in range(PAGE_SIZE, len(cands)) if all(c.kind == "sym" for c in cands[i:])), len(cands)
             )
             cands.insert(tail, Segment(seg.start, seg.end, zhuyin, "zhuyin"))
+        if seg.kind in ("zhuyin", "sym", "raw") and cands and cands[0].text != seg.text:
+            # 換成了注音、照打的按鍵或符號：目前的文字放第一個（跟一般分段一樣「第一個＝現在的」；
+            # 不然按住 Alt 選字時反白停在第一個會被當成沒動，選不回原本的中文）
+            cur = next((i for i, c in enumerate(cands) if c.text == seg.text), None)
+            cands.insert(0, cands.pop(cur) if cur is not None else seg)
         self.candidates = cands
         self.highlight = 0
 

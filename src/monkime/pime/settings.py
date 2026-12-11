@@ -122,15 +122,16 @@ def default_style(accent: str, theme: str = "system") -> dict:
             "hilite": mix(accent, light_bg, 14), "accent": accent,
             # 組字區（程式自己畫；null = 用程式的顏色）：還沒確認的字是淡主題色底，目前分段是主題色底白字。
             # 字色要明確給：Windows Terminal 只在字色和底色都有給時才套用（只給底色會整組忽略）；
-            # 組字區跟著系統的程式深淺色（DLL 的 ApplyCompositionStyle），所以字色和程式的背景配得上
-            "compBg": mix(accent, "#ffffff", 22), "compText": "#1a1a1a", "compLine": None,
-            "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
+            # 組字區跟著系統的程式深淺色（DLL 的 ApplyCompositionStyle），所以字色和程式的背景配得上。
+            # 底線也是主題色：有畫底色的程式裡融進色塊看不出來；Chrome 這類不畫底色的（DLL 也不給字色）就靠底線
+            "compBg": mix(accent, "#ffffff", 22), "compText": "#1a1a1a", "compLine": accent,
+            "targetBg": accent, "targetText": "#ffffff", "targetLine": accent,
         },
         "dark": {
             "bg": dark_bg, "border": "#464646", "text": "#ffffff", "subtext": "#a0a0a0",
             "hilite": mix(accent, dark_bg, 25), "accent": mix(accent, "#ffffff", 80),
-            "compBg": mix(accent, "#1e1e1e", 40), "compText": "#f0f0f0", "compLine": None,
-            "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
+            "compBg": mix(accent, "#1e1e1e", 40), "compText": "#f0f0f0", "compLine": mix(accent, "#ffffff", 80),
+            "targetBg": accent, "targetText": "#ffffff", "targetLine": mix(accent, "#ffffff", 80),
         },
         # 候選視窗（96 DPI 的像素，會隨螢幕縮放）
         "margin": 4, "padX": 10, "padY": 4, "rowSpacing": 2, "colSpacing": 2, "selKeyGap": 8,
@@ -140,7 +141,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "windowGap": 4,  # 候選視窗和文字的間距
         "msgPadX": 10, "msgPadY": 5,
         # 組字區的線：0 無、1 實線、2 點、3 虛線、4 波浪
-        "compLineStyle": 0, "compLineBold": False, "targetLineStyle": 0, "targetLineBold": False,
+        "compLineStyle": 3, "compLineBold": False, "targetLineStyle": 1, "targetLineBold": True,
     }
 
 

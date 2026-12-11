@@ -221,7 +221,7 @@ index feb9813..2579a71 100644
  
  private:
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..c52d2f0 100644
+index 3e09587..54ee1d4 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -20,6 +20,7 @@
@@ -232,12 +232,38 @@ index 3e09587..c52d2f0 100644
  #include <string>
  #include <fstream>
  #include <cstring>
-@@ -44,10 +45,52 @@ const GUID g_textServiceClsid =
+@@ -44,10 +45,79 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
 +// finite-monkime：目前分段（主題色底、白字）。底線常被候選視窗蓋住或被程式覆寫，底色最醒目（有些程式會塗滿整個行高）
 +static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
++
++// finite-monkime：Chromium 系的程式（Chrome、Edge、WebView2、Electron）不畫組字的底色（一律透明），
++// 只照輸入法給的字色、底線畫。所以在這些程式裡不給字色（白字在淺色網頁上會看不見），只靠底線
++bool IsChromiumHost() {
++    static int cached = -1;
++    if (cached < 0) {
++        cached = 0;
++        if (GetModuleHandleW(L"chrome_elf.dll") || GetModuleHandleW(L"msedge_elf.dll")) {
++            cached = 1;
++        } else {
++            wchar_t path[MAX_PATH] = {};
++            GetModuleFileNameW(nullptr, path, MAX_PATH);
++            const wchar_t* name = PathFindFileNameW(path);
++            static const wchar_t* hosts[] = { L"chrome.exe", L"msedge.exe", L"msedgewebview2.exe", L"brave.exe",
++                L"vivaldi.exe", L"opera.exe", L"code.exe", L"cursor.exe", L"discord.exe", L"slack.exe",
++                L"obsidian.exe", L"notion.exe", L"teams.exe", L"ms-teams.exe" };
++            for (const wchar_t* h : hosts) {
++                if (_wcsicmp(name, h) == 0) {
++                    cached = 1;
++                    break;
++                }
++            }
++        }
++    }
++    return cached == 1;
++}
 +
 +} // namespace
 +
@@ -248,7 +274,8 @@ index 3e09587..c52d2f0 100644
 +    const ImeStyle& st = GetImeStyle();
 +    const ImePalette& p = AppsAreDark() ? st.dark : st.light;
 +    const ImeStyle& style = GetImeStyle();
-+    auto set = [](Ime::DisplayAttributeInfo* info, long bg, long text, long line, int lineStyle, bool bold) {
++    const bool chromium = IsChromiumHost();
++    auto set = [chromium](Ime::DisplayAttributeInfo* info, long bg, long text, long line, int lineStyle, bool bold) {
 +        if (!info)
 +            return;
 +        TF_DISPLAYATTRIBUTE da;
@@ -262,7 +289,7 @@ index 3e09587..c52d2f0 100644
 +            }
 +        };
 +        color(da.crBk, bg);
-+        color(da.crText, text);
++        color(da.crText, chromium ? IME_COLOR_NONE : text);
 +        color(da.crLine, line);
 +        da.lsStyle = (TF_DA_LINESTYLE)lineStyle;
 +        da.fBoldLine = bold;
