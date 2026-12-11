@@ -221,7 +221,7 @@ index feb9813..2579a71 100644
  
  private:
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..0047d1d 100644
+index 3e09587..54ee1d4 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -20,6 +20,7 @@
@@ -232,20 +232,50 @@ index 3e09587..0047d1d 100644
  #include <string>
  #include <fstream>
  #include <cstring>
-@@ -44,10 +45,49 @@ const GUID g_textServiceClsid =
+@@ -44,10 +45,79 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
 +// finite-monkime：目前分段（主題色底、白字）。底線常被候選視窗蓋住或被程式覆寫，底色最醒目（有些程式會塗滿整個行高）
 +static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
 +
++// finite-monkime：Chromium 系的程式（Chrome、Edge、WebView2、Electron）不畫組字的底色（一律透明），
++// 只照輸入法給的字色、底線畫。所以在這些程式裡不給字色（白字在淺色網頁上會看不見），只靠底線
++bool IsChromiumHost() {
++    static int cached = -1;
++    if (cached < 0) {
++        cached = 0;
++        if (GetModuleHandleW(L"chrome_elf.dll") || GetModuleHandleW(L"msedge_elf.dll")) {
++            cached = 1;
++        } else {
++            wchar_t path[MAX_PATH] = {};
++            GetModuleFileNameW(nullptr, path, MAX_PATH);
++            const wchar_t* name = PathFindFileNameW(path);
++            static const wchar_t* hosts[] = { L"chrome.exe", L"msedge.exe", L"msedgewebview2.exe", L"brave.exe",
++                L"vivaldi.exe", L"opera.exe", L"code.exe", L"cursor.exe", L"discord.exe", L"slack.exe",
++                L"obsidian.exe", L"notion.exe", L"teams.exe", L"ms-teams.exe" };
++            for (const wchar_t* h : hosts) {
++                if (_wcsicmp(name, h) == 0) {
++                    cached = 1;
++                    break;
++                }
++            }
++        }
++    }
++    return cached == 1;
++}
++
 +} // namespace
 +
 +// finite-monkime：組字區的顯示屬性套用 ImeStyle（目前的深淺色）
 +void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target) {
-+    const ImePalette& p = CurrentImePalette();
++    // 組字區是程式自己畫的、文字顏色也是程式的：底色跟著系統的程式深淺色，不跟候選視窗的 themeMode
++    // （輸入法設成淺色、系統是深色時，淺色的淡底配上深色程式的淺色字會看不清楚）
++    const ImeStyle& st = GetImeStyle();
++    const ImePalette& p = AppsAreDark() ? st.dark : st.light;
 +    const ImeStyle& style = GetImeStyle();
-+    auto set = [](Ime::DisplayAttributeInfo* info, long bg, long text, long line, int lineStyle, bool bold) {
++    const bool chromium = IsChromiumHost();
++    auto set = [chromium](Ime::DisplayAttributeInfo* info, long bg, long text, long line, int lineStyle, bool bold) {
 +        if (!info)
 +            return;
 +        TF_DISPLAYATTRIBUTE da;
@@ -259,7 +289,7 @@ index 3e09587..0047d1d 100644
 +            }
 +        };
 +        color(da.crBk, bg);
-+        color(da.crText, text);
++        color(da.crText, chromium ? IME_COLOR_NONE : text);
 +        color(da.crLine, line);
 +        da.lsStyle = (TF_DA_LINESTYLE)lineStyle;
 +        da.fBoldLine = bold;
@@ -299,18 +329,20 @@ index 08b07f7..2e7a5c9 100644
  
  #endif
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..d23e473 100644
+index 4ac7637..d4a2853 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
-@@ -18,6 +18,7 @@
+@@ -17,7 +17,9 @@
+ //	Boston, MA  02110-1301, USA.
  //
  
++#include <vector>
  #include "PIMETextService.h"
 +#include "libIME2/src/DrawUtils.h"
  #include <assert.h>
  #include <string>
  #include <libIME2/src/ComPtr.h>
-@@ -76,6 +77,7 @@ void TextService::onActivate() {
+@@ -76,6 +78,7 @@ void TextService::onActivate() {
  
  // virtual
  void TextService::onDeactivate() {
@@ -318,7 +350,7 @@ index 4ac7637..d23e473 100644
  	if(client_) {
  		closeClient();
  	}
-@@ -279,8 +281,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -279,8 +282,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -332,7 +364,7 @@ index 4ac7637..d23e473 100644
          }
      }
  }
-@@ -327,6 +332,97 @@ void TextService::hideCandidates() {
+@@ -327,6 +333,134 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -381,7 +413,13 @@ index 4ac7637..d23e473 100644
 +			HDC dc = ::GetDC(NULL);
 +			const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
 +			::ReleaseDC(NULL, dc);
-+			w->move(rc.left, rc.bottom + gap);
++			// 選字中（候選說明）：放在候選視窗右邊，不要蓋住候選
++			RECT cand;
++			if (self->showingCandidates_ && self->candidateWindow_ && self->candidateWindow_->hwnd()
++				&& ::GetWindowRect(self->candidateWindow_->hwnd(), &cand))
++				w->move(cand.right + gap, cand.top);
++			else
++				w->move(rc.left, rc.bottom + gap);
 +			w->Show(TRUE);
 +		});
 +	HRESULT result;
@@ -395,6 +433,33 @@ index 4ac7637..d23e473 100644
 +	}
 +}
 +
++// 讀不到游標前文字的程式（Windows Terminal 等主控台）：模擬按鍵，先退格掉 expect 和 text 不同的部分，再打出剩下的字
++static bool typeOver(const std::wstring& expect, const std::wstring& text) {
++	size_t same = 0;
++	while (same < expect.size() && same < text.size() && expect[same] == text[same])
++		++same;
++	std::vector<INPUT> inputs;
++	auto key = [&](WORD vk, WORD scan, DWORD flags) {
++		INPUT in = {};
++		in.type = INPUT_KEYBOARD;
++		in.ki.wVk = vk;
++		in.ki.wScan = scan;
++		in.ki.dwFlags = flags;
++		inputs.push_back(in);
++	};
++	for (size_t i = same; i < expect.size(); ++i) {
++		key(VK_BACK, 0, 0);
++		key(VK_BACK, 0, KEYEVENTF_KEYUP);
++	}
++	for (size_t i = same; i < text.size(); ++i) {
++		key(0, text[i], KEYEVENTF_UNICODE);
++		key(0, text[i], KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
++	}
++	if (inputs.empty())
++		return true;
++	return ::SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) == inputs.size();
++}
++
 +bool TextService::replaceBeforeCaret(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text) {
 +	if (expect.empty() || isComposing())
 +		return false;
@@ -403,18 +468,22 @@ index 4ac7637..d23e473 100644
 +	TF_SELECTION selection;
 +	ULONG count = 0;
 +	if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1)
-+		return false;
++		return typeOver(expect, text);  // 連游標位置都拿不到（主控台）
 +	auto range = Ime::ComPtr<ITfRange>::takeover(std::move(selection.range));  // GetSelection 已經 AddRef
 +	BOOL empty = FALSE;
 +	if (range->IsEmpty(cookie, &empty) != S_OK || !empty)
 +		return false;  // 有選取文字：不動
 +	const LONG n = static_cast<LONG>(expect.size());
 +	LONG moved = 0;
-+	if (range->ShiftStart(cookie, -n, &moved, nullptr) != S_OK || moved != -n)
++	if (range->ShiftStart(cookie, -n, &moved, nullptr) != S_OK || moved == 0)
++		return typeOver(expect, text);  // 程式不給讀游標前的文字（主控台）：只能相信後端看到的按鍵
++	if (moved != -n)
 +		return false;
 +	std::wstring before(expect.size(), L'\0');
 +	ULONG got = 0;
-+	if (range->GetText(cookie, 0, &before[0], static_cast<ULONG>(n), &got) != S_OK || got != static_cast<ULONG>(n) || before != expect)
++	if (range->GetText(cookie, 0, &before[0], static_cast<ULONG>(n), &got) != S_OK || got == 0)
++		return typeOver(expect, text);
++	if (got != static_cast<ULONG>(n) || before != expect)
 +		return false;  // 游標前面不是打的那個字（點到別處、文字被改過）：什麼都不做
 +	if (range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size())) != S_OK)
 +		return false;

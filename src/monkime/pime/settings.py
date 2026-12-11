@@ -7,7 +7,7 @@
 | font | "Microsoft JhengHei UI" | 候選視窗字型 |
 | font_size | 12 | 字級（點數，跟著螢幕縮放） |
 | accent_color | "#279165" | 主題色：反白的細條、選字中範圍的底色 |
-| theme | "system" | "system" 跟系統、"light" 淺色、"dark" 深色 |
+| theme | "system" | 候選視窗的深淺色："system" 跟系統、"light" 淺色、"dark" 深色。組字區畫在程式裡，一律跟著系統的程式深淺色 |
 | show_reading | true | 候選沒開時顯示實際打的注音／英文 |
 | ctrl_punct | true | Ctrl+按鍵輸入標點 |
 | symbols | true | 選字清單裡列出名稱對得到的符號與 emoji（第一頁最多兩個、在最後） |
@@ -19,6 +19,10 @@
 | fuzzy_off | [] | 關掉的模糊音組合："ㄣㄥ"、"ㄓㄗ"、"ㄔㄘ"、"ㄕㄙ"、"ㄈㄏ"、"ㄌㄋ"、"ㄢㄤ" |
 | setup_done | false | 做過（或略過）設定視窗的「快速設定」；false 時第一次打開設定視窗會先進問答 |
 | default_mode | "zh" | 沒切換過模式的程式從中文（"zh"）還是英數（"en"）開始 |
+| complete_en | true | 英數模式、以及中文模式組字中的英文、檔名、函式名打到一半：專案用詞或你的英文詞裡只有一個對得上時，游標旁提示，Tab 補完（需要 finite-monkime 版 DLL） |
+| complete_zh | true | 你自己打過 3 次以上、而且幾乎每次都這樣接的詞組（天賦 → 天賦樹）：游標旁提示，Tab 補完（需要 finite-monkime 版 DLL） |
+| learn_history | false | 學習紀錄：每次送出學到的東西（親自選的字、改掉的、打錯習慣、新詞；不存整句）記下來，設定視窗可以逐筆撤銷；保留 30 天 |
+| explain_candidates | false | 選字時在候選視窗旁說明反白的候選為什麼排在這裡（你打過幾次、前面的詞後面常接、打錯習慣）（需要 finite-monkime 版 DLL） |
 | spell_tab | true | 打錯的英文字在小視窗顯示修正，Tab 直接替換：英數模式、以及中文模式組字中的英文分段（需要 finite-monkime 版 DLL） |
 | ask_words | true | 沒見過的英文字第二次送出時，在游標旁問要不要記住（F1 記住、F2 不用、F3 不要再問）；記住的到處都認得，也是拼字修正的目標 |
 | sel_keys | "123456789" | 選字鍵 |
@@ -61,6 +65,10 @@ class Settings:
     symbol_off: list = field(default_factory=list)  # 關掉的符號類別（硬開關；學習照舊）
     spell_candidates: bool = True  # 注音模式：英文打錯，選字清單放修正
     spell_tab: bool = True  # 打錯的英文字顯示修正，Tab 替換（英數模式、中文模式組字中）
+    complete_en: bool = True  # 英文、識別字打到一半：Tab 補完（專案用詞、使用者英文詞）
+    complete_zh: bool = True  # 中文：使用者常這樣接的詞組，Tab 補完
+    learn_history: bool = False  # 學習紀錄（逐筆撤銷；history.py）
+    explain_candidates: bool = False  # 選字時說明反白的候選為什麼排在這裡
     ask_words: bool = True  # 沒見過的英文字第二次送出時問要不要記住
     style: dict = field(default_factory=dict)  # 外觀細節的覆蓋值（見 default_style）
     keys: dict = field(default_factory=dict)  # 快捷鍵覆蓋值（見 keymap.py）
@@ -120,15 +128,18 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "light": {
             "bg": light_bg, "border": "#dcdcdc", "text": "#1a1a1a", "subtext": "#808080",
             "hilite": mix(accent, light_bg, 14), "accent": accent,
-            # 組字區（程式自己畫；null = 用程式的顏色）：還沒確認的字是淡主題色底，目前分段是主題色底白字
-            "compBg": mix(accent, "#ffffff", 22), "compText": None, "compLine": None,
-            "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
+            # 組字區（程式自己畫；null = 用程式的顏色）：還沒確認的字是淡主題色底，目前分段是主題色底白字。
+            # 字色要明確給：Windows Terminal 只在字色和底色都有給時才套用（只給底色會整組忽略）；
+            # 組字區跟著系統的程式深淺色（DLL 的 ApplyCompositionStyle），所以字色和程式的背景配得上。
+            # 底線也是主題色：有畫底色的程式裡融進色塊看不出來；Chrome 這類不畫底色的（DLL 也不給字色）就靠底線
+            "compBg": mix(accent, "#ffffff", 22), "compText": "#1a1a1a", "compLine": accent,
+            "targetBg": accent, "targetText": "#ffffff", "targetLine": accent,
         },
         "dark": {
             "bg": dark_bg, "border": "#464646", "text": "#ffffff", "subtext": "#a0a0a0",
             "hilite": mix(accent, dark_bg, 25), "accent": mix(accent, "#ffffff", 80),
-            "compBg": mix(accent, "#1e1e1e", 40), "compText": None, "compLine": None,
-            "targetBg": accent, "targetText": "#ffffff", "targetLine": None,
+            "compBg": mix(accent, "#1e1e1e", 40), "compText": "#f0f0f0", "compLine": mix(accent, "#ffffff", 80),
+            "targetBg": accent, "targetText": "#ffffff", "targetLine": mix(accent, "#ffffff", 80),
         },
         # 候選視窗（96 DPI 的像素，會隨螢幕縮放）
         "margin": 4, "padX": 10, "padY": 4, "rowSpacing": 2, "colSpacing": 2, "selKeyGap": 8,
@@ -138,7 +149,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "windowGap": 4,  # 候選視窗和文字的間距
         "msgPadX": 10, "msgPadY": 5,
         # 組字區的線：0 無、1 實線、2 點、3 虛線、4 波浪
-        "compLineStyle": 0, "compLineBold": False, "targetLineStyle": 0, "targetLineBold": False,
+        "compLineStyle": 3, "compLineBold": False, "targetLineStyle": 1, "targetLineBold": True,
     }
 
 
@@ -150,7 +161,7 @@ def merge(base: dict, over: dict) -> dict:
 
 
 USER_KEYS = (
-    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "sel_keys", "style",
+    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "explain_candidates", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words",
     "typo_off", "fuzzy_off", "default_mode", "setup_done",
 )
@@ -166,7 +177,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words", "setup_done"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words", "setup_done"):
         return isinstance(value, bool)
     if key == "typo_off":
         from ..typo import TYPO_KINDS

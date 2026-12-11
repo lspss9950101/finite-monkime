@@ -24,9 +24,7 @@ button{cursor:pointer}
 .side{background:var(--side);display:flex;flex-direction:column;padding:20px 12px 14px;gap:20px;border-right:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:12px;padding:0 8px}
 .cap{display:inline-grid;place-items:center;position:relative;background:var(--cap);border:1px solid var(--cap-edge);border-bottom-width:3px;border-radius:7px}
-.brand-cap{width:42px;height:42px;background:var(--accent);border-color:color-mix(in srgb,var(--accent) 70%,#000);color:#fff}
-.brand-cap b{font:600 20px/1 "Microsoft JhengHei UI",sans-serif}
-.brand-cap i{position:absolute;right:4px;top:2px;font:normal 10px/1 "Microsoft JhengHei UI";opacity:.75}
+.brand-logo{width:46px;height:46px;flex:none}
 .brand-name{font:600 16px/1.2 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif;display:flex;flex-direction:column}
 .brand-name small{font-size:12.5px;font-weight:400;color:var(--muted)}
 .nav{display:flex;flex-direction:column;gap:2px}
@@ -66,6 +64,12 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .field{height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--line);border-bottom-color:color-mix(in srgb,var(--ink) 35%,var(--line));background:var(--cap);width:240px;user-select:text}
 .field:focus{outline:none;border-bottom:2px solid var(--accent)}
 .field.wide{width:320px}
+/* 試打區：WebView 不畫輸入法組字的底色，組字時把輸入框的字藏起來，疊一層自己畫的（settings.js drawTry） */
+.try{position:relative;overflow:hidden;border-radius:6px}
+.try input,.try-ov{font:15px 'Segoe UI','Microsoft JhengHei UI',sans-serif}
+.try-ov{position:absolute;left:0;top:0;height:34px;line-height:34px;padding:0 11px;white-space:pre;pointer-events:none;display:none}
+.try.composing input{color:transparent}
+.try.composing .try-ov{display:block}
 .field.mono,.mono{font-family:"Cascadia Mono",Consolas,monospace}
 .rows{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
 .row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 18px;min-height:64px}
@@ -311,3 +315,4 @@ body.maxed .rz{display:none}
 .setup-card .cat:hover{border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
 .setup-card .cat[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
 .setup-card .cat[aria-pressed=true] b::before{content:"✓ ";color:var(--accent)}
+.tr.undone b{color:var(--muted);text-decoration:line-through}

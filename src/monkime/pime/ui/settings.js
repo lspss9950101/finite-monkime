@@ -26,6 +26,7 @@ function go(page) {
   if (page === "modes") renderModes();
   if (page === "data") loadBackups();
   if (page === "stats") loadStats();
+  if (page === "history") loadHistory();
   if (page === "diag") loadDiag();
   if (page === "tutorial") setTimeout(() => $("#practice").focus(), 50);
   if (page === "setup") startSetup();
@@ -414,6 +415,20 @@ const KIND_NAMES = {retype_unknown: "沒見過的打錯", retype_known: "打錯�
   resegment: "分段不對", pick_far: "候選排太後面", abandon: "改了還是放棄", many_edits: "改了很多次"};
 
 // ---- 資料 ----
+async function loadHistory() {
+  const box = $("#history");
+  if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。</div>`; return; }
+  const r = await api.call("history.list", {limit: 300});
+  if (r.error) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+  if (!r.result.length) {
+    box.innerHTML = `<div class="empty">${S.values.learn_history ? "還沒有紀錄。親自選字、改掉自動結果之後，這裡就會出現。" : "記錄學習關著。"}</div>`;
+    return;
+  }
+  box.innerHTML = r.result.map(e => `<div class="tr${e.undone ? " undone" : ""}"><div><b>${esc(e.learned.join("、"))}</b>` +
+    `<div class="terms">${esc(e.time)}${e.app ? "　" + esc(e.app) : ""}</div></div>` +
+    (e.undone ? `<span class="meta">已撤銷</span>` : `<button class="btn ghost small" data-undo="${e.id}">撤銷</button>`) + `</div>`).join("");
+}
+
 async function loadBackups() {
   const box = $("#backups");
   if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法（Win＋空白鍵切換），這裡就能管理備份。</div>`; return; }
@@ -568,6 +583,19 @@ function bind() {
   $("#symbols").addEventListener("change", e => { setValue("symbols", e.target.checked); renderSymbolCats(); });
   $("#spell-candidates").addEventListener("change", e => setValue("spell_candidates", e.target.checked));
   $("#spell-tab").addEventListener("change", e => setValue("spell_tab", e.target.checked));
+  $("#complete-en").addEventListener("change", e => setValue("complete_en", e.target.checked));
+  $("#complete-zh").addEventListener("change", e => setValue("complete_zh", e.target.checked));
+  $("#explain-candidates").addEventListener("change", e => setValue("explain_candidates", e.target.checked));
+  $("#learn-history").addEventListener("change", async e => { await setValue("learn_history", e.target.checked); loadHistory(); });
+  $("#history").addEventListener("click", async e => {
+    const id = e.target.dataset.undo;
+    if (!id) return;
+    e.target.disabled = true;
+    const r = await api.call("history.undo", {id: Number(id)});
+    if (r.error) { e.target.disabled = false; e.target.textContent = "失敗"; e.target.title = r.error; return; }
+    loadHistory();
+  });
+  $("#history-clear").addEventListener("click", async () => { await api.call("history.clear"); loadHistory(); });
   $("#ask-words").addEventListener("change", e => setValue("ask_words", e.target.checked));
   $("#symbol-cats").addEventListener("click", e => {
     const b = e.target.closest("[data-cat]"); if (!b) return;
@@ -692,6 +720,10 @@ function fillForm() {
   $("#symbols").checked = v.symbols;
   $("#spell-candidates").checked = v.spell_candidates;
   $("#spell-tab").checked = v.spell_tab;
+  $("#complete-en").checked = v.complete_en;
+  $("#complete-zh").checked = v.complete_zh;
+  $("#explain-candidates").checked = v.explain_candidates;
+  $("#learn-history").checked = v.learn_history;
   $("#ask-words").checked = v.ask_words;
   renderTypoSwitches(); renderDefaultMode();
   renderSymbolCats();
@@ -740,9 +772,46 @@ async function init() {
   const first = LESSONS.findIndex((l, i) => !S.progress[l.id] && unlocked(i));
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "資料": "data", "診斷": "diag"};
+  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "學習紀錄": "history", "資料": "data", "診斷": "diag"};
   go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }
+// ---- 試打區：WebView 不畫輸入法組字的底色（只認底線），組字時自己畫一層（顏色照 DLL：S.style）----
+(() => {
+  const input = $("#try"), ov = $("#try-ov"), box = input && input.parentElement;
+  if (!input) return;
+  let start = 0, comp = "", seq = 0;
+  // 組字區跟著程式（這一頁）的深淺色，不跟候選視窗的設定（DLL 的 ApplyCompositionStyle 也是）
+  const imeDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+  async function draw() {
+    const my = ++seq, want = comp;
+    let hl = null;
+    try {
+      const r = await api.composition();
+      if (r && r.text === want && Array.isArray(r.highlight)) hl = r.highlight;
+    } catch (e) { /* 連不上輸入法：只畫還沒確認的底色 */ }
+    if (my !== seq || !comp || !S.style) return;
+    const st = S.style, pal = st[imeDark() ? "dark" : "light"];
+    const line = kind => {  // 跟 DLL 一樣畫底線（外觀頁的預覽也是這樣畫）
+      const s = st[kind + "LineStyle"] || 0;
+      if (!s) return "";
+      const style = ["", "solid", "dotted", "dashed", "wavy"][s] || "solid";
+      return `text-decoration:underline ${style} ${pal[kind + "Line"] || "currentColor"};text-decoration-thickness:${st[kind + "LineBold"] ? 2 : 1}px;text-underline-offset:3px;`;
+    };
+    const span = (t, kind) => t ? `<span style="background:${pal[kind + "Bg"] || "transparent"};color:${pal[kind + "Text"] || "var(--ink)"};${line(kind)}">${esc(t)}</span>` : "";
+    const v = input.value;
+    const c = v.slice(start, start + want.length) === want ? want : v.slice(start);
+    const [a, b] = hl || [0, 0];
+    ov.innerHTML = esc(v.slice(0, start)) + span(c.slice(0, a), "comp") + span(c.slice(a, b), "target") +
+      span(c.slice(b), "comp") + esc(v.slice(start + c.length));
+    ov.style.transform = `translateX(${-input.scrollLeft}px)`;
+    box.classList.add("composing");
+  }
+  input.addEventListener("compositionstart", () => { start = input.selectionStart ?? input.value.length; comp = ""; });
+  input.addEventListener("compositionupdate", e => { comp = e.data || ""; if (comp) draw(); else box.classList.remove("composing"); });
+  input.addEventListener("compositionend", () => { comp = ""; seq++; box.classList.remove("composing"); });
+  input.addEventListener("scroll", () => { ov.style.transform = `translateX(${-input.scrollLeft}px)`; });
+})();
+
 if (window.pywebview?.api) init(); else addEventListener("pywebviewready", init);
 }

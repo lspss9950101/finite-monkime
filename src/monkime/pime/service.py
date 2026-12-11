@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -104,11 +105,13 @@ class MonkimeService:
         self.on_commit = on_commit
         self.modes = modes
         self.project_lookup = project_lookup  # 前景視窗裡 agent 在做的專案（server.current_projects）
+        self.preview: tuple[str, list[int] | None] | None = None  # 目前的組字文字與目前分段（試打區用）
         from .spellhint import SpellHint
 
         self.spell = SpellHint(session.engine.speller, session.user)  # 英數模式的拼字提示（Tab 替換）
         # 中文模式組字中的拼字提示：目前分段 (分段文字, 修正後)；這次組字提示過的字（送出時沒採用的記一次「沒接受」）
         self._fix: tuple[str, str] | None = None
+        self._complete: str | None = None  # 補完：Tab 接在後面的文字（見 complete.py）
         self._hinted: dict[str, str] = {}
         self.english = False
         self.page = 0
@@ -309,9 +312,17 @@ class MonkimeService:
             return False
         if self.spell.wants_tab(ev):
             return True
+        self.spell.words, self.spell.complete = self._complete_words, self.cfg.complete_en
         self.spell.feed(ev)
         self._spell_hint()
         return False
+
+    def _complete_words(self) -> set[str]:
+        s = self.s
+        words = set(s.engine.project_words)
+        if s.user is not None:
+            words |= s.user.active_en_words()
+        return words
 
     def _spell_hint(self) -> None:
         text = self.spell.hint_update()
@@ -338,6 +349,10 @@ class MonkimeService:
             s.apply_fix(fixed)
             if s.user is not None:
                 s.user.spell_ignored.pop(typed.lower(), None)
+            return self._update(True)
+        if (self.composing and self._complete is not None and s.candidates is None and not s.picking
+                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # 組字中：Tab 採用補完
+            s.apply_completion(self._complete)
             return self._update(True)
         if not self.composing and self.spell.wants_tab(ev):  # 英數模式：Tab 換成修正
             self._reply["replaceBeforeCaret"] = self.spell.accept()
@@ -524,14 +539,29 @@ class MonkimeService:
     def _compose_hint(self) -> None:
         """目前分段是打錯的英文：游標旁顯示「teh → the　Tab」（DLL 的 spellHint，跟英數模式同一個小視窗）。"""
         s = self.s
-        self._fix, text = None, ""
-        if self.cfg.spell_tab and self.custom_dll and not self.english and s.keys and s.candidates is None:
-            found = s.spelling_fix(self._ignored)
+        self._fix, self._complete, text = None, None, ""
+        if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
-            if found is not None and seg is not None:
+            # 補完和拼字修正比誰離打的字近，一樣近時補完優先（兩個都用 Tab；見 complete.py）
+            extra = s.completion(en=self.cfg.complete_en, zh=self.cfg.complete_zh)
+            found = s.spelling_fix(self._ignored) if self.cfg.spell_tab else None
+            if extra and found is not None and seg is not None:
+                last = s.segments()[-1].text
+                if not prefer_completion(seg.text, last + extra if seg.text == last else None, found[1]):
+                    extra = None
+            if extra:
+                self._complete = extra
+                text = f"{s.segments()[-1].text}{extra}　Tab"
+            elif found is not None and seg is not None:
                 self._fix = found
                 self._hinted[found[0]] = found[1]
                 text = f"{seg.text} → {found[1]}　Tab"
+        elif self.cfg.explain_candidates and self.custom_dll and s.candidates and s.user is not None:
+            # 候選說明（history.py）：反白的候選為什麼排在這裡；DLL 選字時把小視窗放在候選視窗旁邊
+            from ..history import explain
+
+            c = s.candidates[min(s.highlight, len(s.candidates) - 1)]
+            text = explain(s.user, c.text, s._prev_of(c), c.typo) or ""
         if text != self.spell.shown:
             self.spell.shown = text
             self._reply["spellHint"] = text
@@ -596,7 +626,10 @@ class MonkimeService:
             self._reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
 
     def _mode_icon(self) -> str:
-        return os.path.join(self.icon_dir, "eng.ico" if self.english else "chi.ico")
+        if not self.english:
+            return os.path.join(self.icon_dir, "chi.ico")
+        # 英數是空心框：字的顏色要跟工作列深淺相反（每次換焦點都會重送，所以換佈景主題後很快就跟上）
+        return os.path.join(self.icon_dir, "eng-light.ico" if taskbar_is_light() else "eng-dark.ico")
 
     def _message(self, text: str, duration: int = 2) -> None:
         self._reply["showMessage"] = {"message": text, "duration": duration}
@@ -632,11 +665,12 @@ class MonkimeService:
             self._ui_version = self.cfg.version
             self._window = ""
         if not s.keys:
+            self.preview = None
             self._reply["compositionString"] = ""
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
             self._window = self._reading = ""
-            if self._fix is not None or (not self.english and self.spell.shown):
+            if self._fix is not None or self._complete is not None or (not self.english and self.spell.shown):
                 self._hinted = {}
                 self._compose_hint()  # 組字結束：關掉提示
             return ret
@@ -658,6 +692,7 @@ class MonkimeService:
             start = len(render(segs[:first], s.keys, policy))
             end = len(render(segs[: last + 1], s.keys, policy))
             self._reply["compositionHighlight"] = [min(start, len(text)), min(end, len(text))]
+        self.preview = (text, self._reply.get("compositionHighlight"))  # 設定視窗的試打區（api composition.preview）
         if s.candidates:
             if self._window != "cands":
                 self._window_mode(self.cfg.sel_keys, cursor=True)
@@ -691,3 +726,16 @@ def _cand_label(c, engine) -> str:
     if not (c.typo and c.kind == "zh" and c.reading and len(c.reading) <= 3):
         return c.text
     return f"{c.text}（{''.join(engine.true_reading(c))}）"
+
+
+def taskbar_is_light() -> bool:
+    """工作列（系統）是不是淺色；讀不到就當深色（Windows 11 預設）。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "SystemUsesLightTheme")[0] == 1
+    except OSError:
+        return False
