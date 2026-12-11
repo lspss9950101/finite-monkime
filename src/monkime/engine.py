@@ -107,6 +107,8 @@ class EngineConfig:
     # 打錯校正（成本見 typo.TypoConfig）
     typo: bool = True
     typo_max_per_word: int = 1  # 每個詞最多校正幾個音節（控制誤改與速度）
+    neutral_tone_single: bool = True  # 單字也允許輕聲和其他聲調互相校正（的／得）
+    neutral_tone_cost: float = 2.5  # 論壇模擬：2 不打錯時略差、3 救回的 的／得 較少
     typo_valid_extra: float = 4.0  # 打出來是合法音節卻當成打錯（模糊音、隔壁鍵、聲調）的額外懲罰
 
 
@@ -263,9 +265,11 @@ class Engine:
                     n_exact = n_wrong = 0
                     # 聲調打錯的校正：只在 2 字以上的詞、且還有校正額度時允許
                     wrong_ok = typo_on and len(new_path) >= 2 and e_errs < max_err
+                    # 單字只允許「輕聲 ↔ 其他聲調」（的ˊ → 的˙、得˙ → 得ˊ）：虛詞最常這樣打錯，交給上下文決定
+                    neutral_ok = typo_on and len(new_path) == 1 and e_errs < max_err and self.config.neutral_tone_single
                     n_user = len(extra_words.get(bases, ())) if extra_words else 0
                     for idx, entry in enumerate(entries):
-                        if cap is not None and idx >= n_user and n_exact >= cap and (n_wrong >= cap or not wrong_ok):
+                        if cap is not None and idx >= n_user and n_exact >= cap and (n_wrong >= cap or not (wrong_ok or neutral_ok)):
                             if knows is None:
                                 break
                             if not knows(entry.word):
@@ -276,10 +280,15 @@ class Engine:
                         typo = descs
                         extra_cost = 0.0
                         if wrong:
-                            if not wrong_ok or e_errs + len(wrong) > max_err:
+                            neutral = neutral_ok and all(5 in pair for pair in wrong)
+                            if not (wrong_ok or neutral) or e_errs + len(wrong) > max_err:
                                 continue
                             typo = descs + tuple(("tone", str(a), str(b)) for a, b in wrong)
-                            extra_cost = (tone_cost + self.config.typo_valid_extra) * len(wrong)
+                            if all(5 in pair for pair in wrong) and self.config.neutral_tone_single:
+                                # 輕聲打錯（我的ˊ、跑得˙）：常見又難察覺，比一般聲調錯便宜
+                                extra_cost = self.config.neutral_tone_cost * len(wrong)
+                            else:
+                                extra_cost = (tone_cost + self.config.typo_valid_extra) * len(wrong)
                             n_wrong += 1
                         else:
                             n_exact += 1

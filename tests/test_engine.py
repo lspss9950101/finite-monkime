@@ -231,3 +231,11 @@ def test_compound_english_word_not_split(engine, keys, expected):
 ])
 def test_toneless_then_first_tone(engine, keys, expected):
     assert engine.convert(keys)[0].text == expected
+
+
+@pytest.mark.parametrize("keys,expected", [
+    ("ji32k6gj ", "我的書"),  # 的 打成 ㄉㄜˊ
+    ("cl32k6", "好的"),
+])
+def test_neutral_tone_typo(engine, keys, expected):
+    assert engine.convert(keys)[0].text == expected

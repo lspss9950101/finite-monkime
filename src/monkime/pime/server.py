@@ -92,6 +92,8 @@ class Shared:
             "引擎載入 %.1f 秒（通用語言模型：%s，重排：%s）",
             time.perf_counter() - t, lm is not None, reranker is not None,
         )
+        if lm is None:
+            log.warning("找不到 data/chinese/bigram.tsv：沒有上下文，選字只看單詞頻率。執行 scripts/build_bigram.py 產生")
         return cls(engine, user, store)
 
     def mark_dirty(self) -> None:
