@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -625,7 +626,10 @@ class MonkimeService:
             self._reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
 
     def _mode_icon(self) -> str:
-        return os.path.join(self.icon_dir, "eng.ico" if self.english else "chi.ico")
+        if not self.english:
+            return os.path.join(self.icon_dir, "chi.ico")
+        # 英數是空心框：字的顏色要跟工作列深淺相反（每次換焦點都會重送，所以換佈景主題後很快就跟上）
+        return os.path.join(self.icon_dir, "eng-light.ico" if taskbar_is_light() else "eng-dark.ico")
 
     def _message(self, text: str, duration: int = 2) -> None:
         self._reply["showMessage"] = {"message": text, "duration": duration}
@@ -722,3 +726,16 @@ def _cand_label(c, engine) -> str:
     if not (c.typo and c.kind == "zh" and c.reading and len(c.reading) <= 3):
         return c.text
     return f"{c.text}（{''.join(engine.true_reading(c))}）"
+
+
+def taskbar_is_light() -> bool:
+    """工作列（系統）是不是淺色；讀不到就當深色（Windows 11 預設）。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "SystemUsesLightTheme")[0] == 1
+    except OSError:
+        return False

@@ -402,3 +402,15 @@ def test_shift_arrows_select_range_from_anchor(svc):
     assert r["compositionString"].endswith("的")
     _, r = press(svc, ev(VK_DOWN))
     assert r["showCandidates"] and "這家店" in r["candidateList"]
+
+
+def test_mode_icon_follows_taskbar(engine, monkeypatch, tmp_path):
+    import monkime.pime.service as service
+
+    s = MonkimeService(Session(engine, UserModel()), icon_dir=str(tmp_path))
+    assert s._mode_icon().endswith("chi.ico")
+    s.english = True
+    monkeypatch.setattr(service, "taskbar_is_light", lambda: True)
+    assert s._mode_icon().endswith("eng-light.ico")
+    monkeypatch.setattr(service, "taskbar_is_light", lambda: False)
+    assert s._mode_icon().endswith("eng-dark.ico")
