@@ -72,6 +72,10 @@ class Speller:
         self.words = words if words is not None else load_dictionary()
         self.has_dict = len(self.words) > 10000
         self.tech = load_dictionary((TECH_FILE,))
+        self.extra: frozenset[str] = frozenset()  # 專案用詞、使用者的英文詞（monkime、typinglog）：也當拼對的字
+
+    def set_extra(self, words) -> None:
+        self.extra = frozenset(w.lower() for w in words if len(w) >= 3 and w.isalpha())
 
     def _within_two(self, w: str):
         """字典裡和 w 差兩個以內（含相鄰對調）的字；依開頭兩個字母與長度分組，只比附近的。"""
@@ -89,13 +93,18 @@ class Speller:
                 d = _dl2(w, x)
                 if d <= 2:
                     yield x, d
+        for x in self.extra:
+            if abs(len(x) - len(w)) <= 2 and x[:1] == w[:1] and x not in self.words:
+                d = _dl2(w, x)
+                if d <= 2:
+                    yield x, d
 
     def known(self, w: str) -> bool:
-        return w in self.words if self.has_dict else w in self.lex
+        return w in self.extra or (w in self.words if self.has_dict else w in self.lex)
 
     def _cost(self, w: str) -> float:
         c = self.lex.cost(w.replace("'", ""))
-        if w in self.tech:
+        if w in self.tech or w in self.extra:
             return min(c, self.config.tech_cost) if c is not None else self.config.tech_cost
         return WORD_COST if c is None else c
 

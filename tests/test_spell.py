@@ -63,3 +63,30 @@ def test_fast_enough_for_every_keystroke(speller):
         t = time.perf_counter()
         speller.correction(w)
         assert time.perf_counter() - t < 0.05, w
+
+
+def test_project_words_are_known_and_suggested():
+    s = Speller(EnglishLexicon.load())
+    assert s.candidates("monkmie") == []
+    s.set_extra(["monkime", "typinglog"])
+    assert s.known("monkime") and s.suggestions("monkime") == []  # 拼對的專案用詞不修
+    assert "monkime" in s.candidates("monkmie")
+    assert "TYPINGLOG" in s.candidates("TYPINGLGO")  # 全大寫照樣修，保留大寫
+
+
+def test_spelling_inside_code_segment():
+    """檔名、路徑裡的英文字打錯：選字清單一次修一個字，選了保留修正後的寫法。"""
+    engine = Engine(Dictionary.load(), EnglishLexicon.load())
+    engine.set_project_words(["typinglog"])
+    s = Session(engine, UserModel())
+    for k in "DESGIN.md":
+        s.type(k)
+    s.open_candidates()
+    texts = [c.text for c in s.candidates]
+    assert texts[:2] == ["DESGIN.md", "DESIGN.md"]
+    s.select(1)
+    assert s.commit() == "DESIGN.md"
+    for k in "src/TYPINGLGO.py":
+        s.type(k)
+    s.open_candidates()
+    assert "src/TYPINGLOG.py" in [c.text for c in s.candidates]
