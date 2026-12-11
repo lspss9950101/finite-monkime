@@ -239,6 +239,7 @@ class SimOptions:
     rerank: bool = True  # 候選重排模型（有 data/reranker/ 時）
     typo_scale: float = 1.0  # 固定的校正成本倍數
     adapt: bool = False  # 依最近的打錯率自動調整倍數（typo.TypoRate）
+    project_words: tuple = ()  # 專案英文詞（projectscan）
 
 
 def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
@@ -256,6 +257,7 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     from .typo import TypoRate
 
     engine.typo_rate = TypoRate() if opts.adapt else None
+    engine.set_project_words(opts.project_words)
     session = Session(engine, model)
     seq = []
     t0 = time.perf_counter()
@@ -350,6 +352,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-rerank", action="store_true", help="不用候選重排模型")
     ap.add_argument("--typo-scale", type=float, default=1.0, help="固定的校正成本倍數")
     ap.add_argument("--adapt", action="store_true", help="依最近的打錯率自動調整校正成本")
+    ap.add_argument("--project-words", type=Path, help="掃這個 git 專案的英文詞加進引擎")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="平行行程數")
     args = ap.parse_args(argv)
 
@@ -363,9 +366,12 @@ def main(argv: list[str] | None = None) -> None:
         runs.insert(0, ("不學習", False))
     per_user = args.per_user or (1000 if args.quick else 0)
     print(f"{args.split}：{len(users)} 人" + (f"，每人最多 {per_user} 句" if per_user else "") + "；" + "、".join(n for n, _ in runs))
+    from .projectscan import scan_words
+
+    project_words = tuple(scan_words(args.project_words)) if args.project_words else ()
     opts = [
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
-                   not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt)
+                   not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)

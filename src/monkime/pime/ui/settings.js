@@ -357,8 +357,11 @@ async function loadProjects() {
   const items = Object.entries(r.result);
   box.innerHTML = items.length ? items.map(([p, words]) => {
     const name = p.split(/[\\/]/).filter(Boolean).at(-1) || p;
-    return `<div class="tr"><div><b>${esc(name)}</b><div class="terms">${esc(words.join("、"))}</div></div><span class="meta">${words.length} 個詞</span><button class="btn ghost small" data-rmproj="${esc(p)}">移除</button></div>`;
-  }).join("") : `<div class="empty">還沒有專案用詞。打開上面的開關、把 MCP 加到 Claude Code 後，agent 就能教輸入法專案裡的詞。</div>`;
+    // 中文詞全列；英文詞（多半是掃 git 的檔名、函式名）只列前幾個
+    const en = words.filter(w => /^[\x00-\x7f]+$/.test(w)), zh = words.filter(w => !/^[\x00-\x7f]+$/.test(w));
+    const text = [zh.join("、"), en.length ? `英文 ${en.length} 個：${en.slice(0, 12).join(", ")}${en.length > 12 ? "…" : ""}` : ""].filter(Boolean).join("　");
+    return `<div class="tr"><div><b>${esc(name)}</b><div class="terms">${esc(text)}</div></div><span class="meta">${words.length} 個詞</span><button class="btn ghost small" data-rmproj="${esc(p)}">移除</button></div>`;
+  }).join("") : `<div class="empty">還沒有專案用詞。打開上面的開關、把 MCP 加到 Claude Code 後，agent 在專案裡啟動時，輸入法就會學到專案的檔名、函式名，agent 也能教它專案的中文用詞。</div>`;
 }
 
 // ---- 打字狀況 ----

@@ -82,6 +82,7 @@ class EngineConfig:
     en_oov_base: float = 14.0  # 不在詞表的小寫英文片段
     en_oov_per_char: float = 2.0
     en_dict_cost: float = 20.0  # 詞頻表沒有、但字典有的英文字
+    en_project_cost: float = 10.0  # 使用者／專案的英文詞（加詞、MCP 掃專案的檔名與函式名；見 set_project_words）
     en_compound: float = 3.0  # 兩個常見字黏成一個（overfit）另外加的成本
     en_upper_base: float = 4.0  # 含大寫字母（按了 Shift）的片段，幾乎一定是英文
     space_cost: float = 1.0  # 空白原樣輸出
@@ -145,7 +146,15 @@ class Engine:
         # 依使用者模型的 version 區分，學習後自動失效
         self._memo_keys: str | None = None
         self._memo: dict = {}
+        self.project_words: frozenset[str] = frozenset()  # 使用者／專案的英文詞（小寫；UserModel.en_words）
         self.typo_rate = None  # typo.TypoRate：最近的打錯率 → 校正成本倍數；None 用固定的 config.typo_scale
+
+    def set_project_words(self, words) -> None:
+        """專案裡的英文詞（pime、monkime、typinglog）：詞表沒有也當成英文，接著中文打也不會被轉成注音。"""
+        words = frozenset(w.lower() for w in words)
+        if words != self.project_words:
+            self.project_words = words
+            self._memo_keys = None
 
     def set_typo_options(self, off=(), fuzzy_off=()) -> None:
         """設定的細項開關：關掉某些錯法、模糊音組合（重建校正表，約零點幾秒；沒變就不動）。"""
@@ -341,6 +350,8 @@ class Engine:
         if any(c.isupper() for c in word):
             # 大寫字母不是注音鍵，沒有中文能跟它競爭；只需比 raw 便宜
             return cfg.en_upper_base if known is None else min(known, cfg.en_upper_base)
+        if word in self.project_words:  # 專案用到的：詞表裡很罕見（dll）也當常見
+            return min(known if known is not None else 99.0, cfg.en_project_cost)
         if known is not None:
             return known
         oov = cfg.en_oov_base + cfg.en_oov_per_char * len(word)

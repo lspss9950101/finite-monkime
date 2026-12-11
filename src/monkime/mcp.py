@@ -12,6 +12,8 @@ agent 在專案資料夾啟動這個程式（工作目錄就是專案）；它�
     組字區
     猴子	ㄏㄡˊ ㄗ˙
 
+- 英文詞也可以放進檔案（不用讀音）；另外每次同步都會掃 git 追蹤的檔名、資料夾名與程式裡定義的名稱
+  （projectscan.py），一起當成這個專案的用詞——pime、monkime 這種詞表沒有的詞接著中文打也不會被轉成注音
 - 啟動時（和每次呼叫工具前，如果還沒成功過）把檔案同步給輸入法：檔案裡有的加入，檔案拿掉的移除
   （只移除因為這個專案才加的詞；你自己學到的不動）
 - add_terms 同時寫進檔案和輸入法；輸入法沒在跑也會寫進檔案，下次同步
@@ -38,10 +40,11 @@ TOOLS = [
     {
         "name": "add_terms",
         "description": (
-            "Teach the user's Bopomofo input method (finite-monkime) Chinese terms used in this project, so the "
-            "user can type them correctly in prompts. Use for project-specific Chinese words (feature names, "
-            "domain terms, Chinese names of modules) that a general dictionary may not have. Chinese only: "
-            "English identifiers and paths are already kept verbatim by the input method. Terms are saved to "
+            "Teach the user's Bopomofo input method (finite-monkime) terms used in this project, so the user "
+            "can type them correctly in prompts. Mainly project-specific Chinese words (feature names, domain "
+            "terms, Chinese names of modules) that a general dictionary may not have; English words that are "
+            "not in the repository (product or tool names) also work. File names, directory names and "
+            "identifiers defined in the git-tracked code are added automatically. Terms are saved to "
             ".monkime/terms.txt in the project and sent to the input method."
         ),
         "inputSchema": {
@@ -49,15 +52,15 @@ TOOLS = [
             "properties": {
                 "terms": {
                     "type": "array",
-                    "description": "Terms to add (2-12 Chinese characters each).",
+                    "description": "Terms to add: 2-12 Chinese characters, or an English word of 2-24 letters/digits.",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "word": {"type": "string", "description": "The Chinese term, e.g. 候選視窗"},
+                            "word": {"type": "string", "description": "The term, e.g. 候選視窗 or pytorch"},
                             "reading": {
                                 "type": "string",
-                                "description": "Optional Zhuyin reading, syllables separated by spaces "
-                                               "(e.g. ㄏㄡˊ ㄗ˙). Omit to look it up in the dictionary.",
+                                "description": "Chinese terms only, optional: Zhuyin reading, syllables "
+                                               "separated by spaces (e.g. ㄏㄡˊ ㄗ˙). Omit to look it up in the dictionary.",
                             },
                         },
                         "required": ["word"],
@@ -136,13 +139,18 @@ class Bridge:
         return str(self.project)
 
     def sync(self) -> str:
-        r = self.call("terms.sync", project=self.project_id, terms=read_terms(self.terms_path))
+        from .projectscan import scan_words
+
+        terms = read_terms(self.terms_path)
+        have = {t["word"].lower() for t in terms}
+        terms += [{"word": w} for w in scan_words(self.project) if w not in have]
+        r = self.call("terms.sync", project=self.project_id, terms=terms)
         self.synced = True
-        parts = [f"輸入法已同步 {len(r['added']) + len(r['exists'])} 個詞"]
+        parts = [f"輸入法已同步 {len(r['added']) + len(r['exists'])} 個詞（含專案檔名、函式名等英文詞）"]
         if r["added"]:
-            parts.append("新加：" + "、".join(r["added"]))
+            parts.append("新加：" + _some(r["added"]))
         if r.get("removed"):
-            parts.append("移除：" + "、".join(r["removed"]))
+            parts.append("移除：" + _some(r["removed"]))
         if r["errors"]:
             parts.append("有問題：" + "；".join(r["errors"]))
         return "。".join(parts)
@@ -212,7 +220,7 @@ class Bridge:
                     "serverInfo": {"name": "finite-monkime", "version": "0.1.0"},
                     "instructions": (
                         "The user types Chinese with the finite-monkime Bopomofo input method. When this project "
-                        "uses Chinese terms a general dictionary may lack, teach them with add_terms."
+                        "uses terms a general dictionary may lack (mostly Chinese), teach them with add_terms."
                     ),
                 }
             elif method == "ping":
@@ -238,6 +246,10 @@ class Bridge:
         except Exception as e:  # 不讓單一請求弄掛整個橋接
             return _error(mid, -32603, f"內部錯誤：{e}")
         return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def _some(words: list[str], n: int = 20) -> str:
+    return "、".join(words[:n]) + (f"…等 {len(words)} 個" if len(words) > n else "")
 
 
 def describe_error(e: Exception) -> str:
