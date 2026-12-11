@@ -29,3 +29,5 @@ train/out_pt_s6/*
 !train/out_pt_s6/reranker.int8.onnx
 !train/out_pt_s6/vocab.json
 !train/out_pt_s6/LICENSE.md
+# MCP 教給輸入法的專案用詞（各自電腦的，不進版控）
+.monkime/
