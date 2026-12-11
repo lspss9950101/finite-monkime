@@ -24,6 +24,23 @@ uv run python -m monkime.evaluate --errors --latency # 評測（加 --no-tone �
 uv run pytest                                        # 單元測試
 ```
 
+## 授權
+
+- **程式碼**：GNU General Public License v3.0 或其後版本（GPL-3.0-or-later），全文見 [LICENSE](LICENSE)。
+  Copyright (C) 2026 tragicDilemma。修改後再散布（含放進其他產品）時，須以相同授權公開原始碼。
+- **PIME 前端的修改**（`frontend/pime/patches/`）：PIME 與 libIME2 為 LGPL-2.1，修改依原授權公開。
+- **資料與模型**：各自的授權如下表，與程式碼分開標示。散布時請一併保留各自的授權說明。
+
+| 項目 | 授權 | 說明 |
+|---|---|---|
+| 詞庫 `data/chewing/` | LGPL-2.1-or-later | 新酷音 libchewing-data，見 [data/chewing/README.md](data/chewing/README.md) |
+| 拼字字典 `data/english/spell.txt` | SCOWL（可自由散布） | 見 [data/english/SCOWL-LICENSE](data/english/SCOWL-LICENSE) |
+| 符號表 `src/monkime/symbols_unicode.txt` | Unicode License v3、gemoji MIT | 見 [symbols_unicode.LICENSE](src/monkime/symbols_unicode.LICENSE) |
+| 重排模型 `train/out_pt_s6/` | CC BY-SA 4.0 | 以中文維基百科訓練，見 [train/out_pt_s6/LICENSE.md](train/out_pt_s6/LICENSE.md) |
+| 詞頻、bigram、新詞表（不在版控，自行產生） | CC BY-SA 4.0 | 由 wordfreq、中文維基百科產生，見 `data/english/`、`data/chinese/` 的 README |
+
+CC BY-SA 4.0 單向相容於 GPLv3，可以與程式一起散布；這些資料都是可選用的，沒有時輸入法照常運作。
+
 ## 資料
 - 詞庫來自新酷音 libchewing-data（LGPL-2.1-or-later），見 [data/chewing/README.md](data/chewing/README.md)
 - 英文詞頻表由 [wordfreq](https://github.com/rspeer/wordfreq) 產生（CC-BY-SA 4.0），不放進版控，需自行執行 `scripts/build_english.py`；沒有產生時只用手動維護的種子詞表。見 [data/english/README.md](data/english/README.md)
