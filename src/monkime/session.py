@@ -301,28 +301,42 @@ class Session:
         self.highlight = 0
 
     def _add_symbols(self, cands: list[Segment], seg: Segment, raw: str) -> None:
-        """名稱對得到的特殊符號。首選（或打的英文）是兩個字以上的名稱：放在首選後面；
-        單字名稱（度、乘）：放在第一頁最後；其他同音詞對到的：放最後。"""
+        """名稱對得到的特殊符號與 emoji（見 symbols.py 的比對等級）：
+        - 首選（兩個字以上）或打的英文：名稱相同或很接近的放首選後面（最多一頁），其餘放最後
+        - 首選是單字（度、讚）：名稱相同的放第一頁最後
+        - 關鍵字、差比較多的、其他同音詞的名稱：放最後"""
+        from .symbols import CLOSE, EXACT
+
         table = self.engine.symbols
         table.refresh()
         if not cands:
             return
         have = {c.text for c in cands}
+        early: list[str] = []
+        single: list[str] = []
+        late: list[str] = []
 
-        def take(names) -> list[Segment]:
-            out = [Segment(seg.start, seg.end, t, "sym") for t in table.for_names(names) if t not in have]
-            have.update(c.text for c in out)
-            return out
+        def put(bucket: list[str], sym: str) -> None:
+            if sym not in have:
+                have.add(sym)
+                bucket.append(sym)
 
         top = cands[0].text
-        names = [n for n in (top, raw) if len(n) >= 2]
-        early = take(names)
-        single = take([top] if len(top) == 1 else [])
-        rest = take(c.text for c in cands[1:20])
-        cands[1:1] = early
+        queries = [n for n in dict.fromkeys((top, raw)) if len(n) >= 2]
+        for q in queries:
+            for sym, level in table.lookup(q):
+                put(early if level <= CLOSE and len(early) < 9 else late, sym)
+        if len(top) == 1:
+            for sym, level in table.lookup(top):
+                put(single if level == EXACT and len(single) < 3 else late, sym)
+        for c in cands[1:10]:
+            for sym in table.symbols(c.text, EXACT):
+                put(late, sym)
+        mk = lambda t: Segment(seg.start, seg.end, t, "sym")  # noqa: E731
+        cands[1:1] = [mk(t) for t in early]
         pos = min(8, len(cands))
-        cands[pos:pos] = single
-        cands.extend(rest)
+        cands[pos:pos] = [mk(t) for t in single]
+        cands.extend(mk(t) for t in late[:300])
 
     def close_candidates(self) -> None:
         self.candidates = None
