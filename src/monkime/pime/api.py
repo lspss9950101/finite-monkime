@@ -17,6 +17,10 @@ MCP（agent）來的請求另外檢查設定：mcp_enabled 關著全部拒絕；
 | words.list | query?, limit? | 使用者詞（明確加入／自動學到）與常用詞 |
 | words.add | word, reading? | 加詞；reading 是注音音節的陣列，省略時從詞庫反查 |
 | words.forget | word | 忘記一個詞（計數、搭配、使用者詞） |
+| terms.add | project, terms | 專案用詞（MCP）：terms 是 [{"word", "reading"?}]，reading 是注音音節陣列或用空白分開的字串 |
+| terms.sync | project, terms | 讓這個專案的用詞剛好等於 terms（多的加、少的移除；只移除因專案才加的詞） |
+| terms.projects | | 各專案的用詞 |
+| terms.remove_project | project | 拿掉一個專案的所有用詞 |
 | data.export | path | 匯出成 JSON |
 | data.import | path | 從匯出的 JSON 或備份檔匯入（先留一份備份） |
 | data.backups | | 備份列表 |
@@ -46,7 +50,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("monkime.api")
 
 VERSION = "0.1.0"
-MCP_WRITE = {"ping", "words.add"}
+MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync"}
 MCP_READ = {"words.list"}
 PIME_DIR = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "PIME"
 
@@ -69,6 +73,10 @@ class Api:
             "words.list": self.words_list,
             "words.add": self.words_add,
             "words.forget": self.words_forget,
+            "terms.add": self.terms_add,
+            "terms.sync": self.terms_sync,
+            "terms.projects": self.terms_projects,
+            "terms.remove_project": self.terms_remove_project,
             "data.export": self.data_export,
             "data.import": self.data_import,
             "data.backups": self.data_backups,
@@ -186,18 +194,27 @@ class Api:
         counts.sort(key=lambda c: -c["count"])
         return {"user_words": user_words[:limit], "frequent": counts[:limit]}
 
-    def words_add(self, word: str, reading: list[str] | None = None) -> dict:
+    def _reading(self, word: object, reading: object) -> list[str]:
+        """檢查詞並決定讀音（沒給就從詞庫反查）；不合就丟 ApiError。"""
         if not isinstance(word, str) or not 2 <= len(word) <= 12:
-            raise ApiError("word 要是 2 到 12 個字")
+            raise ApiError("詞要是 2 到 12 個字")
+        if any(c.isascii() for c in word):
+            raise ApiError(f"「{word}」含英數字：只收中文詞（英文識別字本來就會原樣保留）")
+        if isinstance(reading, str):
+            reading = reading.split()
         if reading is None:
             from ..reverse import ReverseLookupError, sentence_to_syllables
 
             try:
                 reading = [base for base, _ in sentence_to_syllables(word, self.shared.engine.dict)]
             except ReverseLookupError as e:
-                raise ApiError(f"查不到讀音，請給 reading：{e}") from None
+                raise ApiError(f"「{word}」查不到讀音，請給 reading：{e}") from None
         if not isinstance(reading, list) or len(reading) != len(word) or not all(isinstance(r, str) for r in reading):
-            raise ApiError("reading 要是注音音節的陣列，長度和字數一樣")
+            raise ApiError(f"「{word}」的讀音要是注音音節，數量和字數一樣")
+        return reading
+
+    def words_add(self, word: str, reading: list[str] | None = None) -> dict:
+        reading = self._reading(word, reading)
         u = self.shared.user
         before = u.version
         u.add_word(word, tuple(reading), explicit=True)
@@ -206,6 +223,60 @@ class Api:
             raise ApiError("讀音無法解析")
         self.shared.mark_dirty()
         return {"word": word, "reading": reading, "added": u.version != before}
+
+    def _terms(self, project: object, terms: object) -> list[tuple[str, list[str] | None, str | None]]:
+        """[(詞, 讀音, 錯誤)]"""
+        if not isinstance(project, str) or not project.strip():
+            raise ApiError("project 要是專案名稱或路徑")
+        if not isinstance(terms, list) or len(terms) > 2000:
+            raise ApiError("terms 要是陣列（最多 2000 個）")
+        out = []
+        for t in terms:
+            if isinstance(t, str):
+                t = {"word": t}
+            word = t.get("word") if isinstance(t, dict) else None
+            try:
+                out.append((word, self._reading(word, t.get("reading")), None))
+            except ApiError as e:
+                out.append((str(word), None, str(e)))
+        return out
+
+    def terms_add(self, project: str, terms: list) -> dict:
+        u = self.shared.user
+        result: dict[str, list] = {"added": [], "exists": [], "errors": []}
+        for word, reading, err in self._terms(project, terms):
+            if err:
+                result["errors"].append(err)
+                continue
+            status = u.add_term(project, word, tuple(reading))
+            if status == "bad":
+                result["errors"].append(f"「{word}」的讀音無法解析")
+            else:
+                result[status].append(word)
+        self.shared.mark_dirty()
+        return result
+
+    def terms_sync(self, project: str, terms: list) -> dict:
+        result = self.terms_add(project, terms)
+        keep = set(result["added"]) | set(result["exists"])
+        u = self.shared.user
+        removed = [w for w in u.project_terms().get(project, []) if w not in keep]
+        for w in removed:
+            u.drop_term(project, w)
+        result["removed"] = removed
+        self.shared.mark_dirty()
+        return result
+
+    def terms_projects(self) -> dict:
+        return self.shared.user.project_terms()
+
+    def terms_remove_project(self, project: str) -> dict:
+        u = self.shared.user
+        words = u.project_terms().get(project, [])
+        for w in words:
+            u.drop_term(project, w)
+        self.shared.mark_dirty()
+        return {"removed": words}
 
     def words_forget(self, word: str) -> dict:
         u = self.shared.user

@@ -120,6 +120,9 @@ class UserModel:
         self.prefixes: set[tuple[str, ...]] = set()
         self._candidate_words: dict[tuple[str, tuple[str, ...]], int] = defaultdict(int)
         self.auto_words: set[str] = set()  # 自動升級（非 Ctrl+Enter）的新詞
+        # 專案用詞（MCP）：詞 -> 哪些專案加的；term_owned 是因為專案才新增的詞（移除專案時一起拿掉）
+        self.term_sources: dict[str, set[str]] = {}
+        self.term_owned: set[str] = set()
         self.scope: Scope = ("", "")
         self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
         self._journal: list[tuple] | None = None
@@ -315,13 +318,14 @@ class UserModel:
     def _has_word(self, word: str) -> bool:
         return any(e.word == word for es in self.words.values() for e in es)
 
-    def add_word(self, word: str, reading: tuple[str, ...], explicit: bool = True) -> None:
-        """加入使用者詞。explicit：Ctrl+Enter 明確加入；False 是自動升級的新詞。reading 可不帶聲調。"""
+    def add_word(self, word: str, reading: tuple[str, ...], explicit: bool = True, freq: int | None = None) -> bool:
+        """加入使用者詞（回傳是不是新加的）。explicit：Ctrl+Enter 明確加入；False 是自動升級的新詞。
+        reading 可不帶聲調；freq 指定起始頻率（預設依 explicit）。"""
         from .bopomofo import parse_syllable
 
         syls = [parse_syllable(r) for r in reading]
         if len(syls) != len(word) or any(s is None for s in syls):
-            return
+            return False
         bases = tuple(s[0] for s in syls)  # type: ignore[index]
         # 分段的讀音分不出「一聲」與「沒打聲調」，使用者詞一律允許任何聲調（0 = 萬用）
         tones = (0,) * len(bases)
@@ -333,13 +337,59 @@ class UserModel:
                     Entry(e.word, e.tones, self.config.phrase_word_freq) if e.word == word else e for e in entries
                 ]
                 self.version += 1
-            return
-        entries.append(Entry(word, tones, self.config.phrase_word_freq if explicit else self.config.new_word_freq))
+            return False
+        if freq is None:
+            freq = self.config.phrase_word_freq if explicit else self.config.new_word_freq
+        entries.append(Entry(word, tones, freq))
         if not explicit:
             self.auto_words.add(word)
         self.version += 1
         for i in range(1, len(bases) + 1):
             self.prefixes.add(bases[:i])
+        return True
+
+    def has_word(self, word: str) -> bool:
+        return any(e.word == word for es in self.words.values() for e in es)
+
+    def remove_user_word(self, word: str) -> None:
+        """只拿掉詞庫裡的使用者詞（學到的使用次數與搭配保留）。"""
+        for bases in list(self.words):
+            self.words[bases] = [e for e in self.words[bases] if e.word != word]
+            if not self.words[bases]:
+                del self.words[bases]
+        self.auto_words.discard(word)
+        self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
+        self.version += 1
+
+    # ---- 專案用詞（MCP）----
+
+    def add_term(self, project: str, word: str, reading: tuple[str, ...]) -> str:
+        """專案加一個詞；回傳 "added"（新詞）、"exists"（本來就有，只記來源）或 "bad"（讀音不合）。"""
+        existed = self.has_word(word)
+        if not existed:
+            if not self.add_word(word, reading, explicit=True, freq=self.config.new_word_freq):
+                return "bad"
+            self.term_owned.add(word)
+        self.term_sources.setdefault(word, set()).add(project)
+        return "exists" if existed else "added"
+
+    def drop_term(self, project: str, word: str) -> None:
+        srcs = self.term_sources.get(word)
+        if not srcs:
+            return
+        srcs.discard(project)
+        if not srcs:
+            del self.term_sources[word]
+            if word in self.term_owned:
+                self.term_owned.discard(word)
+                self.remove_user_word(word)
+
+    def project_terms(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for w, srcs in self.term_sources.items():
+            for p in srcs:
+                out.setdefault(p, []).append(w)
+        return {p: sorted(ws) for p, ws in sorted(out.items())}
 
     def _drop_rejected_words(self, rejected) -> None:
         """自動新詞在自動轉換中被改掉的（有效）次數超過被接受的：學錯了，移除。"""
@@ -364,6 +414,8 @@ class UserModel:
         self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
         self.typo_word.remove(lambda k: k[0] == word)
         self.auto_words.discard(word)
+        self.term_sources.pop(word, None)
+        self.term_owned.discard(word)
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
             if not self.words[bases]:
@@ -391,6 +443,8 @@ class UserModel:
             "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
             "candidate_words": [[w, list(r), c] for (w, r), c in self._candidate_words.items()],
             "auto_words": sorted(self.auto_words),
+            "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
+            "term_owned": sorted(self.term_owned),
         }
 
     @classmethod
@@ -409,6 +463,8 @@ class UserModel:
         for w, r, c in data["candidate_words"]:
             m._candidate_words[(w, tuple(r))] = c
         m.auto_words = set(data.get("auto_words", []))
+        m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
+        m.term_owned = set(data.get("term_owned", []))
         return m
 
     def save(self, path: str | Path) -> None:

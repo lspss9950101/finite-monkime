@@ -141,6 +141,11 @@ class JsApi:
         style = values.get("style") if isinstance(values.get("style"), dict) else {}
         return merge(default_style(accent, theme), style)
 
+    def mcp_command(self) -> str:
+        """加到 Claude Code 的指令（用這個環境的 Python；工作目錄就是專案）。"""
+        py = Path(sys.prefix) / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        return f'claude mcp add --scope user monkime -- "{py}" -m monkime.mcp'
+
     def keymap_info(self) -> dict:
         from .keymap import CONTEXTS, TAP_KEYS, describe
 
@@ -168,7 +173,8 @@ class JsApi:
 
     def call(self, method: str, params: dict | None = None) -> dict:
         """要後端才能做的事（資料、診斷）。"""
-        if method not in {"data.backups", "data.export", "data.import", "data.restore", "data.reset", "diag"}:
+        if method not in {"data.backups", "data.export", "data.import", "data.restore", "data.reset", "diag",
+                          "terms.projects", "terms.remove_project"}:
             return {"error": f"不允許：{method}"}
         try:
             return {"result": self._backend.call(method, **(params or {}))}

@@ -101,6 +101,8 @@ class UserStore:
         for w, r, c in meta.get("candidate_words", []):
             m._candidate_words[(w, tuple(r))] = c
         m.auto_words = set(meta.get("auto_words", []))
+        m.term_sources = {w: set(p) for w, p in meta.get("term_sources", {}).items()}
+        m.term_owned = set(meta.get("term_owned", []))
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         return m
@@ -132,6 +134,8 @@ class UserStore:
                 "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in m.words.items() for e in es],
                 "candidate_words": [[w, list(r), c] for (w, r), c in m._candidate_words.items()],
                 "auto_words": sorted(m.auto_words),
+                "term_sources": {w: sorted(p) for w, p in m.term_sources.items()},
+                "term_owned": sorted(m.term_owned),
             }
             db.executemany(
                 "INSERT OR REPLACE INTO meta VALUES (?, ?)",

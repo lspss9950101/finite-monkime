@@ -196,6 +196,11 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .win-sub{color:var(--muted)}
 .win-actions{display:flex;gap:10px;margin-top:8px}
 
+.cmd{display:flex;gap:10px;align-items:center;padding:10px 12px 10px 16px;border-radius:8px;background:light-dark(#f4f6f5,#121413);border:1px solid var(--line)}
+.cmd code{flex:1;font:13px "Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere;user-select:text}
+.can code{font:12.5px "Cascadia Mono",Consolas,monospace}
+.terms{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+
 /* 快捷鍵 */
 .kgroup{margin-bottom:22px}
 .kgroup h3{display:flex;gap:10px;align-items:baseline}
