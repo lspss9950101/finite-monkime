@@ -376,8 +376,13 @@ def test_caret_moves_by_syllable_and_replaces_wrong_syllable(engine):
     s.caret_left()
     assert s.caret_pos() == 3
     s.caret_right()
-    s.backspace()  # 在最後面：一次刪一個鍵
-    assert s.keys == "ji3ru0"
+    s.backspace()  # 在最後面、打完聲調：整個字刪掉（像一般注音）
+    assert s.keys == "ji3"
+    for k in "ru0":
+        s.type(k)
+    s.backspace()  # 還沒打聲調（0 是 ㄢ）：一次刪一個鍵
+    assert s.keys == "ji3ru"
+    s.type("0")
     s.caret_left()  # 回到「我」後面
     assert s.caret_pos() == 3
     for k in "a":
@@ -390,7 +395,10 @@ def test_backspace_in_middle_deletes_whole_syllable(engine):
     assert s.units() == [0, 3, 6, 9]
     assert [(g.start, g.end) for g in s.segments()] == [(0, 6), (6, 9)]
     s.caret_home()
-    s.caret_right()  # 方向鍵一次跳一個詞：跳過「你好」
+    s.caret_right()  # 方向鍵一次一個字
+    assert s.caret_pos() == 3
+    s.caret_home()
+    s.caret_right(word=True)  # Ctrl+方向鍵一次一個詞：跳過「你好」
     assert s.caret_pos() == 6
     s.backspace()  # 退格一次刪一個音節：刪掉「好」
     assert s.keys == "su3ji3" and s.caret_pos() == 3
@@ -460,3 +468,14 @@ def test_shrink_splits_reordered_syllable(engine):
     s.cursor = 0
     s.shrink()
     assert len(s.segments()) >= 2
+
+
+def test_retyping_in_middle_keeps_far_segments(engine):
+    s = _typed(engine, "u06ru.4g/ au/4fu3m06")  # 研究生命起源：把「命」刪掉重打
+    before = s.text
+    s.caret_left()
+    s.caret_left()
+    s.backspace()
+    for k in "au/4":
+        s.type(k)
+    assert s.text.startswith(before[:2]) and s.text.endswith(before[-2:])
