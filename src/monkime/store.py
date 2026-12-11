@@ -107,6 +107,7 @@ class UserStore:
         m.symbol_picks = dict(meta.get("symbol_picks", {}))
         m.symbol_stats = {k: list(v) for k, v in meta.get("symbol_stats", {}).items()}
         m.spell_ignored = dict(meta.get("spell_ignored", {}))
+        m.word_ask = dict(meta.get("word_ask", {}))
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         return m
@@ -144,6 +145,7 @@ class UserStore:
                 "symbol_picks": m.symbol_picks,
                 "symbol_stats": m.symbol_stats,
                 "spell_ignored": m.spell_ignored,
+                "word_ask": m.word_ask,
             }
             db.executemany(
                 "INSERT OR REPLACE INTO meta VALUES (?, ?)",

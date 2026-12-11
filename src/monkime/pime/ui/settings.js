@@ -113,7 +113,7 @@ function renderLookControls() {
   $("#swatches").innerHTML = PRESETS.map(c => `<button class="sw${c === v.accent_color ? " on" : ""}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join("") +
     `<label class="sw-custom${PRESETS.includes(v.accent_color) ? "" : " on"}" title="自訂顏色"><input type="color" id="accent-custom" value="${esc(v.accent_color)}"></label>`;
   document.querySelectorAll("#theme-seg button").forEach(b => b.classList.toggle("on", b.dataset.v === v.theme));
-  if (document.activeElement !== $("#font")) $("#font").value = v.font;
+  showFont(v.font);
   $("#font-size").value = v.font_size; $("#font-size-out").textContent = v.font_size;
   renderAdvanced();
 }
@@ -294,7 +294,7 @@ function effectOf(k, x) {
   switch (k) {
     case "default_mode": return x === "en" ? "第一次在某個程式打字時是英數模式，要打中文先按 Shift" : "第一次在某個程式打字時是中文模式";
     case "ctrl_punct": return x ? "Ctrl＋, 打出「，」等；會蓋過程式自己的 Ctrl 快捷鍵" : "Ctrl＋, Ctrl＋[ 等交給程式當快捷鍵；標點改用一般方式打";
-    case "spell_tab": return x ? "英數模式打錯的英文字會在小視窗提示修正，按 Tab 替換" : "英數模式不提示英文拼字修正";
+    case "spell_tab": return x ? "打錯的英文字會在小視窗提示修正，按 Tab 替換" : "不提示英文拼字修正";
     case "fuzzy_off": return x.length ? `這些音不再互相校正：打 ${x.map(p => p[0]).join("、")} 就是 ${x.map(p => p[0]).join("、")}，打錯要自己改` : "所有模糊音都保留：打哪個都可能被校正成另一個";
     case "sel_keys": return x === "asdfghjkl" ? "候選清單用 a–l 選；候選開著時這些字母不會打進組字區" : "候選清單用 1–9 選";
     case "symbols": return x ? "選字清單會列出符號與 emoji（第一頁最多兩個，放在最後）" : "選字清單不列符號與 emoji";
@@ -547,7 +547,7 @@ function bind() {
   $("#swatches").addEventListener("click", e => { const b = e.target.closest(".sw"); if (b) setValue("accent_color", b.dataset.c); });
   $("#swatches").addEventListener("change", e => { if (e.target.id === "accent-custom") setValue("accent_color", e.target.value.toLowerCase()); });
   $("#theme-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setValue("theme", b.dataset.v); });
-  $("#font").addEventListener("change", e => { const v = e.target.value.trim(); if (v && v.length < 32) setValue("font", v); });
+  $("#font").addEventListener("change", e => { const v = e.target.value; if (v && v.length < 32) setValue("font", v); });
   $("#font-size").addEventListener("input", e => { $("#font-size-out").textContent = e.target.value; setValue("font_size", +e.target.value); });
   $("#look-reset").addEventListener("click", () => { for (const k of ["font", "font_size", "accent_color", "theme", "style"]) setValue(k, null); toast("外觀已恢復預設"); });
   $("#adv").addEventListener("toggle", renderAdvanced);
@@ -568,6 +568,7 @@ function bind() {
   $("#symbols").addEventListener("change", e => { setValue("symbols", e.target.checked); renderSymbolCats(); });
   $("#spell-candidates").addEventListener("change", e => setValue("spell_candidates", e.target.checked));
   $("#spell-tab").addEventListener("change", e => setValue("spell_tab", e.target.checked));
+  $("#ask-words").addEventListener("change", e => setValue("ask_words", e.target.checked));
   $("#symbol-cats").addEventListener("click", e => {
     const b = e.target.closest("[data-cat]"); if (!b) return;
     const off = new Set(S.values.symbol_off || []);
@@ -691,6 +692,7 @@ function fillForm() {
   $("#symbols").checked = v.symbols;
   $("#spell-candidates").checked = v.spell_candidates;
   $("#spell-tab").checked = v.spell_tab;
+  $("#ask-words").checked = v.ask_words;
   renderTypoSwitches(); renderDefaultMode();
   renderSymbolCats();
   $("#mcp-enabled").checked = v.mcp_enabled;
@@ -698,8 +700,34 @@ function fillForm() {
   $("#typing-log").checked = v.typing_log;
   $("#ask-rating").checked = v.ask_rating;
   $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);
-  $("#fonts").innerHTML = ["Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Source Han Sans TC", "PMingLiU", "DFKai-SB", "Segoe UI", "Yu Gothic UI"]
-    .map(f => `<option value="${f}">`).join("");
+  loadFonts();
+}
+
+let fontsLoaded = false;
+async function loadFonts() {
+  // 系統安裝的字型：下拉選單分「可顯示中文」與「其他」兩組，每個選項用自己的字型顯示；讀不到時用常見的幾個
+  if (fontsLoaded) return;
+  fontsLoaded = true;
+  let list = [];
+  try { list = await api.fonts(); } catch (e) { list = []; }
+  if (!Array.isArray(list) || !list.length)
+    list = ["Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PMingLiU", "DFKai-SB", "Segoe UI"].map(name => ({name, cjk: true}));
+  const opt = f => `<option value="${esc(f.name)}" style="font-family:'${esc(f.name)}'">${esc(f.name)}</option>`;
+  const group = (label, fs) => fs.length ? `<optgroup label="${label}">${fs.map(opt).join("")}</optgroup>` : "";
+  $("#font").innerHTML = group("可顯示中文", list.filter(f => f.cjk)) + group("其他", list.filter(f => !f.cjk));
+  showFont(S.values.font);
+}
+
+function showFont(name) {
+  // 設定裡的字型不在清單（移除了、或手動寫的名稱）：加在最前面，才看得出目前的值
+  const sel = $("#font");
+  if (!name) return;
+  if (![...sel.options].some(o => o.value === name)) {
+    const o = document.createElement("option");
+    o.value = o.textContent = name;
+    sel.prepend(o);
+  }
+  sel.value = name;
 }
 
 async function init() {

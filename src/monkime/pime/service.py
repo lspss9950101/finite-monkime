@@ -6,7 +6,7 @@
 按鍵對應（DESIGN.md「快捷鍵」）：
 - 組字中：Enter 送出、Ctrl+Enter 送出並存成使用者詞、Esc 關閉候選／清空、Backspace、
   ←/→ 在分段間移動、Shift+←/→ 以插入點前的字為一端往左／右選一段（第一下先縮成那個字）、↓ 開啟候選、
-  Tab 中文 <-> 原始英文
+  Tab 中文 <-> 原始英文；目前分段是打錯的英文時，游標旁顯示修正、Tab 採用（拼字提示，設定 spell_tab）
 - 候選中：1–9 選字、↑/↓ 移動反白、←/→ 或 PageUp/PageDown 換頁、Enter／空白 選反白的、
   Ctrl+Delete 忘記這個學到的詞、其他字元：關閉候選後照常輸入
 - 按住 Alt（組字中）：跳出目前分段的候選；按住時 1–9／方向鍵移動反白，放開即確定（沒移動過 = 取消）
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -92,6 +93,7 @@ class MonkimeService:
         on_commit: Callable[[], None] | None = None,
         modes: ModeMemory | None = None,
         custom_dll: bool = True,
+        project_lookup: Callable[[], frozenset] | None = None,
     ):
         self.s = session
         # finite-monkime 版 PIME DLL（dll.custom_dll）：官方 DLL 不會替換文字，英數模式就不能吃掉 Tab
@@ -101,9 +103,13 @@ class MonkimeService:
         self.app_lookup = app_lookup
         self.on_commit = on_commit
         self.modes = modes
+        self.project_lookup = project_lookup  # 前景視窗裡 agent 在做的專案（server.current_projects）
         from .spellhint import SpellHint
 
         self.spell = SpellHint(session.engine.speller, session.user)  # 英數模式的拼字提示（Tab 替換）
+        # 中文模式組字中的拼字提示：目前分段 (分段文字, 修正後)；這次組字提示過的字（送出時沒採用的記一次「沒接受」）
+        self._fix: tuple[str, str] | None = None
+        self._hinted: dict[str, str] = {}
         self.english = False
         self.page = 0
         self._shift_tap = False
@@ -116,6 +122,7 @@ class MonkimeService:
         self._ask = None
         self._hide_pending = False  # filterKeyDown 的回覆 PIME 不套用：關訊息要等下一個會套用的回覆
         self.on_answer: Callable | None = None
+        self.on_words: Callable[[list[str]], None] | None = None  # 送出的英文分段（問要不要記住沒見過的字）
 
     # ---- PIME 協定 ----
 
@@ -195,8 +202,17 @@ class MonkimeService:
         except OSError:
             log.exception("開不了設定視窗")
 
+    def _refresh_projects(self) -> None:
+        """目前的專案：因專案才加的詞只在這裡有效（learning.UserModel.visible）。開始組字、切回這個程式時查一次。"""
+        s = self.s
+        if self.project_lookup is None or s.user is None:
+            return
+        s.user.set_projects(self.project_lookup())
+        s.engine.set_project_words(s.user.active_en_words())
+
     def on_activate(self) -> None:
         self._spell_off()
+        self._refresh_projects()
         self._reply["setSelKeys"] = self.cfg.sel_keys
         self._reply["customizeUI"] = {**self.cfg.ui(), "candUseCursor": True}
         self._ui_version = self.cfg.version
@@ -315,6 +331,14 @@ class MonkimeService:
             if answer is not None:
                 self.ask_done(answer)
                 return True
+        if (self.composing and self._fix is not None and s.candidates is None and not s.picking
+                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # 組字中：Tab 採用拼字提示
+            typed, fixed = self._fix
+            self._hinted = {w: f for w, f in self._hinted.items() if f != fixed}
+            s.apply_fix(fixed)
+            if s.user is not None:
+                s.user.spell_ignored.pop(typed.lower(), None)
+            return self._update(True)
         if not self.composing and self.spell.wants_tab(ev):  # 英數模式：Tab 換成修正
             self._reply["replaceBeforeCaret"] = self.spell.accept()
             self._spell_hint()
@@ -386,6 +410,7 @@ class MonkimeService:
                     if self.app_lookup is not None:
                         s.user.set_scope(self.app_lookup())
                     s.user.set_session(s.session_id)  # 標點習慣的 session 層（只在記憶體）
+                    self._refresh_projects()
                 s.type(ch)
         return self._update(True)
 
@@ -475,6 +500,8 @@ class MonkimeService:
     def _commit(self, learn_phrase: bool = False) -> None:
         if not self.s.keys:
             return
+        self._note_ignored_fixes()
+        words = [seg.text for seg in self.s.segments() if seg.kind == "en"]
         text = self.s.commit(learn_phrase=learn_phrase)
         self._reply["commitString"] = text
         self._just_committed = True
@@ -483,6 +510,41 @@ class MonkimeService:
             self._message(f"已加入「{text}」")
         if self.on_commit is not None:
             self.on_commit()
+        if words and self.on_words is not None and self._ask is None:  # 已經在問感受就不再問
+            self.on_words(words)
+
+    # ---- 組字中的拼字提示 ----
+
+    def _ignored(self, word: str) -> bool:
+        from .spellhint import IGNORE_LIMIT
+
+        u = self.s.user
+        return u is not None and u.spell_ignored.get(word.lower(), 0) >= IGNORE_LIMIT
+
+    def _compose_hint(self) -> None:
+        """目前分段是打錯的英文：游標旁顯示「teh → the　Tab」（DLL 的 spellHint，跟英數模式同一個小視窗）。"""
+        s = self.s
+        self._fix, text = None, ""
+        if self.cfg.spell_tab and self.custom_dll and not self.english and s.keys and s.candidates is None:
+            found = s.spelling_fix(self._ignored)
+            seg = s.current_segment()
+            if found is not None and seg is not None:
+                self._fix = found
+                self._hinted[found[0]] = found[1]
+                text = f"{seg.text} → {found[1]}　Tab"
+        if text != self.spell.shown:
+            self.spell.shown = text
+            self._reply["spellHint"] = text
+
+    def _note_ignored_fixes(self) -> None:
+        """送出時還留著打錯的寫法：記一次「沒接受」（同一個字連續兩次就不再提示，跟英數模式共用）。"""
+        u = self.s.user
+        if u is not None and self._hinted:
+            words = {m for seg in self.s.segments() for m in re.findall(r"[A-Za-z]+", seg.text)}
+            for w in self._hinted:
+                if w in words:
+                    u.spell_ignored[w.lower()] = u.spell_ignored.get(w.lower(), 0) + 1
+        self._hinted = {}
 
     # ---- 自動提問 ----
 
@@ -511,7 +573,8 @@ class MonkimeService:
             return
         self._hide_pending = True
         if answer != "ignored":
-            self._message({"bad": "謝謝，會優先改善這類問題", "ok": "謝謝，知道了", "mute": "好，這類不再問"}[answer])
+            replies = q.replies or {"bad": "謝謝，會優先改善這類問題", "ok": "謝謝，知道了", "mute": "好，這類不再問"}
+            self._message(replies[answer])
         if self.on_answer is not None:
             self.on_answer(q, answer)
 
@@ -573,7 +636,11 @@ class MonkimeService:
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
             self._window = self._reading = ""
+            if self._fix is not None or (not self.english and self.spell.shown):
+                self._hinted = {}
+                self._compose_hint()  # 組字結束：關掉提示
             return ret
+        self._compose_hint()
         text = s.text
         segs = s.segments()
         policy = s.user.spacing_policy() if s.user is not None else SpacingPolicy()

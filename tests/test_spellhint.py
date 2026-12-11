@@ -98,3 +98,59 @@ def test_tray_menu_opens_settings(svc, monkeypatch):
     svc.handle({"method": "onCommand", "id": items["設定… (&S)"], "type": 0})
     svc.handle({"method": "onCommand", "id": items["新手教學 (&T)"], "type": 0})
     assert opened == ["", "tutorial"]
+
+
+def compose(svc, text):
+    last = None
+    for ch in text:
+        eaten, last = press(svc, char_ev(ch))
+        assert eaten, ch
+    return last
+
+
+def test_compose_mode_hint_and_tab(svc):
+    """中文模式組字中：目前分段是打錯的英文就提示，Tab 採用；沒有提示時 Tab 照舊（換回原本按的鍵）。"""
+    r = compose(svc, "teh")
+    assert r["spellHint"] == "teh → the　Tab"
+    eaten, r = press(svc, ev(VK_TAB))
+    assert eaten and r["compositionString"] == "the" and r["spellHint"] == ""
+    _, r = press(svc, ev(0x0D))  # Enter
+    assert r["commitString"] == "the"
+
+
+def test_compose_mode_hint_in_code_segment(svc):
+    r = compose(svc, "DESGIN.md")
+    assert r["spellHint"] == "DESGIN.md → DESIGN.md　Tab"
+    _, r = press(svc, ev(VK_TAB))
+    assert r["compositionString"] == "DESIGN.md"
+
+
+def test_compose_mode_hint_learns_ignore(svc):
+    for _ in range(2):  # 兩次都沒採用就送出：以後不提示
+        assert compose(svc, "teh")["spellHint"]
+        _, r = press(svc, ev(0x0D))
+        assert r["commitString"] == "teh" and r["spellHint"] == ""
+    r = compose(svc, "teh")
+    assert r.get("spellHint", "") == ""
+
+
+def test_compose_mode_hint_off_with_official_dll(svc):
+    svc.custom_dll = False
+    r = compose(svc, "teh")
+    assert r.get("spellHint", "") == ""
+
+
+def test_installed_fonts():
+    import sys
+
+    from monkime.pime.fonts import installed_fonts
+
+    fonts = installed_fonts()
+    if sys.platform != "win32":
+        assert fonts == []
+        return
+    names = [f["name"] for f in fonts]
+    assert len(names) == len(set(names)) and not any(n.startswith("@") for n in names)
+    assert "Terminal" not in names  # 點陣字型不列
+    cjk = [f["cjk"] for f in fonts]
+    assert cjk == sorted(cjk, reverse=True)  # 中文的在前

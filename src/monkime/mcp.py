@@ -17,6 +17,8 @@ agent 在專案資料夾啟動這個程式（工作目錄就是專案）；它�
 - 啟動時（和每次呼叫工具前，如果還沒成功過）把檔案同步給輸入法：檔案裡有的加入，檔案拿掉的移除
   （只移除因為這個專案才加的詞；你自己學到的不動）
 - add_terms 同時寫進檔案和輸入法；輸入法沒在跑也會寫進檔案，下次同步
+- 同步時也向輸入法報到（agent.attach：專案與往上的行程鏈），輸入法就知道哪個視窗裡的 agent 在做這個專案，
+  因專案才加的詞只在那裡有效（pime/agents.py）；每次呼叫工具時再報到一次（輸入法重開過也接得上）
 
 協定：JSON-RPC 2.0，一行一個訊息（MCP stdio transport）。只實作 initialize、ping、tools/list、tools/call。
 """
@@ -123,11 +125,28 @@ def append_terms(path: Path, terms: list[dict]) -> list[str]:
 
 
 class Bridge:
-    def __init__(self, project: Path, call=None):
+    def __init__(self, project: Path, call=None, chain=None):
         self.project = project
         self.terms_path = project / TERMS_FILE
         self.call = call or self._call
         self.synced = False
+        self._chain = chain  # 測試用；None 就在報到時查（pime.winctx.process_chain）
+
+    def attach(self) -> None:
+        """向輸入法報到：這個專案的 agent 跑在哪些行程底下。"""
+        chain = self._chain
+        if chain is None:
+            from .pime.winctx import process_chain
+
+            chain = process_chain(os.getpid())
+        if chain:
+            self.call("agent.attach", project=self.project_id, pid=chain[0][0], chain=[list(c) for c in chain])
+
+    def try_attach(self) -> None:
+        try:
+            self.attach()
+        except Exception:
+            pass  # 報到失敗只是不知道視窗，詞照常同步
 
     @staticmethod
     def _call(method: str, **params):
@@ -146,6 +165,7 @@ class Bridge:
         terms += [{"word": w} for w in scan_words(self.project) if w not in have]
         r = self.call("terms.sync", project=self.project_id, terms=terms)
         self.synced = True
+        self.try_attach()
         parts = [f"輸入法已同步 {len(r['added']) + len(r['exists'])} 個詞（含專案檔名、函式名等英文詞）"]
         if r["added"]:
             parts.append("新加：" + _some(r["added"]))
@@ -232,6 +252,8 @@ class Bridge:
                 name, args = params.get("name"), params.get("arguments") or {}
                 if not self.synced:
                     self.try_sync()
+                else:
+                    self.try_attach()
                 if name == "add_terms":
                     text, err = self.add_terms(args.get("terms"))
                 elif name == "list_terms":

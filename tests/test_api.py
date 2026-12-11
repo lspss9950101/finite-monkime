@@ -240,7 +240,78 @@ def test_english_words_are_user_and_project_terms(api):
     assert "pime" not in e.project_words
     # 專案用詞：中英一份清單，同步拿掉就移除
     r = ok(api, "terms.sync", project="p", terms=["組字區", "monkime", {"word": "dll"}])
-    assert set(r["added"]) >= {"monkime", "dll"} and {"monkime", "dll"} <= e.project_words
+    assert set(r["added"]) >= {"monkime", "dll"} and not {"monkime", "dll"} & e.project_words  # 不在專案 p 裡
+    api.shared.user.set_projects({"p"})
+    api.shared.sync_words()
+    assert {"monkime", "dll"} <= e.project_words
     r = ok(api, "terms.sync", project="p", terms=["組字區"])
     assert set(r["removed"]) == {"monkime", "dll"} and "monkime" not in e.project_words
     assert not call(api, "words.add", word="中a")["ok"]
+
+
+def test_project_terms_only_in_their_project(api):
+    """因專案才加的詞只在那個專案的 agent 視窗裡有效；自己加過的到處有效。"""
+    u, e = api.shared.user, api.shared.engine
+    ok(api, "terms.sync", project="A", terms=["monkime", "組字區"])
+    ok(api, "terms.sync", project="B", terms=["typinglog"])
+    assert not u.visible("monkime") and not u.visible("組字區") and u.visible("我們")
+    u.set_projects({"A"})
+    assert u.visible("monkime") and u.visible("組字區") and not u.visible("typinglog")
+    assert "monkime" in u.active_en_words() and "typinglog" not in u.active_en_words()
+    u.set_projects({"A", "B"})  # 同一個視窗裡有兩個專案：都算
+    assert {"monkime", "typinglog"} <= u.active_en_words()
+    u.set_projects(set())
+    ok(api, "words.add", word="typinglog")  # 自己加：不再只屬於專案 B
+    assert u.visible("typinglog")
+    ok(api, "terms.remove_project", project="B")
+    assert u.has_word("typinglog")
+
+
+def test_project_chinese_term_hidden_outside_project(api, engine):
+    from monkime.session import Session
+
+    u = api.shared.user
+    ok(api, "terms.sync", project="A", terms=[{"word": "猴子輸入", "reading": "ㄏㄡˊ ㄗ˙ ㄕㄨ ㄖㄨˋ"}])
+    def first(projects):
+        u.set_projects(projects)
+        s = Session(engine, u)
+        for k in "c.6y7gj bj4":
+            s.type(k)
+        return [x.text for x in s.segments()]
+    assert first({"A"}) == ["猴子輸入"]  # 專案的詞：一個分段
+    assert "猴子輸入" not in first(set())  # 專案外沒有這個詞（拆成一般的詞）
+
+
+def test_agent_attach_and_lookup(api):
+    alive = {100: True, 200: True}
+    api.server.agents.alive = lambda pid, name: alive.get(pid, False)
+    chain = [[100, "python.exe"], [90, "claude.exe"], [80, "powershell.exe"], [7, "windowsterminal.exe"]]
+    assert ok(api, "agent.attach", project="A", pid=100, chain=chain)["new"]
+    assert not ok(api, "agent.attach", project="A", pid=100, chain=chain)["new"]  # 重報不算新的
+    ok(api, "agent.attach", project="B", pid=200, chain=[[200, "python.exe"], [9, "code.exe"]])
+    reg = api.server.agents
+    assert reg.projects_for(7) == {"A"} and reg.projects_for(9) == {"B"} and reg.projects_for(5) == frozenset()
+    assert reg.projects_for(100) == frozenset()  # 橋接程式自己不是視窗
+    alive[100] = False
+    reg.prune(force=True)
+    assert reg.projects_for(7) == frozenset()
+    assert not call(api, "agent.attach", project="", pid=1, chain=[])["ok"]
+
+
+def test_agent_registry_persists(tmp_path):
+    from monkime.pime.agents import AgentRegistry
+
+    path = tmp_path / "agents.json"
+    reg = AgentRegistry(path, alive=lambda pid, name: True)
+    reg.attach("A", 100, [(100, "python.exe"), (7, "windowsterminal.exe")])
+    assert AgentRegistry(path, alive=lambda pid, name: True).projects_for(7) == {"A"}
+    assert AgentRegistry(path, alive=lambda pid, name: False).projects_for(7) == frozenset()  # 重開時已經不在
+
+
+def test_bridge_attaches_on_sync(api, tmp_path):
+    ok(api, "settings.set", values={"mcp_enabled": True})
+    api.server.agents.alive = lambda pid, name: True
+    b = bridge_for(api, tmp_path)
+    b._chain = [(4242, "python.exe"), (41, "claude.exe"), (7, "windowsterminal.exe")]
+    b.sync()
+    assert api.server.agents.projects_for(7) == {str(tmp_path)}
