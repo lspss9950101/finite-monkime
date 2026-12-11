@@ -1,10 +1,10 @@
 """候選重排（第 6 階段）：用蒸餾出的小型字級語言模型，依前文重新排序引擎的前幾名候選。
 
-模型由 train/ 在 GPU 機器上訓練、匯出（train/out/reranker.int8.onnx、vocab.json）。
+模型由 train/ 在 GPU 機器上訓練、匯出；先找 data/reranker/，沒有就用版控裡的 train/out_pt_s6/。
 需要選用依賴：uv sync --extra rerank（onnxruntime、numpy）；沒有模型或依賴時 load() 回傳 None，引擎照常運作。
 
 最終成本 = 引擎成本 - weight * 學生分數（候選字在前文之下的 log 機率總和）。
-輸入編碼必須和 train/student.py 的 build_sequence 一致。
+輸入編碼必須和 train/student.py 的 build_packed 一致：同一組候選打包成一條序列，前文只算一次。
 """
 
 from __future__ import annotations
@@ -13,16 +13,20 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MODEL = ROOT / "data" / "reranker" / "reranker.int8.onnx"
-DEFAULT_VOCAB = ROOT / "data" / "reranker" / "vocab.json"
+MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_pt_s6")
+DEFAULT_MODEL = next((d / "reranker.int8.onnx" for d in MODEL_DIRS if (d / "reranker.int8.onnx").exists()),
+                     MODEL_DIRS[0] / "reranker.int8.onnx")
+DEFAULT_VOCAB = DEFAULT_MODEL.parent / "vocab.json"
 PAD, BOS, UNK = 0, 1, 2
 CTX_CHARS = 32
 MAX_LEN = 72
 
 
 class Reranker:
-    def __init__(self, session, itos: list[str], weight: float = 0.3, top_k: int = 8):
+    def __init__(self, session, itos: list[str], weight: float = 0.3, top_k: int = 8, share_prefix: bool = True):
         self.session = session
+        self.share_prefix = share_prefix
+        self.margin: float | None = 4.0  # 評測：3–6 準確率都一樣，4 中位延遲最低
         self.stoi = {c: i for i, c in enumerate(itos)}
         self.weight = weight
         self.top_k = top_k
@@ -44,32 +48,76 @@ class Reranker:
         itos = json.loads(vocab.read_text(encoding="utf-8"))["itos"]
         return cls(sess, itos, weight)
 
-    def _encode(self, ctx: str, cand: str) -> tuple[list[int], list[int]]:
-        enc = self.stoi
-        c = [enc.get(ch, UNK) for ch in cand][: MAX_LEN - 1]
-        x = [enc.get(ch, UNK) for ch in ctx[-CTX_CHARS:]]
-        x = x[max(0, len(x) + len(c) + 1 - MAX_LEN) :]
-        return [BOS] + x + c, [0] * (1 + len(x)) + [1] * len(c)
-
-    def scores(self, ctx: str, cands: list[str]) -> list[float]:
+    def _pack(self, ctx: str, cands: list[str]) -> dict:
+        """與 train/student.py 的 build_packed 相同：<bos> 前文 候選1 候選2 …；
+        每個候選只看得到前文與自己前面的字，位置編號在前文之後重新起算。"""
         import numpy as np
 
-        seqs = [self._encode(ctx, c) for c in cands]
-        t = max(len(s) for s, _ in seqs)
-        ids = np.zeros((len(seqs), t), dtype=np.int64)
-        mask = np.zeros((len(seqs), t), dtype=np.float32)
-        for i, (s, m) in enumerate(seqs):
-            ids[i, : len(s)] = s
-            mask[i, : len(m)] = m
-        return self.session.run(None, {"ids": ids, "cand_mask": mask})[0].tolist()
+        enc = self.stoi
+        cs = [[enc.get(ch, UNK) for ch in c][: MAX_LEN - 1] for c in cands]
+        x = [enc.get(ch, UNK) for ch in ctx[-CTX_CHARS:]]
+        longest = max((len(c) for c in cs), default=0)
+        x = x[max(0, len(x) + longest + 1 - MAX_LEN) :]
+        prefix = [BOS] + x
+        n_p = len(prefix)
+        t = n_p + sum(len(c) for c in cs)
+        ids = np.zeros((1, t), dtype=np.int64)
+        pos = np.zeros((1, t), dtype=np.int64)
+        allow = np.zeros((t, t), dtype=bool)
+        ids[0, :n_p] = prefix
+        pos[0, :n_p] = np.arange(n_p)
+        allow[:n_p, :n_p] = np.tril(np.ones((n_p, n_p), dtype=bool))
+        pred, tgt, owner = [], [], []
+        o = n_p
+        for k, c in enumerate(cs):
+            n = len(c)
+            ids[0, o : o + n] = c
+            pos[0, o : o + n] = np.arange(n_p, n_p + n)
+            allow[o : o + n, :n_p] = True
+            allow[o : o + n, o : o + n] = np.tril(np.ones((n, n), dtype=bool))
+            for j in range(n):
+                pred.append(n_p - 1 if j == 0 else o + j - 1)
+                tgt.append(c[j])
+                owner.append(k)
+            o += n
+        assign = np.zeros((1, len(cs), len(tgt)), dtype=np.float32)
+        assign[0, owner, np.arange(len(tgt))] = 1.0
+        bias = np.where(allow, 0.0, -np.inf).astype(np.float32)[None]
+        return {"ids": ids, "pos": pos, "attn_bias": bias, "pred_idx": np.array([pred], dtype=np.int64),
+                "tgt": np.array([tgt], dtype=np.int64), "assign": assign}
+
+    def scores(self, ctx: str, cands: list[str]) -> list[float]:
+        return self.session.run(None, self._pack(ctx, cands))[0][0].tolist()
 
     def rerank(self, ctx: str, cands: list) -> list:
         """cands：引擎的 Candidate（依成本排序）。只重排前 top_k 個，回傳新順序（cost 改成合併後的成本）。"""
         if len(cands) < 2:
             return cands
         head, tail = cands[: self.top_k], cands[self.top_k :]
-        s = self.scores(ctx, [c.text for c in head])
+        if self.margin is not None:
+            # 只重排成本和第一名接近的：差太多的模型也翻不過來，不用算（第一名遙遙領先時整個跳過）
+            near = [c for c in head if c.cost <= head[0].cost + self.margin]
+            head, tail = near, head[len(near):] + tail
+            if len(head) < 2:
+                return cands
+        texts = [c.text for c in head]
+        if self.share_prefix:
+            # 共同開頭對每個候選的分數都一樣（模型由左往右），併進前文，只算不同的部分：快很多
+            n = len(_common_prefix(texts))
+            if 0 < n:
+                ctx, texts = ctx + texts[0][:n], [t[n:] or t[-1:] for t in texts]
+        s = self.scores(ctx, texts)
         for c, sc in zip(head, s):
             c.cost = c.cost - self.weight * sc
         head.sort(key=lambda c: c.cost)
         return head + tail
+
+
+def _common_prefix(texts: list[str]) -> str:
+    if not texts:
+        return ""
+    lo, hi = min(texts), max(texts)
+    i = 0
+    while i < len(lo) and i < len(hi) and lo[i] == hi[i]:
+        i += 1
+    return lo[:i]
