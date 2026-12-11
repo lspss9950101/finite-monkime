@@ -177,6 +177,41 @@ def test_reranker_hook(engine):
         engine.reranker = None
 
 
+def test_reranker_length_bonus():
+    """分數是 log 機率的總和，字少的天生佔便宜：英數字相同的候選之間，每多一個中文字補 cjk_bonus；
+    英數字和中文之間（fhr ↔ 此之）不補。"""
+    from monkime.rerank import Reranker
+
+    r = Reranker(None, [], weight=1.0)
+    r.cjk_bonus = 4.0
+    assert r.length_bonus(["伺服器", "夫妻"]) == [4.0, 0.0]
+    assert r.length_bonus(["fhr", "此之"]) == [0.0, 0.0]
+    assert r.length_bonus(["ok 沒問題", "阿沒問題", "ok 美"]) == [8.0, 0.0, 0.0]
+    r.cjk_bonus = 0.0
+    assert r.length_bonus(["伺服器", "夫妻"]) == [0.0, 0.0]
+
+
+def test_reranker_whole_prefix_candidate_scores_zero():
+    """候選剛好就是共同開頭（剩下空字串）：沒有字要評分，不能拿最後一個字重算。"""
+    from monkime.engine import Candidate
+    from monkime.rerank import Reranker
+
+    class Fake(Reranker):
+        def __init__(self):
+            super().__init__(None, [], weight=1.0)
+            self.cjk_bonus = 0.0
+            self.calls = []
+
+        def scores(self, ctx, cands):
+            self.calls.append((ctx, cands))
+            return [-10.0] * len(cands)
+
+    r = Fake()
+    out = r.rerank("", [Candidate("好的", 0.0, []), Candidate("好", 0.5, [])])
+    assert r.calls == [("好", ["的"])]  # 「好」沒有剩下的字，不送去評分
+    assert [c.text for c in out] == ["好", "好的"]  # 0.5 + 0 < 0 + 10
+
+
 def test_question_mark_prefers_question_particle():
     from monkime import Dictionary, Engine, EnglishLexicon
 
