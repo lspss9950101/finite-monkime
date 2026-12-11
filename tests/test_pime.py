@@ -388,3 +388,26 @@ def test_style_overrides_merge_into_defaults(tmp_path):
     assert sty["light"]["targetBg"] == "#279165" and sty["padX"] == 10  # 其他維持預設
     ref = _json.loads((tmp_path / "settings.reference.json").read_text(encoding="utf-8"))
     assert ref["style"]["radius"] == 8
+
+
+def test_agent_tab_has_its_own_mode(engine, tmp_path):
+    from monkime.pime import winctx
+    from monkime.pime.modes import ModeMemory
+
+    assert winctx.context_of("windowsterminal.exe", "◐ DESIGN.md 閱讀") == "windowsterminal.exe:agent"
+    assert winctx.context_of("windowsterminal.exe", "✳ Claude Code") == "windowsterminal.exe:agent"
+    assert winctx.context_of("windowsterminal.exe", "PowerShell") == "windowsterminal.exe"
+    assert winctx.context_of("discord.exe", "✳ claude") == "discord.exe"  # 不是終端機：不看標題
+    ctx = ["windowsterminal.exe"]
+    svc = MonkimeService(Session(engine, UserModel()), app_lookup=lambda: ctx[0], modes=ModeMemory(tmp_path / "m.json"))
+    svc.handle({"method": "onActivate"})
+    press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
+    press(svc, ev(VK_SHIFT), up=True)  # shell 分頁切到英數
+    assert svc.english
+    ctx[0] = "windowsterminal.exe:agent"  # 同一個視窗切到 agent 分頁：沒有 onActivate
+    eaten, _ = press(svc, char_ev("j"))
+    assert not svc.english and eaten  # agent 分頁沒記過：預設中文，這個鍵就打注音
+    press(svc, ev(VK_ESCAPE))
+    ctx[0] = "windowsterminal.exe"
+    press(svc, char_ev("j"))
+    assert svc.english  # 回到 shell 分頁：英數
