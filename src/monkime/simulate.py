@@ -258,6 +258,7 @@ class SimOptions:
     adapt: bool = False  # 依最近的打錯率自動調整倍數（typo.TypoRate）
     project_words: tuple = ()  # 專案英文詞（projectscan）
     no_tone: bool = False  # 省略所有聲調
+    overrides: tuple = ()  # 掃參數用：(("engine" | "rerank", 欄位, 值), …)，見 --set
 
 
 def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
@@ -267,6 +268,7 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
         lines = lines[: opts.per_user]
     model = UserModel(opts.config) if opts.learn else None
     typist = Typist(opts.noise, opts.habits, seed=user) if (opts.noise or opts.habits) else None
+    _apply_overrides(engine, opts.overrides)
     engine.config.typo = opts.typo
     engine.lm = _LM if opts.lm else None
     engine.reranker = _RR if opts.rerank else None
@@ -295,6 +297,42 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
 
 
 _WORKER: tuple[Engine, Dictionary] | None = None
+_BASE: tuple[dict, dict] | None = None  # 引擎設定與重排模型參數的預設值（每位使用者先還原再套 overrides）
+_RR_FIELDS = ("top_k", "margin", "weight", "cjk_bonus")
+
+
+def _apply_overrides(engine: Engine, overrides: tuple) -> None:
+    global _BASE
+    if _BASE is None:
+        from dataclasses import fields
+
+        cfg = {f.name: getattr(engine.config, f.name) for f in fields(engine.config)}
+        _BASE = (cfg, {k: getattr(_RR, k) for k in _RR_FIELDS} if _RR is not None else {})
+    for k, v in _BASE[0].items():
+        setattr(engine.config, k, v)
+    for k, v in _BASE[1].items():
+        setattr(_RR, k, v)
+    for target, key, value in overrides:
+        obj = engine.config if target == "engine" else _RR
+        if obj is None:
+            continue
+        if not hasattr(obj, key):
+            raise ValueError(f"{target} 沒有 {key}")
+        setattr(obj, key, value)
+    engine._memo_keys = None
+
+
+def parse_override(text: str) -> tuple[str, str, object]:
+    """engine.toneless_penalty=3、rerank.top_k=16、rerank.margin=null"""
+    name, _, raw = text.partition("=")
+    target, _, key = name.partition(".")
+    if target not in ("engine", "rerank") or not key or not raw:
+        raise argparse.ArgumentTypeError(f"格式是 engine.欄位=值 或 rerank.欄位=值：{text}")
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        value = raw
+    return target, key, value
 
 
 _LM = None
@@ -373,6 +411,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--typo-scale", type=float, default=1.0, help="固定的校正成本倍數")
     ap.add_argument("--adapt", action="store_true", help="依最近的打錯率自動調整校正成本")
     ap.add_argument("--project-words", type=Path, help="掃這個 git 專案的英文詞加進引擎")
+    ap.add_argument("--set", dest="overrides", type=parse_override, action="append", default=[],
+                    help="改引擎或重排參數（可重複）：engine.toneless_penalty=3、rerank.top_k=16")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="平行行程數")
     args = ap.parse_args(argv)
 
@@ -391,7 +431,8 @@ def main(argv: list[str] | None = None) -> None:
     project_words = tuple(scan_words(args.project_words)) if args.project_words else ()
     opts = [
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
-                   not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words, args.no_tone)
+                   not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words, args.no_tone,
+                   tuple(args.overrides))
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)
