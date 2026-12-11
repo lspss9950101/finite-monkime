@@ -27,6 +27,7 @@ class Reranker:
         self.session = session
         self.share_prefix = share_prefix
         self.margin: float | None = 4.0  # 評測：3–6 準確率都一樣，4 中位延遲最低
+        self.cjk_bonus = 4.0  # 長度補償：每多一個中文字（log 機率單位），見 length_bonus
         self.stoi = {c: i for i, c in enumerate(itos)}
         self.weight = weight
         self.top_k = top_k
@@ -105,12 +106,30 @@ class Reranker:
             # 共同開頭對每個候選的分數都一樣（模型由左往右），併進前文，只算不同的部分：快很多
             n = len(_common_prefix(texts))
             if 0 < n:
-                ctx, texts = ctx + texts[0][:n], [t[n:] or t[-1:] for t in texts]
-        s = self.scores(ctx, texts)
-        for c, sc in zip(head, s):
-            c.cost = c.cost - self.weight * sc
+                ctx, texts = ctx + texts[0][:n], [t[n:] for t in texts]
+        # 剩下空字串的（整個就是共同開頭）沒有要評分的字：分數 0
+        scored = [i for i, t in enumerate(texts) if t]
+        s = [0.0] * len(texts)
+        if scored:
+            for i, sc in zip(scored, self.scores(ctx, [texts[i] for i in scored])):
+                s[i] = sc
+        for c, sc, bonus in zip(head, s, self.length_bonus(texts)):
+            c.cost = c.cost - self.weight * (sc + bonus)
         head.sort(key=lambda c: c.cost)
         return head + tail
+
+    def length_bonus(self, texts: list[str]) -> list[float]:
+        """分數是每個字 log 機率的總和：字少的天生分數高（伺服器 → 夫妻、時候 → 後）。
+        只在英數字內容相同的候選之間補：每多一個中文字補 cjk_bonus。英數字和中文之間（fhr ↔ 此之、
+        2.42.4 ↔ 豆豆）字數本來就不能比，不補，照模型原本的判斷。"""
+        if not self.cjk_bonus:
+            return [0.0] * len(texts)
+        sig = ["".join(ch for ch in t if ch.isascii() and not ch.isspace()) for t in texts]
+        n = [sum(1 for ch in t if not ch.isascii() and not ch.isspace()) for t in texts]
+        least: dict[str, int] = {}
+        for g, k in zip(sig, n):
+            least[g] = min(least.get(g, k), k)
+        return [self.cjk_bonus * (k - least[g]) for g, k in zip(sig, n)]
 
 
 def _common_prefix(texts: list[str]) -> str:
