@@ -66,6 +66,12 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .field{height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--line);border-bottom-color:color-mix(in srgb,var(--ink) 35%,var(--line));background:var(--cap);width:240px;user-select:text}
 .field:focus{outline:none;border-bottom:2px solid var(--accent)}
 .field.wide{width:320px}
+/* 試打區：WebView 不畫輸入法組字的底色，組字時把輸入框的字藏起來，疊一層自己畫的（settings.js drawTry） */
+.try{position:relative;overflow:hidden;border-radius:6px}
+.try input,.try-ov{font:15px 'Segoe UI','Microsoft JhengHei UI',sans-serif}
+.try-ov{position:absolute;left:0;top:0;height:34px;line-height:34px;padding:0 11px;white-space:pre;pointer-events:none;display:none}
+.try.composing input{color:transparent}
+.try.composing .try-ov{display:block}
 .field.mono,.mono{font-family:"Cascadia Mono",Consolas,monospace}
 .rows{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
 .row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 18px;min-height:64px}

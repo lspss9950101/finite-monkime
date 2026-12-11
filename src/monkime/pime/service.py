@@ -104,6 +104,7 @@ class MonkimeService:
         self.on_commit = on_commit
         self.modes = modes
         self.project_lookup = project_lookup  # 前景視窗裡 agent 在做的專案（server.current_projects）
+        self.preview: tuple[str, list[int] | None] | None = None  # 目前的組字文字與目前分段（試打區用）
         from .spellhint import SpellHint
 
         self.spell = SpellHint(session.engine.speller, session.user)  # 英數模式的拼字提示（Tab 替換）
@@ -632,6 +633,7 @@ class MonkimeService:
             self._ui_version = self.cfg.version
             self._window = ""
         if not s.keys:
+            self.preview = None
             self._reply["compositionString"] = ""
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
@@ -658,6 +660,7 @@ class MonkimeService:
             start = len(render(segs[:first], s.keys, policy))
             end = len(render(segs[: last + 1], s.keys, policy))
             self._reply["compositionHighlight"] = [min(start, len(text)), min(end, len(text))]
+        self.preview = (text, self._reply.get("compositionHighlight"))  # 設定視窗的試打區（api composition.preview）
         if s.candidates:
             if self._window != "cands":
                 self._window_mode(self.cfg.sel_keys, cursor=True)
