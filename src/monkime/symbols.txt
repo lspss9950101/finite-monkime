@@ -1,0 +1,186 @@
+# 符號表：打符號的名稱（中文或英文），在選字清單裡就會出現這個符號
+# 一行一個符號：符號<Tab>名稱，名稱之間用逗號；同一個名稱可以對到很多符號（照這裡的順序列出）
+# 使用者自己的表放在資料夾的 symbols.txt（設定視窗「資料」→ 開啟資料夾），格式一樣，排在內建的前面
+
+# 箭頭
+→	箭頭,右箭頭,右,向右,往右,arrow,right arrow,rarr,->
+←	箭頭,左箭頭,左,向左,往左,arrow,left arrow,larr,<-
+↑	箭頭,上箭頭,向上,往上,arrow,up arrow,uarr
+↓	箭頭,下箭頭,向下,往下,arrow,down arrow,darr
+↔	箭頭,雙向箭頭,左右箭頭,左右,arrow,harr,<->
+↕	箭頭,上下箭頭,arrow,varr
+⇒	箭頭,雙箭頭,推出,所以,蘊含,implies,double arrow,rArr,=>
+⇐	箭頭,雙箭頭,lArr,<=
+⇔	箭頭,雙箭頭,等價,若且唯若,iff,hArr,<=>
+↗	箭頭,右上,右上箭頭,上升,nearr
+↘	箭頭,右下,右下箭頭,下降,searr
+↖	箭頭,左上,左上箭頭,nwarr
+↙	箭頭,左下,左下箭頭,swarr
+↩	箭頭,返回,換行,return,enter
+⟶	長箭頭,long arrow
+➜	箭頭,粗箭頭
+▶	三角形,播放,右三角,play,triangle
+◀	三角形,左三角
+▲	三角形,上三角,triangle
+▼	三角形,下三角
+△	三角形,空心三角形,delta
+▽	三角形,倒三角形,nabla
+
+# 數學
+×	乘,乘號,乘以,叉,times,multiply,x
+÷	除,除號,除以,divide,div
+±	正負,加減,正負號,plus minus,pm,+-
+∓	負正,minus plus,mp
+≈	約等於,大約,近似,approx,approximately,~=
+≠	不等於,不等,not equal,ne,neq,!=
+≤	小於等於,小於或等於,less equal,le,leq,<=
+≥	大於等於,大於或等於,greater equal,ge,geq,>=
+≡	恆等於,全等,同餘,equiv
+∞	無限,無限大,無窮,無窮大,infinity,inf
+√	根號,平方根,開根號,sqrt,root
+∛	立方根,cbrt
+∑	總和,加總,求和,sigma,sum
+∏	連乘,乘積,product,prod
+∫	積分,integral,int
+∂	偏微分,partial
+∆	變化量,差,delta
+∇	梯度,nabla,gradient
+∈	屬於,in,element
+∉	不屬於,not in
+⊂	子集,包含於,subset
+⊆	子集,subseteq
+∪	聯集,union,cup
+∩	交集,intersection,cap
+∅	空集合,empty set,emptyset
+∀	對所有,任意,forall,for all
+∃	存在,exists
+¬	非,not,neg
+∧	且,and,wedge
+∨	或,or,vee
+∴	所以,therefore
+∵	因為,because
+∝	正比,正比於,proportional,propto
+‰	千分比,千分之,permille
+°	度,度數,攝氏,degree,deg
+℃	攝氏,攝氏度,celsius
+℉	華氏,華氏度,fahrenheit
+′	分,角分,prime
+″	秒,角秒,double prime
+π	派,圓周率,pi
+½	二分之一,一半,half
+⅓	三分之一,third
+¼	四分之一,quarter
+¾	四分之三
+²	平方,二次方,squared,sup2
+³	立方,三次方,cubed,sup3
+¹	一次方,sup1
+⁰	零次方
+ⁿ	n次方
+
+# 希臘字母
+α	阿法,阿爾法,alpha
+β	貝塔,beta
+γ	伽瑪,伽馬,gamma
+δ	德爾塔,delta
+ε	伊普西隆,epsilon
+θ	西塔,theta
+λ	拉姆達,蘭姆達,lambda
+μ	謬,微,mu,micro
+σ	西格瑪,標準差,sigma
+τ	陶,tau
+φ	斐,phi
+ω	歐米伽,歐米茄,omega
+Ω	歐姆,歐米伽,ohm,omega
+
+# 單位與貨幣
+㎡	平方公尺,平方米
+㎏	公斤
+㎞	公里
+㎝	公分
+㎜	公釐,毫米
+€	歐元,euro,eur
+£	英鎊,pound,gbp
+¥	日圓,人民幣,元,yen,yuan
+￥	日圓,人民幣
+$	美元,錢,dollar,usd
+¢	美分,cent
+₩	韓元,won
+₿	比特幣,bitcoin,btc
+©	版權,著作權,copyright,(c)
+®	註冊商標,registered,(r)
+™	商標,trademark,tm
+
+# 標點與括號（全形）
+「	引號,上引號,左引號,單引號,quote
+」	引號,下引號,右引號,單引號,quote
+『	雙引號,上雙引號,double quote
+』	雙引號,下雙引號,double quote
+【	括號,粗括號,方頭括號
+】	括號,粗括號,方頭括號
+《	書名號,書名,雙書名號
+》	書名號,書名,雙書名號
+〈	書名號,單書名號,篇名號
+〉	書名號,單書名號,篇名號
+〔	括號,龜甲括號
+〕	括號,龜甲括號
+…	刪節號,省略號,點點點,dots,ellipsis,...
+—	破折號,長破折號,em dash,emdash,dash,--
+–	連接號,en dash,endash
+·	間隔號,中點,圓點,middle dot,dot
+•	項目符號,圓點,bullet
+‧	間隔號,中點
+※	參考,注意,米字號,reference
+§	節,章節,section
+¶	段落,paragraph
+†	劍號,dagger
+‡	雙劍號
+⁂	三星
+
+# 形狀與記號
+✓	勾,打勾,對勾,勾勾,check,checkmark,tick,ok
+✔	勾,打勾,粗勾,check
+✗	叉,打叉,錯,cross,x
+✘	叉,打叉,粗叉
+☐	方框,核取方塊,checkbox,box
+☑	方框打勾,已勾選
+★	星,星星,實心星,star
+☆	星,星星,空心星,star
+●	圓,圓點,實心圓,circle,dot
+○	圓,圓圈,空心圓,circle
+◎	雙圓,同心圓,靶心
+◆	菱形,實心菱形,diamond
+◇	菱形,空心菱形,diamond
+■	方塊,實心方塊,正方形,square
+□	方塊,空心方塊,正方形,square
+♥	愛心,心,紅心,heart
+♡	愛心,空心,heart
+♪	音符,音樂,note,music
+♫	音符,音樂,music
+☀	太陽,晴天,sun
+☁	雲,陰天,cloud
+☂	雨傘,下雨,umbrella
+☎	電話,phone
+✉	信,信封,郵件,mail
+⚠	警告,注意,warning
+⌘	command,cmd
+⌥	option
+⇧	shift
+⌫	退格,backspace
+⏎	enter,return
+
+# 圈圈數字
+①	圈一,圓圈一,circle 1
+②	圈二,圓圈二,circle 2
+③	圈三,圓圈三,circle 3
+④	圈四,圓圈四,circle 4
+⑤	圈五,圓圈五,circle 5
+⑥	圈六,圓圈六,circle 6
+⑦	圈七,圓圈七,circle 7
+⑧	圈八,圓圈八,circle 8
+⑨	圈九,圓圈九,circle 9
+⑩	圈十,圓圈十,circle 10
+Ⅰ	羅馬數字一
+Ⅱ	羅馬數字二
+Ⅲ	羅馬數字三
+Ⅳ	羅馬數字四
+Ⅴ	羅馬數字五

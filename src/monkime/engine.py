@@ -123,6 +123,9 @@ class Engine:
         from .typo import TypoTable
 
         self.typos = TypoTable(dictionary.syllables)
+        from .symbols import SymbolTable
+
+        self.symbols = SymbolTable.load()  # 特殊符號（選字清單用；server 會換成含使用者表的版本）
         # 快取：同一串按鍵重複解碼（修正、查候選）時不重建 lattice。按鍵一變就清空；
         # 依使用者模型的 version 區分，學習後自動失效
         self._memo_keys: str | None = None
@@ -504,7 +507,8 @@ class Engine:
                 pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
                 out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
                 if not out and c.text is not None:
-                    out = [Segment(c.start, c.end, c.text, "user", (), 0.0)]
+                    kind = "sym" if c.text in self.symbols.all_symbols else "user"
+                    out = [Segment(c.start, c.end, c.text, kind, (), 0.0)]
             else:
                 out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
                        if not any(c.start < s.end < c.end for c in constraints)

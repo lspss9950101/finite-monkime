@@ -239,6 +239,9 @@ def main() -> None:
     icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # 工作目錄是 PIME\monkime
     try:
         shared = Shared.load(data_dir() / "user_model.sqlite", legacy_json=data_dir() / "user_model.json")
+        from ..symbols import SymbolTable
+
+        shared.engine.symbols = SymbolTable.load(data_dir() / "symbols.txt")
         settings = Settings()
         server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
         server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
