@@ -302,6 +302,7 @@ class SimOptions:
     no_tone: bool = False  # 省略所有聲調
     tone_drop: float = 0.0  # 每個音節漏打聲調的機率
     lazy_tone: bool = False  # 看結果決定要不要打聲調（組字區到目前為止不對才補打）
+    context: bool = True  # 學習的情境層用討論串（False：只有看板＝程式層）
     overrides: tuple = ()  # 掃參數用：(("engine" | "rerank", 欄位, 值), …)，見 --set
 
 
@@ -311,6 +312,11 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     if opts.per_user:
         lines = lines[: opts.per_user]
     model = UserModel(opts.config) if opts.learn else None
+    for target, key, value in opts.overrides:
+        if target == "learn" and model is not None:
+            if not hasattr(model.config, key):
+                raise ValueError(f"learn 沒有 {key}")
+            setattr(model.config, key, value)
     typist = Typist(opts.noise, opts.habits, seed=user) if (opts.noise or opts.habits) else None
     _apply_overrides(engine, opts.overrides)
     engine.config.typo = opts.typo
@@ -343,7 +349,7 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
         if opts.tone_drop:
             units = [(t, k[:-1]) if _is_toned(t, k) and drop.random() < opts.tone_drop else (t, k) for t, k in units]
         if model is not None:
-            model.set_scope(board, thread)
+            model.set_scope(board, thread if opts.context else "")
         r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone)
         totals.add(r)
         seq.append(r.first_correct)
@@ -367,8 +373,8 @@ def _apply_overrides(engine: Engine, overrides: tuple) -> None:
     for k, v in _BASE[1].items():
         setattr(_RR, k, v)
     for target, key, value in overrides:
-        if target == "session":
-            continue  # simulate_user 建好 Session 之後再設
+        if target in ("session", "learn"):
+            continue  # simulate_user 建好 Session／使用者模型之後再設
         obj = engine.config if target == "engine" else _RR
         if obj is None:
             continue
@@ -382,8 +388,8 @@ def parse_override(text: str) -> tuple[str, str, object]:
     """engine.toneless_penalty=3、rerank.top_k=16、rerank.margin=null"""
     name, _, raw = text.partition("=")
     target, _, key = name.partition(".")
-    if target not in ("engine", "rerank", "session") or not key or not raw:
-        raise argparse.ArgumentTypeError(f"格式是 engine.欄位=值、rerank.欄位=值 或 session.欄位=值：{text}")
+    if target not in ("engine", "rerank", "session", "learn") or not key or not raw:
+        raise argparse.ArgumentTypeError(f"格式是 engine.欄位=值、rerank.欄位=值、session.欄位=值 或 learn.欄位=值：{text}")
     try:
         value = json.loads(raw)
     except ValueError:
@@ -459,6 +465,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
     ap.add_argument("--no-tone", action="store_true", help="省略所有聲調")
     ap.add_argument("--tone-drop", type=float, default=0.0, help="每個音節漏打聲調的機率")
+    ap.add_argument("--no-context", action="store_true", help="學習不分討論串（情境層），只分看板（程式層）")
     ap.add_argument("--lazy-tone", action="store_true", help="看結果決定要不要打聲調：組字區到目前為止不對才補打")
     ap.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
     ap.add_argument("--noise", type=float, default=0.0, help="每個音節隨機打錯的機率")
@@ -490,7 +497,8 @@ def main(argv: list[str] | None = None) -> None:
     opts = [
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
                    not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words, args.no_tone,
-                   overrides=tuple(args.overrides), tone_drop=args.tone_drop, lazy_tone=args.lazy_tone)
+                   overrides=tuple(args.overrides), tone_drop=args.tone_drop, lazy_tone=args.lazy_tone,
+                   context=not args.no_context)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)
