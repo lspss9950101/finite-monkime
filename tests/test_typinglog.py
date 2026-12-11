@@ -166,3 +166,104 @@ def test_analyze_report(tmp_path):
 def test_version_tag():
     tag = version_tag(lm=True, rerank=False)
     assert tag.endswith("+lm") and len(tag.split("+")[0]) in (3, 7)
+
+
+# ---- 自動提問 ----
+
+from monkime.pime.askrate import AskPolicy, Question  # noqa: E402
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def bad_report(kind="retype_unknown", sig="ㄨˇ→ㄨㄛˇ"):
+    return Report(chars=2, keys=7, retypes=1, problems=[{"kind": kind, "sig": sig,
+                                                         "sample": {"typed": "ㄨˇ", "fixed": "ㄨㄛˇ", "final": "我"}}])
+
+
+def test_ask_only_serious(tmp_path):
+    clock = Clock()
+    pol = AskPolicy(TypingLog(tmp_path / "t.sqlite"), clock=clock)
+    assert pol.consider(Report(chars=2, keys=6, picks=1)) is None  # 正常選字
+    assert pol.consider(Report(chars=1, keys=2, picks=1, far_picks=1, problems=[
+        {"kind": "pick_far", "sig": "g4→視", "sample": {}}])) is None  # 只有候選排太後面：不夠嚴重
+    q = pol.consider(bad_report())
+    assert q is not None and q.kind == "retype_unknown" and "F1" in q.text and "ㄨˇ→ㄨㄛˇ" in q.text
+    # 改很多次也算
+    clock.t += 3600
+    q = pol.consider(Report(chars=6, keys=20, picks=2, resizes=2))
+    assert q is not None and q.kind == "many_edits"
+
+
+def test_ask_rate_decays_and_settles(tmp_path):
+    clock = Clock()
+    log = TypingLog(tmp_path / "t.sqlite")
+    pol = AskPolicy(log, clock=clock)
+    q = pol.consider(bad_report())
+    assert q is not None
+    clock.t += 30
+    assert pol.consider(bad_report()) is None  # 間隔太短
+    pol.answer(q, "ignored")
+    assert log.get_state("ask")["rate"] < 1
+    # 同一類回答「很卡」三次後就有把握，不再問；其他類照問
+    for _ in range(3):
+        pol.answer(Question("resegment", "a→b", "", 0), "bad")
+    assert pol.settled("resegment") and not pol.settled("retype_unknown")
+    pol.answer(Question("abandon", "x", "", 0), "mute")
+    assert pol.settled("abandon")
+    assert log.ratings_summary()["resegment"]["bad"] == 3 and log.ratings_summary()["abandon"]["mute"] == 1
+    # 一天最多 DAILY_MAX 次
+    pol2 = AskPolicy(TypingLog(tmp_path / "u.sqlite"), clock=clock)
+    n = 0
+    for _ in range(50):
+        clock.t += 3600
+        if pol2.consider(bad_report()) is not None:
+            n += 1
+    from monkime.pime.askrate import DAILY_MAX
+    assert 0 < n <= DAILY_MAX
+
+
+def test_ask_in_service(engine, tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_pime import char_ev, ev, press, type_keys
+
+    from monkime.pime.keys import VK_BACK, VK_RETURN
+    from monkime.pime.server import Server, Shared
+    from monkime.pime.settings import Settings
+
+    shared = Shared(engine, UserModel(), None)
+    shared.typing_log = TypingLog(tmp_path / "t.sqlite", "v1")
+    server = Server(shared, settings=Settings())
+    svc = server._new_service()
+    svc.app_lookup = lambda: "test.exe"
+    # 我 少打 ㄛ → 刪掉重打 → 送出：問
+    type_keys(svc, "su3cl3j3")
+    press(svc, ev(VK_BACK))
+    type_keys(svc, "ji3")
+    _, r = press(svc, ev(VK_RETURN))
+    assert r["commitString"] == "你好我" and "影響大嗎" in r["showMessage"]["message"]
+    # F1 回答：吃掉、關掉提問、記下
+    eaten, r = press(svc, ev(0x70))
+    assert eaten and svc._ask is None and "謝謝" in r["showMessage"]["message"] and "hideMessage" not in r
+    assert shared.typing_log.ratings_summary()["retype_unknown"]["bad"] == 1
+    # 沒有提問時 F1 交給程式
+    assert press(svc, ev(0x70))[0] is False
+    # 提問中繼續打字：按鍵照常，算沒回答
+    from monkime.pime.askrate import Question
+    svc.ask(Question("resegment", "x", "？", __import__("time").time()))
+    eaten, r = press(svc, char_ev("j"))
+    assert eaten and svc._ask is None and r.get("hideMessage")
+    assert shared.typing_log.ratings_summary()["resegment"]["ignored"] == 1
+    # 設定關掉就不問
+    server.settings.ask_rating = False
+    press(svc, ev(VK_BACK))
+    type_keys(svc, "su3cl3j3")
+    press(svc, ev(VK_BACK))
+    type_keys(svc, "ji3")
+    _, r = press(svc, ev(VK_RETURN))
+    assert "showMessage" not in r

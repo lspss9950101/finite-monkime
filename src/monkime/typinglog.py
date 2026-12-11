@@ -12,6 +12,8 @@
 - resegment：要改分段長度才對
 - pick_far：要翻到第二頁以後才找到
 - abandon：改過還是放棄（Esc 清掉）
+
+ratings：自動提問的回答（很卡／還好／沒回答），見 pime/askrate.py；kv：提問的狀態（頻率、各類問題的把握）。
 """
 
 from __future__ import annotations
@@ -33,7 +35,9 @@ KIND_NAMES = {
     "resegment": "分段不對",
     "pick_far": "候選排太後面",
     "abandon": "改了還是放棄",
+    "many_edits": "改了很多次",
 }
+ANSWERS = ("bad", "ok", "mute", "ignored")
 
 
 @dataclass
@@ -79,6 +83,47 @@ class TypingLog:
                 "CREATE TABLE IF NOT EXISTS problems (kind TEXT, sig TEXT, count INTEGER, first_seen TEXT, "
                 "last_seen TEXT, version TEXT, sample TEXT, PRIMARY KEY (kind, sig))"
             )
+            self._db.execute("CREATE TABLE IF NOT EXISTS ratings (time TEXT, version TEXT, kind TEXT, sig TEXT, answer TEXT)")
+            self._db.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT)")
+            self._db.commit()
+        self._kv: dict[str, str] = {}  # 沒有檔案時（測試）用記憶體
+
+    # ---- 自動提問：回答與狀態（少量，直接寫檔）----
+
+    def add_rating(self, kind: str, sig: str, answer: str) -> None:
+        if answer not in ANSWERS or self._db is None:
+            return
+        now = _dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            self._db.execute("INSERT INTO ratings VALUES (?, ?, ?, ?, ?)", (now, self.version, kind, sig, answer))
+            self._db.commit()
+
+    def ratings_summary(self) -> dict[str, dict[str, int]]:
+        if self._db is None:
+            return {}
+        out: dict[str, dict[str, int]] = {}
+        for kind, answer, n in self._db.execute("SELECT kind, answer, COUNT(*) FROM ratings GROUP BY kind, answer"):
+            out.setdefault(kind, dict.fromkeys(ANSWERS, 0))[answer] = n
+        return out
+
+    def get_state(self, key: str) -> dict:
+        if self._db is None:
+            raw = self._kv.get(key)
+        else:
+            row = self._db.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+            raw = row[0] if row else None
+        try:
+            return json.loads(raw) if raw else {}
+        except ValueError:
+            return {}
+
+    def set_state(self, key: str, value: dict) -> None:
+        raw = json.dumps(value, ensure_ascii=False)
+        if self._db is None:
+            self._kv[key] = raw
+            return
+        with self._lock:
+            self._db.execute("INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, raw))
             self._db.commit()
 
     # ---- 寫入（打字時：只放進記憶體，flush 才寫檔）----
@@ -138,7 +183,7 @@ class TypingLog:
     def summary(self, days: int = 30) -> dict:
         self.flush()
         if self._db is None:
-            return {"enabled": self.enabled, "version": self.version, "versions": [], "days": [], "totals": {}}
+            return {"enabled": self.enabled, "version": self.version, "versions": [], "days": [], "totals": {}, "ratings": {}}
         db = self._db
         cols = ", ".join(f"SUM({c})" for c in COUNTERS)
 
@@ -157,7 +202,8 @@ class TypingLog:
             "week": (rows(f"SELECT 'week', MIN(day), MAX(day), {cols} FROM daily WHERE day >= ?", (week,)) or [{}])[0],
             "all": (rows(f"SELECT 'all', MIN(day), MAX(day), {cols} FROM daily") or [{}])[0],
         }
-        return {"enabled": self.enabled, "version": self.version, "versions": versions, "days": per_day, "totals": totals}
+        return {"enabled": self.enabled, "version": self.version, "versions": versions, "days": per_day, "totals": totals,
+                "ratings": self.ratings_summary()}
 
     def problems(self, limit: int = 50, kind: str | None = None) -> list[dict]:
         self.flush()
@@ -179,9 +225,10 @@ class TypingLog:
         with self._lock:
             self._daily.clear()
             self._problems.clear()
+            self._kv.clear()
         if self._db is not None:
-            self._db.execute("DELETE FROM daily")
-            self._db.execute("DELETE FROM problems")
+            for table in ("daily", "problems", "ratings", "kv"):
+                self._db.execute(f"DELETE FROM {table}")
             self._db.commit()
 
     def close(self) -> None:

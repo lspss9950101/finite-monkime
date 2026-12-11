@@ -265,7 +265,7 @@ async function loadStats() {
   if (!S.online) {
     cards.innerHTML = "";
     vers.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法，這裡就會顯示打字狀況。</div>`;
-    probs.innerHTML = `<div class="empty">—</div>`; return;
+    probs.innerHTML = `<div class="empty">—</div>`; $("#stat-ratings").innerHTML = ""; return;
   }
   const [r, q] = await Promise.all([api.call("stats.summary", {days: 30}), api.call("stats.problems", {limit: 30})]);
   if (r.error || q.error) { vers.innerHTML = `<div class="empty">${esc(r.error || q.error)}</div>`; return; }
@@ -284,7 +284,13 @@ async function loadStats() {
   probs.innerHTML = q.result.length ? q.result.map(p => `<div class="tr prow"><span class="kind">${esc(p.name)}</span>
       <div class="what">${problemText(p)}</div><span class="meta">×${p.count}　${esc((p.last_seen || "").slice(5, 10))}</span></div>`).join("")
     : `<div class="empty">目前沒有值得分析的問題。</div>`;
+  const rt = Object.entries(sm.ratings || {});
+  $("#stat-ratings").innerHTML = rt.length ? rt.map(([k, a]) => `<div class="tr vrow"><span>${esc(KIND_NAMES[k] || k)}</span>
+      <span class="meta">很卡 ${a.bad}</span><span class="meta">還好 ${a.ok}</span><span class="meta">${a.mute ? "不再問" : `沒回答 ${a.ignored}`}</span></div>`).join("")
+    : `<div class="empty">還沒問過。</div>`;
 }
+const KIND_NAMES = {retype_unknown: "沒見過的打錯", retype_known: "打錯沒校正對", reverted_correction: "校正被改掉",
+  resegment: "分段不對", pick_far: "候選排太後面", abandon: "改了還是放棄", many_edits: "改了很多次"};
 
 // ---- 資料 ----
 async function loadBackups() {
@@ -489,6 +495,7 @@ function bind() {
   // 打字狀況
   $("#stats-refresh").addEventListener("click", loadStats);
   $("#typing-log").addEventListener("change", e => setValue("typing_log", e.target.checked));
+  $("#ask-rating").addEventListener("change", e => setValue("ask_rating", e.target.checked));
   $("#stats-clear-box").addEventListener("click", async e => {
     const box = $("#stats-clear-box"), idle = `<button class="btn danger-btn" id="stats-clear">清除…</button>`;
     if (e.target.id === "stats-clear") box.innerHTML = `<span class="hint">真的要清除？</span><button class="btn ghost" id="stats-cancel">取消</button><button class="btn danger-solid" id="stats-go">清除打字紀錄</button>`;
@@ -527,6 +534,7 @@ function fillForm() {
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
   $("#typing-log").checked = v.typing_log;
+  $("#ask-rating").checked = v.ask_rating;
   $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);
   $("#fonts").innerHTML = ["Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Source Han Sans TC", "PMingLiU", "DFKai-SB", "Segoe UI", "Yu Gothic UI"]
     .map(f => `<option value="${f}">`).join("");

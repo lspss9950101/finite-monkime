@@ -61,10 +61,21 @@ class Shared:
         self.store = store
         # 打字紀錄（統計與值得分析的問題）；main() 換成有存檔的
         self.typing_log = TypingLog(None, version_tag(lm=engine.lm is not None, rerank=engine.reranker is not None))
+        self._asker = None
+
         self.dirty = False
         self.last_save = time.monotonic()
         # 按鍵處理（主執行緒）與本機 API（pipe 的執行緒）共用；RLock：API 裡會再呼叫 mark_dirty 等
         self.lock = threading.RLock()
+
+    @property
+    def asker(self):
+        """自動提問的策略（狀態存在 typing_log；換了 typing_log 就重建）。"""
+        from .askrate import AskPolicy
+
+        if self._asker is None or self._asker.log is not self.typing_log:
+            self._asker = AskPolicy(self.typing_log)
+        return self._asker
 
     def replace_user(self, new: UserModel) -> None:
         """整份換掉使用者模型（匯入、還原、重設）。原地換內容：所有 Session 拿的是同一個物件。"""
@@ -139,19 +150,39 @@ class Server:
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
-        return MonkimeService(
-            Session(sh.engine, sh.user, report_sink=self._report),
+        svc = MonkimeService(
+            Session(sh.engine, sh.user),
             settings=self.settings,
             icon_dir=self.icon_dir,
             app_lookup=winctx.foreground_app,
             on_commit=sh.mark_dirty,
             modes=self.modes,
         )
+        svc.s.report_sink = lambda rep: self._report(rep, svc)
+        svc.on_answer = self._answer
+        return svc
 
-    def _report(self, rep) -> None:
-        """Session 送出／放棄時的打字紀錄；設定關掉就不記。"""
-        if self.settings.typing_log:
-            self.shared.typing_log.add(rep)
+    def _report(self, rep, svc=None) -> None:
+        """Session 送出／放棄時的打字紀錄；設定關掉就不記。問題嚴重而且還不確定感受時，自動問一下。"""
+        if not self.settings.typing_log:
+            return
+        sh = self.shared
+        sh.typing_log.add(rep)
+        if svc is None or not self.settings.ask_rating:
+            return
+        try:
+            q = sh.asker.consider(rep)
+        except Exception:
+            log.exception("自動提問出錯")
+            return
+        if q is not None:
+            svc.ask(q)
+
+    def _answer(self, q, answer: str) -> None:
+        try:
+            self.shared.asker.answer(q, answer)
+        except Exception:
+            log.exception("記錄提問的回答出錯")
 
     def composing_in_foreground(self) -> bool:
         """給 Alt 攔截用（在另一個執行緒呼叫，只讀狀態）：前景視窗正是最後打字的地方，而且正在組字。"""

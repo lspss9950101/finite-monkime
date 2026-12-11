@@ -89,11 +89,26 @@ def report(log: TypingLog, top: int = 10) -> str:
                    f"{num(v['edits_per_sentence'])} | {num(v['keys_per_char'])} |")
     out += ["", "句數少（< 200）的版本差異不可靠。", ""]
 
-    ranked = sorted(probs, key=lambda p: -p["count"] * SEVERITY.get(p["kind"], 1.0))
-    out += ["## 先修這些（次數 × 嚴重程度）", "", "| 分數 | 類別 | 次數 | 例子 |", "|---|---|---|---|"]
+    ratings = sm.get("ratings", {})
+    feel = {}  # 各類的「很卡」比例（Beta(1,1) 平滑）→ 嚴重程度 × 0.5～1.5
+    for kind, a in ratings.items():
+        feel[kind] = 0.5 + (a["bad"] + 1) / (a["bad"] + a["ok"] + 2)
+        if a.get("mute"):
+            feel[kind] = min(feel[kind], 0.75)  # 叫我們別問：大概不太在意
+
+    def weight(p: dict) -> float:
+        return p["count"] * SEVERITY.get(p["kind"], 1.0) * feel.get(p["kind"], 1.0)
+
+    ranked = sorted(probs, key=lambda p: -weight(p))
+    out += ["## 先修這些（次數 × 嚴重程度 × 使用者感受）", "", "| 分數 | 類別 | 次數 | 例子 |", "|---|---|---|---|"]
     for p in ranked[:top]:
-        out.append(f"| {p['count'] * SEVERITY.get(p['kind'], 1.0):.1f} | {p['name']} | {p['count']} | {describe(p)} |")
+        out.append(f"| {weight(p):.1f} | {p['name']} | {p['count']} | {describe(p)} |")
     out.append("")
+    if ratings:
+        out += ["## 提問的回答", "", "| 類別 | 很卡 | 還好 | 不再問 | 沒回答 |", "|---|---|---|---|---|"]
+        for kind, a in ratings.items():
+            out.append(f"| {KIND_NAMES.get(kind, kind)} | {a['bad']} | {a['ok']} | {a['mute']} | {a['ignored']} |")
+        out.append("")
 
     by_kind: dict[str, list[dict]] = {}
     for p in probs:
