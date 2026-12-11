@@ -198,7 +198,8 @@ class JsApi:
     def call(self, method: str, params: dict | None = None) -> dict:
         """要後端才能做的事（資料、診斷）。"""
         if method not in {"data.backups", "data.export", "data.import", "data.restore", "data.reset", "diag",
-                          "terms.projects", "terms.remove_project", "stats.summary", "stats.problems", "stats.clear"}:
+                          "terms.projects", "terms.remove_project", "stats.summary", "stats.problems", "stats.clear",
+                          "history.list", "history.undo", "history.clear"}:
             return {"error": f"不允許：{method}"}
         try:
             return {"result": self._backend.call(method, **(params or {}))}

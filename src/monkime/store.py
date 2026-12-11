@@ -3,6 +3,7 @@
 解碼時查的是記憶體裡的 UserModel（照舊）；這裡只負責載入與存檔。
 - cells：所有 Decayed 計數表的格子 (表, 鍵, 程式, 情境) -> (值, 上次更新時鐘)。鍵是 JSON（tuple 存成 list）
 - meta：時鐘、學習參數、使用者新詞、候選新詞等小資料（JSON，每次存檔整筆覆寫）
+- history：學習紀錄（設定 learn_history 開著時才有；history.py），保留 30 天
 - 存檔用交易：當機不會寫壞；WAL 模式讓設定視窗等其他行程可以同時讀
 - 備份在 backups/：每天第一次存檔前一份（保留最近 7 天，再往前每週留一份、保留 4 週）；
   匯入、還原、重設之前另留一份（pre-*，保留最近 5 份）
@@ -39,6 +40,10 @@ CREATE TABLE IF NOT EXISTS cells (
     tbl TEXT NOT NULL, key TEXT NOT NULL, app TEXT NOT NULL, ctx TEXT NOT NULL,
     v REAL NOT NULL, t REAL NOT NULL,
     PRIMARY KEY (tbl, key, app, ctx)
+);
+CREATE TABLE IF NOT EXISTS history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL NOT NULL, app TEXT NOT NULL,
+    items TEXT NOT NULL, words TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -151,7 +156,41 @@ class UserStore:
                 "INSERT OR REPLACE INTO meta VALUES (?, ?)",
                 [(k, json.dumps(v, ensure_ascii=False)) for k, v in meta.items()],
             )
+            if m.history_new:
+                db.executemany(
+                    "INSERT INTO history (time, app, items, words) VALUES (?, ?, ?, ?)",
+                    [(e["time"], e["app"], json.dumps(e["items"], ensure_ascii=False),
+                      json.dumps(e["words"], ensure_ascii=False)) for e in m.history_new],
+                )
+                m.history_new = []
+            from .history import KEEP_DAYS
+
+            db.execute("DELETE FROM history WHERE time < ?", (time.time() - KEEP_DAYS * 86400,))
         return written
+
+    # ---- 學習紀錄（history.py）----
+
+    def history(self, limit: int = 300) -> list[dict]:
+        """最近的學習紀錄（新的在前）。"""
+        try:
+            rows = self._open().execute(
+                "SELECT id, time, app, items, words, undone FROM history ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        except sqlite3.OperationalError:  # 唯讀開的舊檔沒有這個表
+            return []
+        return [{"id": i, "time": t, "app": a, "items": json.loads(it), "words": json.loads(w), "undone": bool(u)}
+                for i, t, a, it, w, u in rows]
+
+    def history_entry(self, entry_id: int) -> dict | None:
+        return next((e for e in self.history(limit=1_000_000) if e["id"] == entry_id), None)
+
+    def history_mark_undone(self, entry_id: int) -> None:
+        with self._open() as db:
+            db.execute("UPDATE history SET undone = 1 WHERE id = ?", (entry_id,))
+
+    def history_clear(self) -> None:
+        with self._open() as db:
+            db.execute("DELETE FROM history")
 
     def backup(self, dest: str | Path) -> None:
         """一致的快照（sqlite backup API；寫入中也安全）。"""
