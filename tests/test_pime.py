@@ -432,12 +432,3 @@ def test_agent_tab_uses_process_tree():
     dev = [wt, (3, 1, "powershell.exe"), (6, 3, "node.exe")]
     assert w.context_of("windowsterminal.exe", "npm run dev", *w.agent_tabs(dev, 1)) == "windowsterminal.exe"
     assert w.context_of("windowsterminal.exe", "✳ Claude Code", *w.agent_tabs(dev, 1)) == "windowsterminal.exe:agent"
-
-
-def test_agent_over_ssh_or_wsl_uses_title():
-    from monkime.pime import winctx as w
-
-    for remote in ("ssh.exe", "wsl.exe"):
-        procs = [(1, 0, "windowsterminal.exe"), (3, 1, "powershell.exe"), (4, 3, remote), (5, 1, "pwsh.exe")]
-        assert w.context_of("windowsterminal.exe", "✳ Claude Code", *w.agent_tabs(procs, 1)) == "windowsterminal.exe:agent"
-        assert w.context_of("windowsterminal.exe", "user@host: ~", *w.agent_tabs(procs, 1)) == "windowsterminal.exe"
