@@ -68,3 +68,38 @@ def test_convert_same(engines):
         a = [(c.text, c.cost) for c in fast.convert(keys, n=8)]
         b = [(c.text, c.cost) for c in slow.convert(keys, n=8)]
         assert a == b, keys
+
+
+@pytest.fixture(scope="module")
+def lms():
+    from monkime.lm import DEFAULT_BIGRAM, BigramLM
+
+    if not DEFAULT_BIGRAM.exists():
+        pytest.skip("沒有 bigram.tsv")
+    fast, slow = BigramLM.load(), BigramLM.load(pure=True)
+    assert fast.core is not None and slow.core is None
+    return fast, slow
+
+
+def test_bigram_same(lms):
+    fast, slow = lms
+    words = ["今天", "天氣", "很", "好", "我們", "去", "公園", "的", "得", "在", "再", "下班", "嗎", "abc", "，", None]
+    for p in words:
+        for w in words[:-1]:
+            assert fast.log_ratio(p, w) == slow.log_ratio(p, w), (p, w)
+        assert fast.predict(p) == slow.predict(p), p
+
+
+def test_convert_same_with_lm_and_user(engines, lms):
+    fast, slow = engines
+    u = UserModel()
+    u.add_word("天器", ("ㄊㄧㄢ", "ㄑㄧˋ"))
+    try:
+        fast.lm, slow.lm = lms
+        for keys in _keys():
+            for prev in (None, "今天", "，"):
+                a = [(c.text, c.cost, [s.text for s in c.segments]) for c in fast.convert(keys, n=8, scorer=u, prev=prev)]
+                b = [(c.text, c.cost, [s.text for s in c.segments]) for c in slow.convert(keys, n=8, scorer=u, prev=prev)]
+                assert a == b, (keys, prev)
+    finally:
+        fast.lm = slow.lm = None

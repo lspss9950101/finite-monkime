@@ -817,16 +817,11 @@ class Engine:
                 uncapped[c.start] = self._words_from(keys, syl, c.start, None, scorer)
 
         # hyps[pos]: text -> (cost, 分段 linked list)
-        hyps: list[dict[str, tuple[float, tuple | None]]] = [{} for _ in range(size + 1)]
-        hyps[0][""] = (0.0, None)
-        adjust_memo: dict[tuple, float] = {}
-        lm = self.lm
-        smart = self.config.smart_punct
-
+        # 每個位置可以接的分段（blocked 的位置是 None）
+        outs: list[list[Segment] | None] = [None] * size
         for pos in range(size):
-            if not hyps[pos] or pos in blocked:
+            if pos in blocked:
                 continue
-            current = sorted(hyps[pos].items(), key=lambda kv: kv[1][0])[:beam]
             if pos in forced:
                 c = forced[pos]
                 pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
@@ -849,6 +844,34 @@ class Engine:
                        if not any(c.start < s.end < c.end for c in constraints)
                        and not any(s.start < c.start < s.end for c in constraints)
                        and not any(s.start < p < s.end for p in cuts)]
+            outs[pos] = out
+
+        rr = self.reranker if context is not None else None
+        k = max(n, rr.top_k) if rr is not None else n  # type: ignore[attr-defined]
+        lm = self.lm
+        smart = self.config.smart_punct
+        if self.core is not None:
+            core_lm = getattr(lm, "core", None)
+            lm_args = (core_lm, lm.config.weight, lm.config.beta, lm.config.floor, lm.config.ceil) if core_lm else None
+            found = _core.beam_search(
+                outs, beam, k, prev, scorer.adjust if scorer is not None else None, lm_args,
+                lm.adjust if lm is not None and core_lm is None else None,
+                PUNCT_FINALS, self.config.punct_final_bonus, _SMART_TEXTS,
+                (lambda head, seg, text: self._smart_punct(keys, head, seg, text)) if smart else None,
+            )
+            results = [Candidate(text, cost, segs) for text, cost, segs in found]
+            if rr is not None:
+                results = rr.rerank(context, results)[:n]  # type: ignore[attr-defined]
+            return results
+
+        hyps: list[dict[str, tuple[float, tuple | None]]] = [{} for _ in range(size + 1)]
+        hyps[0][""] = (0.0, None)
+        adjust_memo: dict[tuple, float] = {}
+        for pos in range(size):
+            out = outs[pos]
+            if not hyps[pos] or out is None:
+                continue
+            current = sorted(hyps[pos].items(), key=lambda kv: kv[1][0])[:beam]
             for seg in out:
                 target = hyps[seg.end]
                 for text, (cost, chain) in current:
@@ -870,8 +893,6 @@ class Engine:
                     if old is None or new_cost < old[0]:
                         target[new_text] = (new_cost, (seg, chain))
 
-        rr = self.reranker if context is not None else None
-        k = max(n, rr.top_k) if rr is not None else n  # type: ignore[attr-defined]
         final = sorted(hyps[size].items(), key=lambda kv: kv[1][0])[:k]
         results = []
         for text, (cost, chain) in final:

@@ -6,6 +6,9 @@
 use std::collections::HashMap;
 
 use pyo3::prelude::*;
+
+mod beam;
+mod lm;
 use pyo3::types::{PyList, PyString, PyTuple};
 
 const NO_TONE: u8 = 255;
@@ -471,5 +474,7 @@ fn monkime_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Params>()?;
     m.add_function(wrap_pyfunction!(words_from, m)?)?;
     m.add_function(wrap_pyfunction!(word_edges, m)?)?;
+    m.add_class::<lm::Bigram>()?;
+    m.add_function(wrap_pyfunction!(beam::beam_search, m)?)?;
     Ok(())
 }
