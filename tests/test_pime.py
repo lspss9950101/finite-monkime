@@ -88,7 +88,7 @@ def test_candidates_select(svc):
     type_keys(svc, "ji3ap")
     eaten, r = press(svc, ev(VK_DOWN))
     assert r["showCandidates"] and len(r["candidateList"]) >= 2
-    second = r["candidateList"][1]
+    second = r["candidateList"][1].split("（")[0]  # 校正過的候選附讀音
     _, r = press(svc, char_ev("2"))
     assert svc._window == "reading"
     assert r["compositionString"] == second
@@ -149,7 +149,7 @@ def test_alt_hold_pick(svc):
     before = svc.s.text
     eaten, r = press(svc, ev(VK_MENU, down=(VK_MENU,)))
     assert eaten and r["showCandidates"]
-    second = r["candidateList"][1]
+    second = r["candidateList"][1].split("（")[0]  # 校正過的候選附讀音
     _, r = press(svc, ev(VK_DOWN, down=(VK_MENU,)))
     assert r["candidateCursor"] == 1
     eaten, r = press(svc, ev(VK_MENU), up=True)  # 放開：確定

@@ -524,6 +524,51 @@ class Engine:
                 out.append(s)
         return out
 
+    def true_reading(self, seg: Segment) -> tuple[str, ...]:
+        """校正過的分段在詞庫裡的正確讀音（含聲調）；查不到就回傳 seg.reading。"""
+        bases = tuple(r.rstrip("ˊˇˋ˙") for r in seg.reading)
+        for entry in self.dict.by_bases.get(bases, []):
+            if entry.word == seg.text:
+                return tuple(format_syllable(b, t or None) for b, t in zip(bases, entry.tones))
+        return seg.reading
+
+    def single_typo_candidates(self, keys: str, start: int, end: int, limit: int = 2) -> list[Segment]:
+        """單字的校正候選（只給選字清單，不進解碼）：打出來是合法音節卻可能打錯（ㄨˇ「五」→ ㄨㄛˇ「我」），
+        或聲調打錯（解碼時單字只允許輕聲）。單字的這兩種校正太容易誤改，所以只放在選字清單讓使用者自己選。
+        reading 是校正後的讀音（含正確聲調）。"""
+        if not self.config.typo:
+            return []
+        d = self.dict
+        scale = self.typo_scale
+        tone_cost = (self.typos.config.tone + self.config.typo_valid_extra) * scale
+        out: dict[str, Segment] = {}
+        for edge in self.syllable_edges(keys)[start]:
+            e_end, base, tone, ecost, desc, is_valid = edge
+            if e_end != end:
+                continue
+            if desc is not None:
+                if not is_valid:
+                    continue  # 打出來不是合法音節：解碼本來就會校正
+                cost0 = (ecost + self.config.typo_valid_extra) * scale
+            else:
+                cost0 = ecost
+            for entry in d.by_bases.get((base,), [])[:12]:
+                et = entry.tones[0]
+                wrong_tone = tone is not None and et and tone != et
+                if desc is None and not wrong_tone:
+                    continue  # 照打的：一般候選已經有
+                if desc is not None and wrong_tone:
+                    continue  # 一個音節只校正一種錯
+                typo = (desc,) if desc is not None else (("tone", str(et), str(tone)),)
+                cost = d.cost(entry.freq) + cost0 + (tone_cost if wrong_tone else 0.0)
+                if tone is None:
+                    cost += self.config.toneless_penalty
+                old = out.get(entry.word)
+                if old is None or cost < old.cost:
+                    out[entry.word] = Segment(start, end, entry.word, "zh", (format_syllable(base, et or tone),),
+                                              cost, typo, cost0)
+        return sorted(out.values(), key=lambda s: s.cost)[:limit]
+
     # ---- 解碼 ----
 
     def _punct_bonus(self, prev: str | None, seg: Segment) -> float:
@@ -582,6 +627,10 @@ class Engine:
                 c = forced[pos]
                 pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
                 out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
+                if not out or (c.text is not None and all(s.kind != "zh" for s in out)):
+                    # 單字的校正候選（只在選字清單出現）：選了它、或分段改成只有它的長度
+                    fixes = self.single_typo_candidates(keys, c.start, c.end, limit=50)
+                    out += [s for s in fixes if c.text is None or s.text == c.text][: 1 if c.text is None else None]
                 if not out and c.text is not None:
                     kind = (
                         "sym" if c.text in self.symbols.all_symbols

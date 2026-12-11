@@ -126,6 +126,8 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
         options = sorted((e for (s, e) in ref if s == seg.start), reverse=True)
         cands_all = session.engine.span_candidates(session.keys, seg.start, scorer=session.user)
         available = {(c.end, c.text) for c in cands_all}
+        for e in options:  # 單字的校正候選（只在選字清單，見 Session.open_candidates）
+            available.update((c.end, c.text) for c in session.engine.single_typo_candidates(session.keys, seg.start, e))
         target_end = next((e for e in options if (e, ref[(seg.start, e)]) in available), None)
         if target_end is None:
             gave_up = True
