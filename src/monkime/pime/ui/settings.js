@@ -22,6 +22,7 @@ function go(page) {
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.page === page));
   if (page === "keys") renderKeys();
   if (page !== "keys") recording = null;
+  if (page === "agent") loadProjects();
   if (page === "modes") renderModes();
   if (page === "data") loadBackups();
   if (page === "diag") loadDiag();
@@ -212,6 +213,20 @@ function renderModes() {
     : `<div class="empty">還沒有記錄。在某個程式裡切換過中英模式就會出現在這裡。</div>`;
 }
 
+// ---- Agent ----
+async function loadProjects() {
+  const box = $("#projects");
+  $("#mcp-cmd").textContent = await api.mcp_command();
+  if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法，這裡就會列出各專案的用詞。</div>`; return; }
+  const r = await api.call("terms.projects", {});
+  if (r.error) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+  const items = Object.entries(r.result);
+  box.innerHTML = items.length ? items.map(([p, words]) => {
+    const name = p.split(/[\\/]/).filter(Boolean).at(-1) || p;
+    return `<div class="tr"><div><b>${esc(name)}</b><div class="terms">${esc(words.join("、"))}</div></div><span class="meta">${words.length} 個詞</span><button class="btn ghost small" data-rmproj="${esc(p)}">移除</button></div>`;
+  }).join("") : `<div class="empty">還沒有專案用詞。打開上面的開關、把 MCP 加到 Claude Code 後，agent 就能教輸入法專案裡的詞。</div>`;
+}
+
 // ---- 資料 ----
 async function loadBackups() {
   const box = $("#backups");
@@ -378,6 +393,13 @@ function bind() {
     const app = b.dataset.forget || b.closest(".seg")?.dataset.app;
     const r = await api.set_mode(app, b.dataset.forget ? null : b.dataset.v);
     if (r.error) toast(r.error, true); else { S.modes = r.modes; renderModes(); }
+  });
+  $("#mcp-copy").addEventListener("click", () => navigator.clipboard.writeText($("#mcp-cmd").textContent).then(() => toast("已複製指令")));
+  $("#projects").addEventListener("click", async e => {
+    const p = e.target.dataset.rmproj; if (!p) return;
+    if (!confirm(`移除「${p}」加入的所有用詞？`)) return;
+    const r = await api.call("terms.remove_project", {project: p});
+    if (r.error) toast(r.error, true); else { toast(`已移除 ${r.result.removed.length} 個詞`); loadProjects(); }
   });
   // 資料
   $("#open-folder").addEventListener("click", () => api.open_folder());

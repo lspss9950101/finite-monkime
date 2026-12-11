@@ -193,7 +193,9 @@ uㄧ jㄨ mㄩ 8ㄚ iㄛ kㄜ ,ㄝ 9ㄞ oㄟ lㄠ .ㄡ 0ㄢ pㄣ ;ㄤ /ㄥ -ㄦ
    「你常把 ㄣ 打成 ㄥ」）；每筆學習記錄何時、在哪裡學到，像 git log 一樣可撤銷任何一筆。全部在本機
 
 ## 本機服務與儲存
-順序：SQLite 儲存（完成，store.py）→ named pipe API（完成，pipe.py、pime/api.py）→ 設定視窗（用 API）→ stdio MCP 橋接。
+順序：SQLite 儲存（完成，store.py）→ named pipe API（完成，pipe.py、pime/api.py）→ 設定視窗（完成）→ stdio MCP 橋接（完成，mcp.py）。
+MCP：專案用詞的正本是專案裡的 .monkime/terms.txt（跟著 git 走）；橋接程式在專案資料夾啟動，啟動時同步檔案給輸入法，
+add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案加的（移除專案只拿掉因專案才加的詞），起始頻率低、用了才加分。
 備份輪替：backups/ 每天一份、保留 7 天，更早的每週留一份、保留 4 週；匯入、還原、重設前另留 pre-*（最近 5 份）。
 命令列：`uv run python -m monkime.pipe <方法> '{參數 JSON}'`（方法列表見 pime/api.py）。
 

@@ -138,3 +138,85 @@ def test_over_named_pipe(api):
                 c.call("ping")
     finally:
         srv.stop()
+
+
+# ---- 專案用詞與 MCP 橋接 ----
+
+def test_terms_add_sync_remove(api):
+    u = api.shared.user
+    u.add_word("猴子", ("ㄏㄡˊ", "ㄗ˙"))  # 使用者本來就有的詞
+    r = ok(api, "terms.add", project="P", terms=[{"word": "組字區"}, "猴子", {"word": "PR審查"}, {"word": "好"}])
+    assert r["added"] == ["組字區"] and r["exists"] == ["猴子"] and len(r["errors"]) == 2
+    assert u.has_word("組字區")
+    assert ok(api, "terms.projects") == {"P": ["猴子", "組字區"]}
+    # sync：檔案拿掉「組字區」→ 移除（因專案才加的）；「猴子」是使用者本來的詞，拿掉來源但詞留著
+    r = ok(api, "terms.sync", project="P", terms=[{"word": "候選視窗"}])
+    assert r["removed"] == ["猴子", "組字區"] and r["added"] == ["候選視窗"]
+    assert not u.has_word("組字區") and u.has_word("猴子")
+    # 兩個專案都有的詞：拿掉一個專案時保留
+    ok(api, "terms.add", project="Q", terms=["候選視窗"])
+    ok(api, "terms.remove_project", project="P")
+    assert u.has_word("候選視窗")
+    ok(api, "terms.remove_project", project="Q")
+    assert not u.has_word("候選視窗")
+
+
+def test_terms_saved(api, tmp_path):
+    ok(api, "terms.add", project="P", terms=["組字區"])
+    api.shared.maybe_save(force=True)
+    m = UserStore(tmp_path / "user_model.sqlite").load()
+    assert m.term_sources == {"組字區": {"P"}} and m.term_owned == {"組字區"}
+
+
+def bridge_for(api, project):
+    from monkime.mcp import Bridge
+
+    def via_api(method, **params):
+        resp = api.dispatch({"method": method, "params": params, "origin": "mcp"})
+        if not resp["ok"]:
+            raise RuntimeError(resp["error"])
+        return resp["result"]
+
+    return Bridge(project, call=via_api)
+
+
+def rpc(bridge, method, mid=1, **params):
+    return bridge.handle({"jsonrpc": "2.0", "id": mid, "method": method, "params": params})
+
+
+def test_mcp_bridge(api, tmp_path):
+    from monkime.mcp import TERMS_FILE, read_terms
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    b = bridge_for(api, proj)
+    init = rpc(b, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t"})
+    assert init["result"]["protocolVersion"] == "2025-06-18"
+    assert b.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    assert {t["name"] for t in rpc(b, "tools/list")["result"]["tools"]} == {"add_terms", "list_terms", "sync_terms"}
+
+    # MCP 還沒開：寫進檔案，但告訴 agent 要請使用者打開
+    r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "組字區"}]})["result"]
+    assert r["isError"] and "Agent" in r["content"][0]["text"]
+    assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區"]
+
+    ok(api, "settings.set", values={"mcp_enabled": True})
+    r = rpc(b, "tools/call", name="sync_terms", arguments={})["result"]
+    assert not r["isError"] and api.shared.user.has_word("組字區")
+    r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "猴子", "reading": "ㄏㄡˊ ㄗ˙"}, {"word": "abc"}]})["result"]
+    assert "猴子" in r["content"][0]["text"] and "abc" in r["content"][0]["text"]
+    assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區", "猴子"]  # 不合的詞不寫進檔案
+    assert "猴子（ㄏㄡˊ ㄗ˙）" in rpc(b, "tools/call", name="list_terms", arguments={})["result"]["content"][0]["text"]
+    assert rpc(b, "nope")["error"]["code"] == -32601
+
+
+def test_mcp_stdio_roundtrip(api, tmp_path):
+    import io
+
+    from monkime.mcp import serve
+
+    b = bridge_for(api, tmp_path)
+    out = io.StringIO()
+    serve(b, io.StringIO('{"jsonrpc":"2.0","id":1,"method":"ping"}\nnot json\n'), out)
+    lines = [json.loads(x) for x in out.getvalue().splitlines()]
+    assert lines[0] == {"jsonrpc": "2.0", "id": 1, "result": {}} and lines[1]["error"]["code"] == -32700
