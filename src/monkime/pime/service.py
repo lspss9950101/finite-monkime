@@ -275,6 +275,7 @@ class MonkimeService:
         elif action == "delete_forward":
             s.delete_forward()
         elif action == "open_candidates":
+            s.show_symbols = self.cfg.symbols
             s.open_candidates()
             self.page = 0
         elif action == "toggle_raw":

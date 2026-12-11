@@ -10,6 +10,7 @@
 | theme | "system" | "system" 跟系統、"light" 淺色、"dark" 深色 |
 | show_reading | true | 候選沒開時顯示實際打的注音／英文 |
 | ctrl_punct | true | Ctrl+按鍵輸入標點 |
+| symbols | true | 選字清單裡列出名稱對得到的符號與 emoji（第一頁最多兩個、在最後） |
 | sel_keys | "123456789" | 選字鍵 |
 | style | {} | 外觀細節（覆蓋預設值）：間距、圓角、反白樣式、各種顏色。完整的鍵與目前的值見同資料夾的
 |  |  | settings.reference.json（每次啟動重寫）；例：{"radius": 6, "light": {"compBg": "#e0f0e8"}} |
@@ -46,6 +47,7 @@ class Settings:
     # PIME 每次顯示訊息都會重建視窗（會閃），候選視窗則是同一個視窗只換內容
     show_reading: bool = True
     ctrl_punct: bool = True  # Ctrl+按鍵輸入標點（會蓋過程式的 Ctrl+, Ctrl+[ 等快捷鍵）
+    symbols: bool = True  # 選字清單裡列出符號與 emoji（見 symbols.py）
     style: dict = field(default_factory=dict)  # 外觀細節的覆蓋值（見 default_style）
     keys: dict = field(default_factory=dict)  # 快捷鍵覆蓋值（見 keymap.py）
     mcp_enabled: bool = False  # 允許 MCP（agent）呼叫本機 API
@@ -128,7 +130,7 @@ def merge(base: dict, over: dict) -> dict:
 
 
 USER_KEYS = (
-    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "sel_keys", "style",
+    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -143,7 +145,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "mcp_enabled", "mcp_read"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "mcp_enabled", "mcp_read"):
         return isinstance(value, bool)
     if key == "style":
         return isinstance(value, dict)
