@@ -34,7 +34,7 @@ index acdc04f..3ee5ee4 100644
  include(CTest)
  
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..51e8c76 100644
+index 8b4e4a7..89015c4 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,6 +25,9 @@
@@ -47,7 +47,19 @@ index 8b4e4a7..51e8c76 100644
  #include <VersionHelpers.h> // Provided by Windows SDK >= 8.1
  #include <algorithm>
  #include <cctype>
-@@ -119,6 +122,101 @@ void Client::updateUI(json& data) {
+@@ -97,6 +100,11 @@ bool Client::handleRpcResponse(json& msg, Ime::EditSession* session) {
+ 	bool success = jsonValueOr<bool>(msg, "success", false);
+ 	if (success) {
+ 		updateStatus(msg, session);
++		// finite-monkime：英數模式的拼字提示（按鍵交給程式時也會送，這時沒有工作階段）
++		const auto& hint = msg["spellHint"];
++		if (hint.is_string()) {
++			textService_->showSpellHint(utf8ToUtf16(hint.get<std::string>().c_str()));
++		}
+ 	}
+ 	return success;
+ }
+@@ -119,6 +127,101 @@ void Client::updateUI(json& data) {
  			textService_->setCandUseCursor(value.get<bool>());
  		}
  	}
@@ -149,7 +161,7 @@ index 8b4e4a7..51e8c76 100644
  }
  
  void Client::updateSelectionKeys(json& msg) {
-@@ -226,6 +324,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+@@ -226,6 +329,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
@@ -167,7 +179,7 @@ index 8b4e4a7..51e8c76 100644
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
-@@ -320,7 +429,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -320,7 +434,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  
  	// show message
  	bool endComposition = false;
@@ -182,6 +194,20 @@ index 8b4e4a7..51e8c76 100644
  
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
+@@ -330,6 +450,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+ 	}
+ 
+ 	if (session != nullptr) { // if an edit session is available
++		// finite-monkime：Tab 換掉打錯的英文字（先確認游標前面的字對得上）
++		const auto& replace = msg["replaceBeforeCaret"];
++		if (replace.is_object() && replace["expect"].is_string() && replace["text"].is_string()) {
++			textService_->replaceBeforeCaret(session,
++				utf8ToUtf16(replace["expect"].get<std::string>().c_str()),
++				utf8ToUtf16(replace["text"].get<std::string>().c_str()));
++		}
+ 		updateCandidateList(msg, session);
+ 
+ 		updateCommitString(msg, session);
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
 index feb9813..2579a71 100644
 --- a/PIMETextService/PIMEClient.h
@@ -273,7 +299,7 @@ index 08b07f7..2e7a5c9 100644
  
  #endif
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..e71d9a6 100644
+index 4ac7637..d23e473 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -18,6 +18,7 @@
@@ -284,7 +310,15 @@ index 4ac7637..e71d9a6 100644
  #include <assert.h>
  #include <string>
  #include <libIME2/src/ComPtr.h>
-@@ -279,8 +280,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -76,6 +77,7 @@ void TextService::onActivate() {
+ 
+ // virtual
+ void TextService::onDeactivate() {
++	hideSpellHint();
+ 	if(client_) {
+ 		closeClient();
+ 	}
+@@ -279,8 +281,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -298,3 +332,126 @@ index 4ac7637..e71d9a6 100644
          }
      }
  }
+@@ -327,6 +332,97 @@ void TextService::hideCandidates() {
+ 	showingCandidates_ = false;
+ }
+ 
++// finite-monkime：英數模式的拼字提示
++// 按鍵直接交給程式時沒有編輯工作階段，也沒有組字：自己向目前的文件要一個唯讀的工作階段，取游標位置
++void TextService::showSpellHint(const std::wstring& text) {
++	if (text.empty()) {
++		hideSpellHint();
++		return;
++	}
++	Ime::ComPtr<ITfDocumentMgr> doc;
++	if (!threadMgr() || threadMgr()->GetFocus(&doc) != S_OK || !doc)
++		return;
++	Ime::ComPtr<ITfContext> context;
++	if (doc->GetTop(&context) != S_OK || !context)
++		return;
++	Ime::ComPtr<TextService> self(this);
++	auto session = Ime::ComPtr<Ime::EditSession>::make(context,
++		[self, text](Ime::EditSession* session, TfEditCookie cookie) {
++			RECT rc;
++			bool found = false;
++			Ime::ComPtr<ITfContextView> view;
++			if (session->context()->GetActiveView(&view) == S_OK) {
++				TF_SELECTION selection;
++				ULONG count = 0;
++				if (session->context()->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) == S_OK && count == 1) {
++					BOOL clipped;
++					found = view->GetTextExt(cookie, selection.range, &rc, &clipped) == S_OK;
++					selection.range->Release();
++				}
++			}
++			if (!found)
++				return;
++			if (!self->spellWindow_) {
++				self->spellWindow_ = new Ime::CandidateWindow(self, session);
++				self->spellWindow_->Release();
++				self->spellWindow_->setFont(self->createFont(), /*ownFont=*/true);
++			}
++			auto& w = self->spellWindow_;
++			w->clear();
++			w->setUseCursor(false);
++			w->setCandPerRow(1);
++			w->add(text, L' ');
++			w->recalculateSize();
++			w->refresh();
++			HDC dc = ::GetDC(NULL);
++			const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
++			::ReleaseDC(NULL, dc);
++			w->move(rc.left, rc.bottom + gap);
++			w->Show(TRUE);
++		});
++	HRESULT result;
++	context->RequestEditSession(clientId(), session, TF_ES_ASYNCDONTCARE | TF_ES_READ, &result);
++}
++
++void TextService::hideSpellHint() {
++	if (spellWindow_) {
++		spellWindow_->Show(FALSE);
++		spellWindow_ = nullptr;
++	}
++}
++
++bool TextService::replaceBeforeCaret(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text) {
++	if (expect.empty() || isComposing())
++		return false;
++	const TfEditCookie cookie = session->editCookie();
++	ITfContext* context = session->context();
++	TF_SELECTION selection;
++	ULONG count = 0;
++	if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1)
++		return false;
++	auto range = Ime::ComPtr<ITfRange>::takeover(std::move(selection.range));  // GetSelection 已經 AddRef
++	BOOL empty = FALSE;
++	if (range->IsEmpty(cookie, &empty) != S_OK || !empty)
++		return false;  // 有選取文字：不動
++	const LONG n = static_cast<LONG>(expect.size());
++	LONG moved = 0;
++	if (range->ShiftStart(cookie, -n, &moved, nullptr) != S_OK || moved != -n)
++		return false;
++	std::wstring before(expect.size(), L'\0');
++	ULONG got = 0;
++	if (range->GetText(cookie, 0, &before[0], static_cast<ULONG>(n), &got) != S_OK || got != static_cast<ULONG>(n) || before != expect)
++		return false;  // 游標前面不是打的那個字（點到別處、文字被改過）：什麼都不做
++	if (range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size())) != S_OK)
++		return false;
++	range->Collapse(cookie, TF_ANCHOR_END);
++	TF_SELECTION caret;
++	caret.range = range;
++	caret.style.ase = TF_AE_NONE;
++	caret.style.fInterimChar = FALSE;
++	context->SetSelection(cookie, 1, &caret);
++	return true;
++}
++
+ // message window
+ void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
+ 	// remove previous message if there's any
+diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
+index 557efba..aae12e1 100644
+--- a/PIMETextService/PIMETextService.h
++++ b/PIMETextService/PIMETextService.h
+@@ -139,6 +139,12 @@ public:
+     void updateMessageWindow(Ime::EditSession* session);
+ 	void hideMessage();
+ 
++	// finite-monkime：英數模式的拼字提示（按鍵直接交給程式、沒有組字時，在游標旁邊顯示修正）
++	void showSpellHint(const std::wstring& text);
++	void hideSpellHint();
++	// finite-monkime：游標前面的文字剛好是 expect 才換成 text（Tab 換掉打錯的字）；回傳有沒有換
++	bool replaceBeforeCaret(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text);
++
+ private:
+ 	virtual ~TextService(void);  // COM object should only be deleted using Release()
+ 
+@@ -157,6 +163,7 @@ private:
+ 	bool validCandidateListElementId_;
+ 	DWORD candidateListElementId_;
+ 	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
++	Ime::ComPtr<Ime::CandidateWindow> spellWindow_; // finite-monkime：拼字提示
+ 	bool showingCandidates_;
+ 	std::vector<std::wstring> candidates_; // current candidate list
+ 	std::unique_ptr<Ime::MessageWindow> messageWindow_;

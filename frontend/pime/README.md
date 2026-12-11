@@ -62,6 +62,14 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
   `src/monkime/symbols_unicode.txt`（約 2300 個符號與 emoji，`scripts/build_symbols.py` 產生，Unicode License v3）
 - 自己的表放在資料夾的 `symbols.txt`（格式：`符號<Tab>名稱,名稱<Tab>關鍵字,關鍵字`），排在內建的前面，存檔就生效
 
+## 英文拼字修正
+
+- 注音模式：英文段打錯（teh、recieve、dont），開選字清單時修正就在首選後面
+- 英數模式：打錯的字在游標旁的小視窗顯示「teh → the　Tab」，按 Tab 換掉；不理它就照打的，
+  同一個字兩次沒接受就不再提示。需要 finite-monkime 版 DLL（DLL 會先確認游標前面真的是那個字才換，點到別處不會刪錯）
+- 只修有把握的：用 SCOWL 字典判斷拼得對不對（字典裡的字不自動修），差一個字母、修正後的字常見很多；
+  縮寫和識別字（cfg、json、camelCase）不動。設定的「輸入」頁可以分別關掉
+
 ## 設定視窗
 `uv run python -m monkime.pime.settings_ui [--page 教學]`：新手教學（八關互動練習，照著打、過關拿星星）、外觀（含淺色／深色即時預覽、進階的 style 參數）、輸入、
 各程式的中英模式、Agent（MCP 開關）、資料（匯出入、備份還原、重設）、診斷（DLL 版本、記錄）。

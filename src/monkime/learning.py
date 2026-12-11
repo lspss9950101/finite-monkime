@@ -131,6 +131,7 @@ class UserModel:
         self.symbol_picks: dict[str, int] = {}  # 選過的符號與 emoji：次數（選字清單排序加分）
         # 符號習慣（emoji、其他符號分開）：[在第一頁出現的次數, 選的次數]，決定第一頁放幾個（symbol_slots）
         self.symbol_stats: dict[str, list[int]] = {}
+        self.spell_ignored: dict[str, int] = {}  # 英數模式拼字提示沒接受的字：次數（連續兩次就不提示）
         self.scope: Scope = ("", "")
         self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
         self._journal: list[tuple] | None = None
@@ -478,6 +479,7 @@ class UserModel:
             "term_owned": sorted(self.term_owned),
             "symbol_picks": self.symbol_picks,
             "symbol_stats": self.symbol_stats,
+            "spell_ignored": self.spell_ignored,
         }
 
     @classmethod
@@ -500,6 +502,7 @@ class UserModel:
         m.term_owned = set(data.get("term_owned", []))
         m.symbol_picks = dict(data.get("symbol_picks", {}))
         m.symbol_stats = {k: list(v) for k, v in data.get("symbol_stats", {}).items()}
+        m.spell_ignored = dict(data.get("spell_ignored", {}))
         return m
 
     def save(self, path: str | Path) -> None:

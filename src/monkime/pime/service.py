@@ -90,6 +90,9 @@ class MonkimeService:
         self.app_lookup = app_lookup
         self.on_commit = on_commit
         self.modes = modes
+        from .spellhint import SpellHint
+
+        self.spell = SpellHint(session.engine.speller, session.user)  # 英數模式的拼字提示（Tab 替換）
         self.english = False
         self.page = 0
         self._shift_tap = False
@@ -118,6 +121,7 @@ class MonkimeService:
             self.on_activate()
         elif method == "onDeactivate":
             self._abandon()
+            self._spell_off()
         elif method == "onKeyboardStatusChanged":
             if not msg.get("opened", True):
                 self._abandon()
@@ -143,6 +147,7 @@ class MonkimeService:
         return reply
 
     def on_activate(self) -> None:
+        self._spell_off()
         self._reply["setSelKeys"] = self.cfg.sel_keys
         self._reply["customizeUI"] = {**self.cfg.ui(), "candUseCursor": True}
         self._ui_version = self.cfg.version
@@ -219,17 +224,46 @@ class MonkimeService:
             if g == "undo_learn" and self._just_committed:
                 return True
             if self.english or ev.toggled(VK_CAPITAL):
-                return False
+                return self._english_key(ev)
+            self._spell_off()
             return bool(self._input_char(ev))
         # 組字中：Ctrl／Alt 組合只吃有綁動作或會打出標點的，其他交給程式（Ctrl+C 等）
         if (ev.ctrl or ev.alt) and not km.match(self._context(), ev) and not self._input_char(ev):
             return False
         return True
 
+    # ---- 英數模式的拼字提示（見 spellhint.py）----
+
+    def _english_key(self, ev: KeyEvent) -> bool:
+        """英數模式：按鍵交給程式，只旁觀目前的字；有修正時吃掉 Tab（on_key_down 替換）。"""
+        if not self.cfg.spell_tab:
+            self._spell_off()
+            return False
+        if self.spell.wants_tab(ev):
+            return True
+        self.spell.feed(ev)
+        self._spell_hint()
+        return False
+
+    def _spell_hint(self) -> None:
+        text = self.spell.hint_update()
+        if text is not None:
+            self._reply["spellHint"] = text
+
+    def _spell_off(self) -> None:
+        self.spell.reset()
+        self._spell_hint()
+
     def on_key_down(self, ev: KeyEvent) -> bool:
         s = self.s
         km = self.keymap
         k = ev.key_code
+        if not self.composing and self.spell.wants_tab(ev):  # 英數模式：Tab 換成修正
+            self._reply["replaceBeforeCaret"] = self.spell.accept()
+            self._spell_hint()
+            if self.on_commit is not None:
+                self.on_commit()
+            return True
         if km.pick_enabled and k == self.cfg.pick_key:
             if not s.picking and self.composing:
                 s.pick_begin()
@@ -396,6 +430,7 @@ class MonkimeService:
         if self.composing:
             self._commit()
         self.english = not self.english
+        self._spell_off()
         if self.modes is not None and self.app_lookup is not None:
             self.modes.set(self.app_lookup(), self.english)
         if notify:
