@@ -1,0 +1,14 @@
+# 程式與科技用語：拼字修正當成拼對的字（不會被修掉，也可以當修正的目標：confg → config）
+# 一行一個，小寫；本專案手動維護
+api apis app apps args argv async await auth authn authz backend backends bool boolean bools
+cdn cfg changelog cli cmd codebase codegen config configs const cors cpu cron css csv ctx
+daemon dataset datasets dedupe deps dev devops diff diffs dir dirs dns docker dockerfile docs dto
+enum enums env envs eslint esm fetch fixme fn frontend func funcs getter github gitlab gpu grpc
+hashmap hostname href html http https idx impl init inline ints iter iterable iterator jit js json jsx jwt
+k8s kubectl kwargs lambda len lib libs linter localhost lockfile login logout lookup macos makefile
+metadata middleware mkdir monorepo mutex namespace nginx nullable num npm oauth ok onboarding params
+pid pip png pnpm postgres prefetch preload proto protobuf proxy pytest readme readonly redis refactor
+regex repo repos req res rest rgb rpc runtime rustc schema sdk serializer setter sql sqlite src ssh ssl
+stderr stdin stdout str struct subprocess sudo svg sys tcp tensorflow tmp todo toml ts tsx tuple txt
+typedef ui uid uint unicode unix upsert uri url urls usb utf utils uuid validator vars vim vscode
+webhook webpack websocket whitelist wifi workflow wrapper xml yaml yml zsh

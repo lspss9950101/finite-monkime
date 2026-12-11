@@ -18,6 +18,8 @@ def speller():
     ("seperate", "separate"), ("occured", "occurred"), ("becuase", "because"), ("pyhton", "python"),
     ("functoin", "function"), ("Teh", "The"), ("TEH", "THE"), ("dont", "don't"), ("im", "I'm"),
     ("thats", "that's"), ("youre", "you're"),
+    ("dnot", "don't"), ("tommorow", "tomorrow"), ("recieev", "receive"), ("definatly", "definitely"),
+    ("hellloo", "hello"), ("thier", "their"), ("confg", "config"), ("jsno", "json"),
 ])
 def test_corrects_typos(speller, typed, fixed):
     assert speller.correction(typed) == fixed
@@ -51,3 +53,13 @@ def test_spelling_in_candidate_list():
         s.type(k)
     s.open_candidates()
     assert "the" not in [c.text for c in s.candidates[:2]]
+
+
+def test_fast_enough_for_every_keystroke(speller):
+    import time
+
+    speller.correction("warmup")
+    for w in ("kubectlconfig", "asdfghjkl", "definatly", "accomodate"):
+        t = time.perf_counter()
+        speller.correction(w)
+        assert time.perf_counter() - t < 0.05, w
