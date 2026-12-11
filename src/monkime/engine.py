@@ -287,6 +287,7 @@ class Engine:
         tone_on = "tone" not in self.typos.config.off
         scale = self.typo_scale
         knows = getattr(extra, "knows", None)
+        visible = getattr(extra, "visible", None)  # 因專案才加的詞只在那個專案的視窗裡有效（UserModel.visible）
         best: dict[tuple[int, str], Segment] = {}
         # DFS：(位置, 已收集的音節, 已校正的音節數)
         stack: list[tuple[int, tuple[SyllableEdge, ...], int]] = [(start, (), 0)]
@@ -303,8 +304,11 @@ class Engine:
                 if bases not in d.prefixes and bases not in extra_prefixes:
                     continue
                 entries = d.by_bases.get(bases, [])  # 依成本由低到高
-                if bases in extra_words:
-                    entries = [*extra_words[bases], *entries]  # 使用者詞一律保留，放前面
+                user_entries = extra_words.get(bases, ()) if extra_words else ()
+                if user_entries and visible is not None:
+                    user_entries = [e for e in user_entries if visible(e.word)]
+                if user_entries:
+                    entries = [*user_entries, *entries]  # 使用者詞一律保留，放前面
                 # 打出來是合法音節卻當成打錯（模糊音、隔壁鍵）：只在 2 字以上的詞裡才可信
                 if entries and len(new_path) == 1 and edge[4] is not None and edge[5]:
                     entries = []
@@ -328,7 +332,7 @@ class Engine:
                     # 單字只允許「輕聲 ↔ 其他聲調」（的ˊ → 的˙、得˙ → 得ˊ）：虛詞最常這樣打錯，交給上下文決定
                     neutral_ok = (typo_on and tone_on and len(new_path) == 1 and e_errs < max_err
                                   and self.config.neutral_tone_single)
-                    n_user = len(extra_words.get(bases, ())) if extra_words else 0
+                    n_user = len(user_entries)
                     for idx, entry in enumerate(entries):
                         if cap is not None and idx >= n_user and n_exact >= cap and (n_wrong >= cap or not (wrong_ok or neutral_ok)):
                             if knows is None:

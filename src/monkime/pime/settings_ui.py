@@ -149,6 +149,15 @@ class JsApi:
         style = values.get("style") if isinstance(values.get("style"), dict) else {}
         return merge(default_style(accent, theme), style)
 
+    def fonts(self) -> list[dict]:
+        """系統安裝的字型（中文的在前）。"""
+        from .fonts import installed_fonts
+
+        try:
+            return installed_fonts()
+        except Exception:
+            return []
+
     def mcp_command(self) -> str:
         """加到 Claude Code 的指令（用這個環境的 Python；工作目錄就是專案）。"""
         py = Path(sys.prefix) / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")

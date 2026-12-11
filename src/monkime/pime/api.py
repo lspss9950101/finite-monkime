@@ -21,6 +21,8 @@ MCP（agent）來的請求另外檢查設定：mcp_enabled 關著全部拒絕；
 | terms.sync | project, terms | 讓這個專案的用詞剛好等於 terms（多的加、少的移除；只移除因專案才加的詞） |
 | terms.projects | | 各專案的用詞 |
 | terms.remove_project | project | 拿掉一個專案的所有用詞 |
+| agent.attach | project, pid, chain | MCP 橋接程式報到：chain 是往上的行程 [[pid, 執行檔], …]（pime/agents.py） |
+| agent.list | | 目前記得的 agent（專案、在哪個程式裡） |
 | data.export | path | 匯出成 JSON |
 | data.import | path | 從匯出的 JSON 或備份檔匯入（先留一份備份） |
 | data.backups | | 備份列表 |
@@ -53,7 +55,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("monkime.api")
 
 VERSION = "0.1.0"
-MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync"}
+MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync", "agent.attach"}
 MCP_READ = {"words.list"}
 
 
@@ -79,6 +81,8 @@ class Api:
             "terms.sync": self.terms_sync,
             "terms.projects": self.terms_projects,
             "terms.remove_project": self.terms_remove_project,
+            "agent.attach": self.agent_attach,
+            "agent.list": self.agent_list,
             "data.export": self.data_export,
             "data.import": self.data_import,
             "data.backups": self.data_backups,
@@ -230,6 +234,7 @@ class Api:
             u.add_en_word(word)
         else:
             u.add_word(word, tuple(reading), explicit=True)
+        u.claim(word)  # 自己加的專案用詞：到處都有效
         if not u.has_word(word):
             raise ApiError("讀音無法解析")
         self.shared.sync_words()
@@ -280,6 +285,20 @@ class Api:
         self.shared.sync_words()
         self.shared.mark_dirty()
         return result
+
+    def agent_attach(self, project: str, pid: int, chain: list) -> dict:
+        if not isinstance(project, str) or not project.strip():
+            raise ApiError("project 要是專案名稱或路徑")
+        if not isinstance(pid, int) or not isinstance(chain, list) or len(chain) > 64:
+            raise ApiError("pid 要是整數、chain 要是 [[pid, 執行檔], …]")
+        try:
+            rows = [(int(p), str(n)) for p, n in chain]
+        except (TypeError, ValueError):
+            raise ApiError("chain 要是 [[pid, 執行檔], …]") from None
+        return {"new": self.server.agents.attach(project, pid, rows)}
+
+    def agent_list(self) -> dict:
+        return {"agents": self.server.agents.describe(), "current": sorted(self.server.current_projects())}
 
     def terms_projects(self) -> dict:
         return self.shared.user.project_terms()

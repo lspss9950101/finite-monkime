@@ -44,6 +44,7 @@ class Question:
     sig: str
     text: str
     asked_at: float
+    replies: dict | None = None  # 回答後顯示的話（answer -> 文字）；None 用感受提問的預設
 
 
 def describe(kind: str, s: dict, edits: int) -> str:

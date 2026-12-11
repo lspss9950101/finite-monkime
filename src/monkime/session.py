@@ -491,6 +491,37 @@ class Session:
 
     show_spelling = True  # 設定 spell_candidates（前端改）
 
+    def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
+        """目前分段是打錯的英文時，(打錯的字, 修正後的分段文字)（拼字提示：游標旁顯示、Tab 採用）；沒有就 None。
+        程式碼片段（DESGIN.md）修第一個打錯的英文字。ignored(字) 為真的不修（使用者連續不接受的寫法）。"""
+        seg = self.current_segment()
+        if seg is None or seg.kind not in ("en", "code") or self.candidates is not None:
+            return None
+        speller = self.engine.speller
+        for m in re.finditer(r"[A-Za-z]+", seg.text) if seg.kind == "code" else [None]:
+            word = seg.text if m is None else m.group()
+            if ignored is not None and ignored(word):
+                continue
+            fix = speller.correction(word)
+            if fix:
+                return word, (fix if m is None else seg.text[: m.start()] + fix + seg.text[m.end() :])
+        return None
+
+    def apply_fix(self, text: str) -> bool:
+        """目前分段換成 text（拼字提示按 Tab）：跟從選字清單選一樣，固定下來、照常學習。"""
+        seg = self.current_segment()
+        if seg is None:
+            return False
+        self.open_candidates()
+        cands = self.candidates if self.candidates is not None else []
+        idx = next((i for i, c in enumerate(cands) if c.text == text and c.end == seg.end), None)
+        if idx is None:  # 選字清單的修正範圍不同（寬一點、每個字最多兩個）：沒列到就補進去
+            idx = min(1, len(cands))
+            cands.insert(idx, Segment(seg.start, seg.end, text, seg.kind))
+            self.candidates = cands
+        self.select(idx)
+        return True
+
     def _add_spelling(self, cands: list[Segment], seg: Segment, raw: str) -> None:
         """英文段打錯（teh、recieve）：修正放在首選後面。"""
         if not self.show_spelling or not cands or cands[0].kind not in ("en", "raw", "code"):

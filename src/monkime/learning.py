@@ -170,12 +170,16 @@ class UserModel:
         # 專案用詞（MCP）：詞 -> 哪些專案加的；term_owned 是因為專案才新增的詞（移除專案時一起拿掉）
         self.term_sources: dict[str, set[str]] = {}
         self.term_owned: set[str] = set()
+        # 目前打字的視窗裡 agent 在做的專案（pime.agents；只在記憶體）：因專案才加的詞只在這些專案裡有效
+        self.projects: frozenset[str] = frozenset()
         # 使用者／專案的英文詞（小寫；詞表沒有也當英文，接著中文打不會被轉成注音）。和中文詞一樣加、忘記、隨專案移除
         self.en_words: set[str] = set()
         self.symbol_picks: dict[str, int] = {}  # 選過的符號與 emoji：次數（選字清單排序加分）
         # 符號習慣（emoji、其他符號分開）：[在第一頁出現的次數, 選的次數]，決定第一頁放幾個（symbol_slots）
         self.symbol_stats: dict[str, list[int]] = {}
         self.spell_ignored: dict[str, int] = {}  # 英數模式拼字提示沒接受的字：次數（連續兩次就不提示）
+        # 問「要不要記住這個英文字」的狀態（pime/wordask.py）：seen 送出次數、declined 說不用的字、muted、每天的次數
+        self.word_ask: dict = {}
         self.scope: Scope = ("", "")
         self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
         self._journal: list[tuple] | None = None
@@ -186,6 +190,31 @@ class UserModel:
     def set_scope(self, app: str = "", context: str = "") -> None:
         if (app, context) != self.scope:
             self.scope = (app, context)
+            self.version += 1
+
+    def set_projects(self, projects) -> None:
+        projects = frozenset(projects)
+        if projects != self.projects:
+            self.projects = projects
+            self.version += 1
+
+    def visible(self, word: str) -> bool:
+        """這個詞現在有沒有效：因專案才加的詞（term_owned）只在那個專案的視窗裡有效；其他詞一律有效。"""
+        if word not in self.term_owned:
+            return True
+        return bool(self.term_sources.get(word, set()) & self.projects)
+
+    def active_en_words(self) -> set[str]:
+        """現在有效的英文詞（交給引擎與拼字器）。"""
+        if not self.term_owned:
+            return self.en_words
+        hidden = {w.lower() for w in self.term_owned if not self.visible(w)}
+        return self.en_words - hidden if hidden else self.en_words
+
+    def claim(self, word: str) -> None:
+        """使用者自己加了專案用詞：不再只屬於專案（移除專案時也留著、到處有效）。"""
+        if word in self.term_owned:
+            self.term_owned.discard(word)
             self.version += 1
 
     def set_session(self, session: object | None) -> None:
@@ -588,6 +617,7 @@ class UserModel:
             "symbol_picks": self.symbol_picks,
             "symbol_stats": self.symbol_stats,
             "spell_ignored": self.spell_ignored,
+            "word_ask": self.word_ask,
         }
 
     @classmethod
@@ -612,6 +642,7 @@ class UserModel:
         m.symbol_picks = dict(data.get("symbol_picks", {}))
         m.symbol_stats = {k: list(v) for k, v in data.get("symbol_stats", {}).items()}
         m.spell_ignored = dict(data.get("spell_ignored", {}))
+        m.word_ask = dict(data.get("word_ask", {}))
         return m
 
     def save(self, path: str | Path) -> None:

@@ -31,6 +31,7 @@ from ..lm import BigramLM
 from ..session import Session
 from ..store import UserStore, open_user_model
 from . import winctx
+from .agents import AgentRegistry
 from .althook import VK_F24, AltHook
 from .service import MonkimeService
 from .modes import ModeMemory
@@ -62,16 +63,15 @@ class Shared:
         # 打字紀錄（統計與值得分析的問題）；main() 換成有存檔的
         self.typing_log = TypingLog(None, version_tag(lm=engine.lm is not None, rerank=engine.reranker is not None))
         self._asker = None
-        self.sync_words()
-
-    def sync_words(self) -> None:
-        """使用者／專案的英文詞交給引擎（中文詞引擎直接從使用者模型查）。"""
-        self.engine.set_project_words(self.user.en_words)
-
         self.dirty = False
         self.last_save = time.monotonic()
         # 按鍵處理（主執行緒）與本機 API（pipe 的執行緒）共用；RLock：API 裡會再呼叫 mark_dirty 等
         self.lock = threading.RLock()
+        self.sync_words()
+
+    def sync_words(self) -> None:
+        """使用者／專案的英文詞交給引擎（中文詞引擎直接從使用者模型查）；因專案才加的只算目前專案的。"""
+        self.engine.set_project_words(self.user.active_en_words())
 
     @property
     def asker(self):
@@ -154,6 +154,7 @@ class Server:
         self.focus_hwnd = 0  # 當時的前景視窗
         self.pipe = None  # 本機 API（monkime.pipe.PipeServer）
         self.custom_dll = True  # main() 換成實際偵測的結果（dll.custom_dll）
+        self.agents = AgentRegistry()  # 哪些視窗裡有 agent（MCP 報到）；main() 換成有存檔的
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
@@ -165,10 +166,16 @@ class Server:
             on_commit=sh.mark_dirty,
             modes=self.modes,
             custom_dll=self.custom_dll,
+            project_lookup=self.current_projects,
         )
         svc.s.report_sink = lambda rep: self._report(rep, svc)
         svc.on_answer = self._answer
+        svc.on_words = lambda words: self._new_words(words, svc)
         return svc
+
+    def current_projects(self) -> frozenset[str]:
+        """前景視窗裡 agent 在做的專案（pime.agents）。"""
+        return self.agents.projects_for(winctx.foreground_pid())
 
     def sync_engine(self) -> None:
         """設定裡影響引擎的部分（打錯校正細項）；沒變就不動。"""
@@ -193,9 +200,37 @@ class Server:
 
     def _answer(self, q, answer: str) -> None:
         try:
-            self.shared.asker.answer(q, answer)
+            if q.kind == "learn_word":
+                self.word_ask.answer(q, answer)
+                if answer == "bad":
+                    self.shared.sync_words()
+                self.shared.mark_dirty()
+            else:
+                self.shared.asker.answer(q, answer)
         except Exception:
             log.exception("記錄提問的回答出錯")
+
+    @property
+    def word_ask(self):
+        from .wordask import WordAsk
+
+        sh = self.shared
+        if getattr(self, "_word_ask", None) is None or self._word_ask.user is not sh.user:
+            self._word_ask = WordAsk(sh.user, sh.engine)
+        return self._word_ask
+
+    def _new_words(self, words: list[str], svc) -> None:
+        """送出的英文分段：沒見過的字第二次出現時問要不要記住（設定 ask_words）。"""
+        if not self.settings.ask_words:
+            return
+        try:
+            q = self.word_ask.consider(words)
+        except Exception:
+            log.exception("問英文字出錯")
+            return
+        self.shared.mark_dirty()  # 次數要存
+        if q is not None:
+            svc.ask(q)
 
     def composing_in_foreground(self) -> bool:
         """給 Alt 攔截用（在另一個執行緒呼叫，只讀狀態）：前景視窗正是最後打字的地方，而且正在組字。"""
@@ -315,6 +350,7 @@ def main() -> None:
         except Exception:
             log.exception("打字紀錄開不起來（只影響統計頁）")
         server.modes = ModeMemory(data_dir() / "app_modes.json")
+        server.agents = AgentRegistry(data_dir() / "agents.json")
         server.settings_file.refresh(force=True)
         server.sync_engine()
         if sys.platform == "win32":
