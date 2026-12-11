@@ -25,7 +25,7 @@ _HAN = re.compile(r"^[一-鿿]+$")
 
 @dataclass(slots=True)
 class LMConfig:
-    weight: float = 0.3
+    weight: float = 0.5
     beta: float = 200.0
     # log 比值的下限。0 = 只加分不扣分：「沒見過的搭配」多半只是語料沒涵蓋到（維基是書面語），
     # 扣分在論壇語料上明顯變差
