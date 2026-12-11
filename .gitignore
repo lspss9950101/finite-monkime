@@ -28,3 +28,4 @@ train/out*/
 train/out_pt_s6/*
 !train/out_pt_s6/reranker.int8.onnx
 !train/out_pt_s6/vocab.json
+!train/out_pt_s6/LICENSE.md
