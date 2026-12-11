@@ -11,6 +11,9 @@
 | show_reading | true | 候選沒開時顯示實際打的注音／英文 |
 | ctrl_punct | true | Ctrl+按鍵輸入標點 |
 | symbols | true | 選字清單裡列出名稱對得到的符號與 emoji（第一頁最多兩個、在最後） |
+| symbol_off | [] | 關掉的符號類別（arrows、math、emoji_people…，見 symbols.CATEGORIES） |
+| spell_candidates | true | 注音模式：英文段打錯時，選字清單放修正（teh → the） |
+| spell_tab | true | 英數模式：打錯的英文字在小視窗顯示修正，Tab 直接替換（需要 finite-monkime 版 DLL） |
 | sel_keys | "123456789" | 選字鍵 |
 | style | {} | 外觀細節（覆蓋預設值）：間距、圓角、反白樣式、各種顏色。完整的鍵與目前的值見同資料夾的
 |  |  | settings.reference.json（每次啟動重寫）；例：{"radius": 6, "light": {"compBg": "#e0f0e8"}} |
@@ -48,6 +51,9 @@ class Settings:
     show_reading: bool = True
     ctrl_punct: bool = True  # Ctrl+按鍵輸入標點（會蓋過程式的 Ctrl+, Ctrl+[ 等快捷鍵）
     symbols: bool = True  # 選字清單裡列出符號與 emoji（見 symbols.py）
+    symbol_off: list = field(default_factory=list)  # 關掉的符號類別（硬開關；學習照舊）
+    spell_candidates: bool = True  # 注音模式：英文打錯，選字清單放修正
+    spell_tab: bool = True  # 英數模式：打錯的英文字顯示修正，Tab 替換
     style: dict = field(default_factory=dict)  # 外觀細節的覆蓋值（見 default_style）
     keys: dict = field(default_factory=dict)  # 快捷鍵覆蓋值（見 keymap.py）
     mcp_enabled: bool = False  # 允許 MCP（agent）呼叫本機 API
@@ -130,7 +136,7 @@ def merge(base: dict, over: dict) -> dict:
 
 
 USER_KEYS = (
-    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "sel_keys", "style",
+    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -145,8 +151,12 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "mcp_enabled", "mcp_read"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "mcp_enabled", "mcp_read"):
         return isinstance(value, bool)
+    if key == "symbol_off":
+        from ..symbols import CATEGORIES
+
+        return isinstance(value, list) and all(v in CATEGORIES for v in value)
     if key == "style":
         return isinstance(value, dict)
     if key == "keys":

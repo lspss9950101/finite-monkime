@@ -59,17 +59,52 @@ def annotations(cache: Path, lang: str) -> dict[str, dict]:
     return out
 
 
-def qualified(cache: Path) -> tuple[dict[str, str], list[str]]:
-    """未加 FE0F 的形式 -> 完整形式；以及 emoji 的標準順序。"""
+EMOJI_GROUPS = {
+    "Smileys & Emotion": "emoji_people", "People & Body": "emoji_people", "Component": "emoji_people",
+    "Animals & Nature": "emoji_nature", "Food & Drink": "emoji_food", "Travel & Places": "emoji_travel",
+    "Activities": "emoji_activity", "Objects": "emoji_objects", "Symbols": "emoji_symbols", "Flags": "flags",
+}
+# 不是 emoji 的符號：依 Unicode 區塊分類
+BLOCKS = [
+    ("arrows", [(0x2190, 0x21FF), (0x27F0, 0x27FF), (0x2900, 0x297F), (0x2B00, 0x2B4F)]),
+    ("math", [(0x2200, 0x22FF), (0x2A00, 0x2AFF), (0x27C0, 0x27EF), (0x2980, 0x29FF), (0x2070, 0x209F),
+              (0x2150, 0x215F), (0xB1, 0xB1), (0xD7, 0xD7), (0xF7, 0xF7), (0xAC, 0xAC), (0xB2, 0xB3), (0xB9, 0xB9),
+              (0xBC, 0xBE), (0x2030, 0x2031)]),
+    ("greek", [(0x370, 0x3FF), (0x1F00, 0x1FFF)]),
+    ("units", [(0x20A0, 0x20CF), (0x24, 0x24), (0xA2, 0xA5), (0x3380, 0x33FF), (0x2100, 0x214F),
+               (0xA9, 0xA9), (0xAE, 0xAE), (0xB0, 0xB0)]),
+    ("numbers", [(0x2460, 0x24FF), (0x2776, 0x2793), (0x2160, 0x218F), (0x3220, 0x325F), (0x3280, 0x32BF)]),
+    ("punct", [(0x2000, 0x206F), (0x3000, 0x303F), (0xFF00, 0xFFEF), (0xA1, 0xBF), (0x2E00, 0x2E7F),
+               (0xFE30, 0xFE4F), (0x21, 0x7E)]),
+    ("shapes", [(0x2500, 0x25FF), (0x2600, 0x26FF), (0x2700, 0x27BF), (0x2B50, 0x2BFF)]),
+]
+
+
+def block_category(sym: str) -> str:
+    cp = ord(sym[0])
+    for cat, ranges in BLOCKS:
+        if any(a <= cp <= b for a, b in ranges):
+            return cat
+    return "other"
+
+
+def qualified(cache: Path) -> tuple[dict[str, str], list[str], dict[str, str]]:
+    """未加 FE0F 的形式 -> 完整形式；emoji 的標準順序；emoji -> 類別。"""
     full: dict[str, str] = {}
     order: list[str] = []
+    group: dict[str, str] = {}
+    current = "emoji_symbols"
     for line in (cache / "emoji-test.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("# group:"):
+            current = EMOJI_GROUPS.get(line.split(":", 1)[1].strip(), "emoji_symbols")
+            continue
         if "; fully-qualified" not in line:
             continue
         seq = "".join(chr(int(c, 16)) for c in line.split(";")[0].split())
         order.append(seq)
-        full.setdefault(seq.replace("️", ""), seq)
-    return full, order
+        group[seq] = current
+        full.setdefault(seq.replace("\ufe0f", ""), seq)
+    return full, order, group
 
 
 def names_from(entry: dict | None, english: bool) -> tuple[list[str], list[str]]:
@@ -110,7 +145,7 @@ def main() -> None:
     args = ap.parse_args()
     fetch(args.cache)
     zh, en = annotations(args.cache, "zh"), annotations(args.cache, "en")
-    full, order = qualified(args.cache)
+    full, order, group = qualified(args.cache)
     rank = {s: i for i, s in enumerate(order)}
     gemoji: dict[str, tuple[list[str], list[str]]] = {}
     for e in json.loads((args.cache / "gemoji.json").read_text(encoding="utf-8")):
@@ -132,16 +167,17 @@ def main() -> None:
         seen |= {x.lower() for x in ga}
         keywords = [k for k in dict.fromkeys(zk + ek + gt) if k.lower() not in seen]
         if primary or keywords:
-            rows.append((rank.get(shown, -1), ord(sym[0]), shown, primary, keywords))
+            cat = group.get(shown) or block_category(shown)
+            rows.append((rank.get(shown, -1), ord(sym[0]), shown, primary, keywords, cat))
     # 非 emoji 的符號照碼位排在前面，emoji 照標準順序（表情、人、動物…）
     rows.sort(key=lambda r: (r[0] >= 0, r[0], r[1]))
     version = json.loads((args.cache / "package.json").read_text(encoding="utf-8"))["version"]
     header = (
         f"# Unicode CLDR {version} 的符號與 emoji 名稱（台灣正體中文＋英文），由 scripts/build_symbols.py 產生，不要手改\n"
         "# Copyright © 1991-2024 Unicode, Inc.（Unicode License v3）；英文短名來自 GitHub gemoji（MIT）。授權見 symbols_unicode.LICENSE\n"
-        "# 格式：符號<Tab>主要名稱<Tab>關鍵字\n"
+        "# 格式：符號<Tab>主要名稱<Tab>關鍵字<Tab>類別（見 symbols.py 的 CATEGORIES）\n"
     )
-    OUT.write_text(header + "".join(f"{s}\t{','.join(p)}\t{','.join(k)}\n" for _, _, s, p, k in rows), encoding="utf-8")
+    OUT.write_text(header + "".join(f"{s}\t{','.join(p)}\t{','.join(k)}\t{c}\n" for _, _, s, p, k, c in rows), encoding="utf-8")
     LICENSE_OUT.write_bytes(
         b"symbols_unicode.txt combines Unicode CLDR annotations and emoji-test.txt (Unicode License v3)\n"
         b"with GitHub gemoji aliases and tags (MIT License). Both notices follow.\n\n"

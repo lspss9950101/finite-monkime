@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .. import pipe
 from .modes import ModeMemory
+from ..symbols import CATEGORIES
 from .settings import USER_KEYS, Settings, _valid, default_style, merge, read_file, update_file
 
 TITLE = "有限猴子輸入法 設定"
@@ -132,6 +133,7 @@ class JsApi:
             "online": b.online, "info": b.info, "values": values, "defaults": defaults,
             "style": self.preview_style(values), "modes": b.get_modes(), "progress": self.progress(),
             "dataDir": str(data_dir()),
+            "symbolCategories": [[k, name, ex] for k, (name, ex) in CATEGORIES.items()],
         }
 
     def preview_style(self, values: dict) -> dict:

@@ -120,3 +120,22 @@ def test_adapts_to_habit(engine):
     s.commit()
     _, c = cands(engine, "a83", user)
     assert c.index("🐎") < 9
+
+
+def test_categories_hard_switch(engine):
+    t = SymbolTable.load()
+    assert t.category["→"] == "arrows" and t.category["😀"] == "emoji_people" and t.category["☕"] == "emoji_food"
+    user = UserModel()
+    user.symbol_picks["🐎"] = 50  # 常選也一樣：關掉的類別完全不出現
+    s = Session(engine, user)
+    s.symbol_off = frozenset({"emoji_nature"})
+    for k in "a83":
+        s.type(k)
+    s.open_candidates()
+    assert not {"🐎", "🐴"} & {c.text for c in s.candidates}
+    s = Session(engine, UserModel())
+    s.symbol_off = frozenset({"arrows"})
+    for k in "ru04w.6":
+        s.type(k)
+    s.open_candidates()
+    assert "→" not in [c.text for c in s.candidates]
