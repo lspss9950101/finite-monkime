@@ -70,6 +70,17 @@ PUNCT_FINALS = {
     "！": set("啊呀啦喔耶哇唷囉呦"),
 }
 
+# 聰明標點：[ ] ' 在中文句子裡是「 」、，接在英文／程式碼後面（arr[0]、'foo'）照原樣用半形。
+# 整句一起轉換，所以由 lattice 看前文決定（見 Engine._smart_punct）
+FULL_PUNCT = {"[": "「", "]": "」", "'": "、"}
+# 同時是注音鍵的 ASCII 標點（ㄝ ㄡ ㄤ ㄥ ㄦ）：只有接在英文／程式碼後面、後面是空白或結尾時才當半形標點
+ASCII_PUNCT = frozenset(",.;/-")
+# 這三個另外有全形的寫法（選字清單找得到；接在英文後面時預設半形，使用者常選全形就會學起來）
+ASCII_FULL = {",": "，", ".": "。", ";": "；"}
+_CLOSE_OPEN = {"]": "[", "」": "「"}
+# 英文縮寫的撇號後半（don't、it's、we're、you'll、I'm、I'd、we've）
+CONTRACTIONS = frozenset({"t", "s", "re", "ve", "ll", "d", "m"})
+
 
 @dataclass(slots=True)
 class EngineConfig:
@@ -89,6 +100,13 @@ class EngineConfig:
     space_after_toneless: float = 2.0  # 空白緊接在注音符號後面（沒打聲調）時另外加
     literal_cost: float = 1.0  # 非 ASCII 字元（全形標點等）原樣輸出：不會是注音或英文
     punct_final_bonus: float = 1.5  # 句尾標點前面是對應的語尾字（嗎？、啊！）
+    # 聰明標點（見 FULL_PUNCT）
+    smart_punct: bool = True
+    punct_half_cost: float = 3.0  # [ ] ' 照原樣（半形）的基本成本；全形是 literal_cost
+    punct_half_bonus: float = 3.0  # 緊接在英文／程式碼後面時，半形減這麼多
+    punct_pair_cost: float = 6.0  # 括號配不起來（「…] 或 […」）
+    punct_space_cost: float = 4.0  # , . ; 後面接空白（也可能是一聲）時，半形標點另外加的成本
+    en_apostrophe_cost: float = 0.5  # 英文縮寫（don't）的撇號
     en_hyphen_cost: float = 0.5  # 英文複合詞（top-down）每個連字號
     # 英文後直接接中文、不打空白時，在一段字母中切開的懲罰（見 english_edges）
     en_split_case: float = 0.5  # 大寫轉小寫（YT｜g）
@@ -448,6 +466,15 @@ class Engine:
                 cost += self._en_cost(keys[end + 1 : k]) + cfg.en_hyphen_cost
                 end = k
                 out[i].append(Segment(i, end, keys[i:end], "en", (), cost + cfg.en_penalty))
+            # 縮寫（don't、it's）：' 在中文裡是「、」，夾在英文字和縮寫後半中間時是撇號
+            if cfg.smart_punct and j + 1 < n and keys[j] == "'" and _is_letter(keys[j + 1]):
+                k = j + 1
+                while k < n and _is_letter(keys[k]):
+                    k += 1
+                tail = keys[j + 1 : k]
+                if tail.lower() in CONTRACTIONS:
+                    c = self._en_cost(word) + cfg.en_apostrophe_cost
+                    out[i].append(Segment(i, k, keys[i:k], "en", (), c + cfg.en_penalty))
             i = j
         # 程式碼片段後面直接黏著英文字母（origin/mainTZ）：片段結尾也是一個英文詞的起點
         seen: set[int] = set()
@@ -503,8 +530,16 @@ class Engine:
         return len(word) >= 2 and self._en_cost(word.lower()) < self.config.en_oov_base
 
     def _extra_edges(self, keys: str, pos: int) -> list[Segment]:
-        cost = self.config.literal_cost if ord(keys[pos]) > 127 else self.config.raw_cost
-        extra = [Segment(pos, pos + 1, keys[pos], "raw", (), cost)]
+        ch = keys[pos]
+        if ch in FULL_PUNCT:  # 全形或半形，由前文決定（_smart_punct）
+            full = Segment(pos, pos + 1, FULL_PUNCT[ch], "raw", (), self.config.literal_cost)
+            if not self.config.smart_punct:
+                return [full]
+            return [full, Segment(pos, pos + 1, ch, "raw", (), self._half_punct_cost(keys, pos))]
+        cost = self.config.literal_cost if ord(ch) > 127 else self.config.raw_cost
+        extra = [Segment(pos, pos + 1, ch, "raw", (), cost)]
+        if ch in ASCII_FULL and self.config.smart_punct:
+            extra.append(Segment(pos, pos + 1, ASCII_FULL[ch], "raw", (), self.config.raw_cost))
         if keys[pos] == " ":
             cost = self.config.space_cost
             if (
@@ -600,6 +635,63 @@ class Engine:
 
     # ---- 解碼 ----
 
+    def _half_punct_cost(self, keys: str, pos: int) -> float:
+        """[ ] ' 照原樣（半形）的成本。' 後面到下一個 ' 之間是英文字或程式碼（'foo'、'src/a.py'）時是引號，
+        開頭這個 ' 前面通常是空白或中文，看不出來，所以看後面。"""
+        cfg = self.config
+        if keys[pos] == "'":
+            q = keys.find("'", pos + 1)
+            inner = keys[pos + 1 : q] if q > pos + 1 else ""
+            if inner and inner.isascii() and " " not in inner and (
+                any(c.isupper() or c in "_./()" for c in inner)
+                or (inner.isalpha() and self._en_cost(inner) < cfg.en_oov_base)
+            ):
+                return cfg.literal_cost - 0.5
+        return cfg.punct_half_cost
+
+    def _smart_punct(self, keys: str, prev: Segment | None, seg: Segment, text: str) -> float:
+        """聰明標點的成本調整：text 是這條路徑到目前為止的輸出，prev 是前一個分段。
+        - 括號跟著還沒配對的左括號：[ 配 ]、「 配 」，配錯很貴
+        - [ ] 緊接在英文／程式碼後面（arr[、list[str]）：半形；半形 [ 裡的數字照原樣（arr[0]）
+        - ' 前面有還沒配對的半形引號（'foo'）：結尾引號；否則是「、」（a.py、b.py）
+        - , . ; / -（也是注音鍵）緊接在英文／程式碼後面、後面是空白或結尾：半形標點（hello, world）"""
+        cfg = self.config
+        t = seg.text
+        if t.isdigit():
+            return cfg.literal_cost - cfg.raw_cost if _open_bracket(text) == "[" else 0.0
+        if t in _CLOSE_OPEN:
+            opener = _open_bracket(text)
+            if opener is not None:
+                if opener != _CLOSE_OPEN[t]:
+                    return cfg.punct_pair_cost
+                return -cfg.punct_half_bonus if t == "]" else 0.0
+        if t == "'":
+            return -cfg.punct_half_bonus if _glued_ascii(prev) and _open_quote(text) else 0.0
+        if t in FULL_PUNCT:
+            return -cfg.punct_half_bonus if _glued_ascii(prev) else 0.0
+        if keys[seg.start] in ASCII_PUNCT and prev is not None and prev.kind in ("en", "code"):
+            after = keys[seg.end] if seg.end < len(keys) else ""
+            if after not in ("", " ", "\n", "\t"):
+                return 0.0
+            # 程式碼片段可能吞了下一個音節的聲母（main2; = main ㄉㄤ），後面接空白（一聲）也常是注音：
+            # 只有在結尾、而且前面那個鍵組不成音節時才當標點。英文字（test.）不受這條限制
+            if prev.kind == "code" and (after or self._ends_syllable(keys, seg.start, seg.end)):
+                return 0.0
+            # 全形比半形貴一點：預設半形，使用者常選全形（learning 的標點習慣）就換過來
+            adj = cfg.literal_cost - cfg.raw_cost + (1.0 if t in _ASCII_FULL_TEXTS else 0.0)
+            # 後面接空白也可能是一聲（. ␣ = ㄡ 歐）：折扣少一點，交給前後文
+            return adj + (cfg.punct_space_cost if after else 0.0)
+        return 0.0
+
+    def _ends_syllable(self, keys: str, start: int, end: int) -> bool:
+        """前面的按鍵和 keys[start:end] 能組成一個音節（main2; = main ㄉㄤ）：那就不是標點。"""
+        syl = self.syllable_edges(keys)
+        for p in range(max(0, start - 4), start):
+            for e in syl[p]:
+                if e[4] is None and e[5] and e[0] in (end, end + 1):
+                    return True
+        return False
+
     def _punct_bonus(self, prev: str | None, seg: Segment) -> float:
         finals = PUNCT_FINALS.get(seg.text)
         if finals is None or not prev or prev[-1] not in finals:
@@ -647,6 +739,7 @@ class Engine:
         hyps[0][""] = (0.0, None)
         adjust_memo: dict[tuple, float] = {}
         lm = self.lm
+        smart = self.config.smart_punct
 
         for pos in range(size):
             if not hyps[pos] or pos in blocked:
@@ -685,6 +778,8 @@ class Engine:
                             ) - self._punct_bonus(p, seg)
                             adjust_memo[ak] = adj
                         new_cost += adj
+                    if smart and seg.kind == "raw" and seg.text in _SMART_TEXTS:
+                        new_cost += self._smart_punct(keys, chain[0] if chain else None, seg, text)
                     new_text = text + seg.text
                     old = target.get(new_text)
                     if old is None or new_cost < old[0]:
@@ -719,3 +814,40 @@ def _cap(segs: list[Segment], cap: int | None, extra: object | None) -> list[Seg
 
 def _is_letter(ch: str) -> bool:
     return ch.isascii() and ch.isalpha()
+
+
+_ASCII_FULL_TEXTS = frozenset(ASCII_FULL.values())
+_SMART_TEXTS = (
+    frozenset(FULL_PUNCT) | frozenset(_CLOSE_OPEN) | ASCII_PUNCT | _ASCII_FULL_TEXTS | frozenset("0123456789")
+)
+
+
+def _open_quote(text: str) -> bool:
+    """text 裡有還沒配對的半形單引號（不算縮寫裡的撇號：前後都是英數字）。"""
+    open_ = False
+    for i, ch in enumerate(text):
+        if ch == "'":
+            before = text[i - 1] if i > 0 else ""
+            after = text[i + 1] if i + 1 < len(text) else ""
+            if not (before.isascii() and before.isalnum() and after.isascii() and after.isalpha()):
+                open_ = not open_
+    return open_
+
+
+def _open_bracket(text: str) -> str | None:
+    """text 裡最後一個還沒配對的左括號（[ 或 「）。"""
+    stack: list[str] = []
+    for ch in text:
+        if ch in "[「":
+            stack.append(ch)
+        elif ch in "]」" and stack:
+            stack.pop()
+    return stack[-1] if stack else None
+
+
+def _glued_ascii(prev: Segment | None) -> bool:
+    """前一個分段緊接著英數字或程式碼常見的結尾（arr[、foo'、list[str]]）。"""
+    if prev is None or prev.kind == "space" or not prev.text:
+        return False
+    ch = prev.text[-1]
+    return ch.isascii() and (ch.isalnum() or ch in "_)]'\"")
