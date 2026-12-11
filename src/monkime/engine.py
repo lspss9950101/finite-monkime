@@ -11,6 +11,7 @@ Lattice 以「按鍵位置」為節點（0..len(keys)），邊有：
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -20,6 +21,14 @@ from .dictionary import Dictionary
 from .code import code_spans
 from .english import EnglishLexicon
 from .typo import canonical_order
+
+# Rust 版的熱點（core/，monkime-core 套件）；沒裝或 MONKIME_PURE=1 時用 Python 版（結果一樣，比較慢）
+try:
+    import monkime_core as _core
+except ImportError:  # pragma: no cover
+    _core = None
+if os.environ.get("MONKIME_PURE"):
+    _core = None
 
 # (結束位置, base, tone 或 None, 校正成本, 校正描述或 None, 打出來的是不是合法音節)
 SyllableEdge = tuple[int, str, int | None, float, tuple | None, bool]
@@ -170,6 +179,14 @@ class Engine:
         self._memo_keys: str | None = None
         self._memo: dict = {}
         self.project_words: frozenset[str] = frozenset()  # 使用者／專案的英文詞（小寫；UserModel.en_words）
+        self.core = None  # Rust 版的詞庫（monkime_core.Lexicon）
+        if _core is not None:
+            cost = dictionary.cost
+            self.core = _core.Lexicon([
+                (bases, [(e.word, e.tones, cost(e.freq)) for e in entries])
+                for bases, entries in dictionary.by_bases.items()
+            ])
+        self._core_user: tuple | None = None  # ((id(words), version), UserLexicon)
         self.typo_rate = None  # typo.TypoRate：最近的打錯率 → 校正成本倍數；None 用固定的 config.typo_scale
 
     def set_project_words(self, words) -> None:
@@ -259,10 +276,52 @@ class Engine:
         syl = self.syllable_edges(keys)
         if cap == -1:
             cap = self.config.max_words_per_span
+        if self.core is not None:
+            return self._cached(
+                keys, "words", extra, (cap, self.typo_scale),
+                lambda: _core.word_edges(self.core, self._core_edges(keys), cap, self._core_params(), *self._core_extra(extra), Segment),
+            )
         return self._cached(
             keys, "words", extra, (cap, self.typo_scale),
             lambda: [self._words_from(keys, syl, start, cap, extra) for start in range(len(keys))],
         )
+
+    # ---- Rust 版（monkime_core）----
+
+    def _core_edges(self, keys: str):
+        def build():
+            return self.core.edges([
+                [(*e, format_syllable(e[1], e[2])) for e in row] for row in self.syllable_edges(keys)
+            ])
+        return self._cached(keys, "core_syl", None, (), build)
+
+    def _core_params(self):
+        cfg, tc = self.config, self.typos.config
+        return _core.Params(
+            cfg.toneless_penalty, cfg.typo_untoned_drop, cfg.typo, cfg.typo_max_per_word, tc.tone, "tone" not in tc.off,
+            self.typo_scale, cfg.typo_valid_extra, cfg.neutral_tone_single, cfg.neutral_tone_cost,
+            max(self.dict.max_word_len, 12),
+        )
+
+    def _core_extra(self, extra: object | None) -> tuple:
+        """(使用者新詞 UserLexicon 或 None, knows 或 None)：新詞依使用者模型的 version 快取。"""
+        words = getattr(extra, "words", None)
+        knows = getattr(extra, "knows", None)
+        if not words:
+            return None, knows
+        version = getattr(extra, "version", None)
+        key = (id(words), version)
+        if version is None or self._core_user is None or self._core_user[0] != key:
+            visible = getattr(extra, "visible", None)
+            cost = self.dict.cost
+            groups = []
+            for bases, entries in words.items():
+                if visible is not None:
+                    entries = [e for e in entries if visible(e.word)]
+                if entries:
+                    groups.append((bases, [(e.word, e.tones, cost(e.freq)) for e in entries]))
+            self._core_user = (key, self.core.user(groups))
+        return self._core_user[1], knows
 
     def _words_from(
         self, keys: str, syl: list[list[SyllableEdge]], start: int, cap: int | None,
@@ -276,6 +335,10 @@ class Engine:
         self, keys: str, syl: list[list[SyllableEdge]], start: int, cap: int | None,
         extra: object | None = None,
     ) -> list[Segment]:
+        if self.core is not None:
+            return _core.words_from(
+                self.core, self._core_edges(keys), start, cap, self._core_params(), *self._core_extra(extra), Segment
+            )
         d = self.dict
         extra_words = getattr(extra, "words", None) or {}
         extra_prefixes = getattr(extra, "prefixes", None) or set()

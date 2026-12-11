@@ -1,0 +1,18 @@
+[project]
+name = "monkime-core"
+version = "0.1.0"
+description = "有限猴子輸入法：轉換引擎的熱點（Rust）"
+requires-python = ">=3.13"
+license = "GPL-3.0-or-later"
+
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+module-name = "monkime_core"
+features = ["pyo3/extension-module"]
+
+[tool.uv]
+# 改了 Rust 原始碼，uv sync 就重新建置
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "src/**/*.rs" }]
