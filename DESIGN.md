@@ -248,7 +248,7 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
 - 之後真的需要 HTTP（例如網頁儀表板）再加一層轉接，API 不變
 - 設定視窗直接呼叫 API；settings.json 仍保留檔案監看（給人手動改）
 
-## 設定視窗（第一版完成：pime/settings_ui.py＋pime/ui/，pywebview 無邊框視窗、含新手教學、工作列圖示右鍵選單開啟；還沒做：打錯校正與模糊音細項、預設模式）
+## 設定視窗（第一版完成：pime/settings_ui.py＋pime/ui/，pywebview 無邊框視窗、含新手教學、工作列圖示右鍵選單開啟；打錯校正與模糊音細項、預設模式、快速設定、打字狀況頁都已加上）
 原生視窗：tkinter（Python 內建）＋ sv-ttk（Windows 11 外觀的小套件）。pywebview 要 pythonnet（3.13 相容性風險），PySide6 太大。
 
 - **開啟**：語言列圖示的選單「設定…」（PIME onMenu，後端用同一個 Python 另開行程，不擋住輸入法）；
@@ -346,7 +346,7 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
   - CMake 加 `/utf-8`（中文註解；MSVC 預設照系統字碼頁讀，Big5 會把註解後一行吃掉）與 `PIME_DLL_ONLY`（不編 Rust 啟動器）
   - 官方 DLL 也能用：多的欄位會被忽略，只是外觀維持原樣
 - 待實測：放開 Alt 會不會叫出選單列；各程式（Chrome、Office、VS Code、UWP）的組字與候選視窗位置
-- 還沒做：設定介面（目前直接改 settings.json）、標示被校正的分段（可以沿用 compositionHighlight 的做法加第三種顯示屬性）、
+- 還沒做：標示被校正的分段（可以沿用 compositionHighlight 的做法加第三種顯示屬性）、
   下一詞預測的顯示、數字鍵盤在組字中的輸入
 
 
