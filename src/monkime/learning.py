@@ -128,6 +128,20 @@ class Decayed:
             scopes[scope] = val
         return apps, scopes
 
+    def subtract(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> None:
+        """扣掉（撤銷舊的學習）：只扣現有的格子、最多扣到 0（之後忘記或衰減掉的不會變成負的）。"""
+        cell = self.data.get(key, {}).get(scope)
+        if cell is None:
+            return
+        self.dirty.add(key)
+        v = cell[0] * decay ** (clock - cell[1]) - amount
+        if v <= 1e-6:
+            del self.data[key][scope]
+            if not self.data[key]:
+                del self.data[key]
+        else:
+            cell[0], cell[1] = v, clock
+
     def remove(self, predicate) -> None:
         for k in [k for k in self.data if predicate(k)]:
             del self.data[k]
@@ -184,6 +198,10 @@ class UserModel:
         self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
         self._journal: list[tuple] | None = None
         self._last_journal: list[tuple] = []
+        # 學習紀錄（設定 learn_history；history.py）：開著時每次送出把「學到的東西」放進 history_new，存檔時寫進資料庫
+        self.history_on = False
+        self.history_new: list[dict] = []
+        self._promoted: list[str] = []  # 這次送出升級成新詞的
 
     # ---- 情境 ----
 
@@ -386,6 +404,7 @@ class UserModel:
         self.version += 1
         self._journal = []
         self._session_journal = []
+        self._promoted = []
         self._learn_punct(segments, manual, prev)
         chars = 0
         for i, seg in enumerate(segments):
@@ -430,6 +449,12 @@ class UserModel:
         self._drop_rejected_words(rejected)
         if self.config.prune_every and int(self.clock) % self.config.prune_every == 0:
             self.prune()
+        if self.history_on:
+            from .history import entry_from_journal
+
+            entry = entry_from_journal(self, self._journal, self._promoted)
+            if entry is not None:
+                self.history_new.append(entry)
         self._last_journal, self._journal = self._journal, None
 
     def _learn_new_words(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
@@ -446,6 +471,7 @@ class UserModel:
                 n = self._candidate_words[(word, reading)]
                 if n >= self.config.new_word_min and not self._has_word(word):
                     self.add_word(word, reading, explicit=False)
+                    self._promoted.append(word)
                     # 手選的證據記成這個詞的使用次數（之後照常衰減）
                     self._add(self.uni, word, self.config.manual_weight * n)
             run = []
@@ -596,6 +622,17 @@ class UserModel:
         for counts, key, w in self._session_journal:
             counts[key] = max(0.0, counts.get(key, 0.0) - w)
         self._session_journal = []
+
+    def undo_items(self, items: list, words: list[str] = ()) -> None:  # type: ignore[assignment]
+        """撤銷一筆學習紀錄（history.py 的 items）：照時間衰減扣回去；那次升級的新詞（還是自動新詞時）一起拿掉。"""
+        self.version += 1
+        for name, key, app, ctx, amount, clock in items:
+            table = getattr(self, name, None)
+            if isinstance(table, Decayed):
+                table.subtract(_dec(key), (app, ctx), amount * self.decay ** (self.clock - clock), self.clock, self.decay)
+        for w in words:
+            if w in self.auto_words:
+                self.forget(w)
 
     # ---- 存檔 ----
 

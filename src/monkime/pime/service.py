@@ -555,6 +555,12 @@ class MonkimeService:
                 self._fix = found
                 self._hinted[found[0]] = found[1]
                 text = f"{seg.text} → {found[1]}　Tab"
+        elif self.cfg.explain_candidates and self.custom_dll and s.candidates and s.user is not None:
+            # 候選說明（history.py）：反白的候選為什麼排在這裡；DLL 選字時把小視窗放在候選視窗旁邊
+            from ..history import explain
+
+            c = s.candidates[min(s.highlight, len(s.candidates) - 1)]
+            text = explain(s.user, c.text, s._prev_of(c), c.typo) or ""
         if text != self.spell.shown:
             self.spell.shown = text
             self._reply["spellHint"] = text

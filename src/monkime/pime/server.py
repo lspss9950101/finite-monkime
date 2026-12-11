@@ -85,11 +85,11 @@ class Shared:
     def replace_user(self, new: UserModel) -> None:
         """整份換掉使用者模型（匯入、還原、重設）。原地換內容：所有 Session 拿的是同一個物件。"""
         version = self.user.version + 1 + new.version  # 一定變大，引擎快取才會失效
-        scope = self.user.scope
+        scope, history_on = self.user.scope, self.user.history_on
         self.user.__dict__.update(new.__dict__)
         self.user.version = version
         self.sync_words()
-        self.user.scope = scope
+        self.user.scope, self.user.history_on = scope, history_on
         if self.store is not None:
             self.store.save(self.user, full=True)
         self.dirty = False
@@ -181,6 +181,7 @@ class Server:
         """設定裡影響引擎的部分（打錯校正細項）；沒變就不動。"""
         s = self.settings
         self.shared.engine.set_typo_options(s.typo_off, s.fuzzy_off)
+        self.shared.user.history_on = s.learn_history  # 學習紀錄（history.py）
 
     def _report(self, rep, svc=None) -> None:
         """Session 送出／放棄時的打字紀錄；設定關掉就不記。問題嚴重而且還不確定感受時，自動問一下。"""

@@ -329,7 +329,7 @@ index 08b07f7..2e7a5c9 100644
  
  #endif
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..d23e473 100644
+index 4ac7637..5aa0662 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -18,6 +18,7 @@
@@ -362,7 +362,7 @@ index 4ac7637..d23e473 100644
          }
      }
  }
-@@ -327,6 +332,97 @@ void TextService::hideCandidates() {
+@@ -327,6 +332,103 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -411,7 +411,13 @@ index 4ac7637..d23e473 100644
 +			HDC dc = ::GetDC(NULL);
 +			const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
 +			::ReleaseDC(NULL, dc);
-+			w->move(rc.left, rc.bottom + gap);
++			// 選字中（候選說明）：放在候選視窗右邊，不要蓋住候選
++			RECT cand;
++			if (self->showingCandidates_ && self->candidateWindow_ && self->candidateWindow_->hwnd()
++				&& ::GetWindowRect(self->candidateWindow_->hwnd(), &cand))
++				w->move(cand.right + gap, cand.top);
++			else
++				w->move(rc.left, rc.bottom + gap);
 +			w->Show(TRUE);
 +		});
 +	HRESULT result;

@@ -317,3 +317,4 @@ body.maxed .rz{display:none}
 .setup-card .cat:hover{border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
 .setup-card .cat[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
 .setup-card .cat[aria-pressed=true] b::before{content:"✓ ";color:var(--accent)}
+.tr.undone b{color:var(--muted);text-decoration:line-through}
