@@ -19,6 +19,8 @@
 | fuzzy_off | [] | 關掉的模糊音組合："ㄣㄥ"、"ㄓㄗ"、"ㄔㄘ"、"ㄕㄙ"、"ㄈㄏ"、"ㄌㄋ"、"ㄢㄤ" |
 | setup_done | false | 做過（或略過）設定視窗的「快速設定」；false 時第一次打開設定視窗會先進問答 |
 | default_mode | "zh" | 沒切換過模式的程式從中文（"zh"）還是英數（"en"）開始 |
+| complete_en | true | 英數模式、以及中文模式組字中的英文、檔名、函式名打到一半：專案用詞或你的英文詞裡只有一個對得上時，游標旁提示，Tab 補完（需要 finite-monkime 版 DLL） |
+| complete_zh | true | 你自己打過 3 次以上、而且幾乎每次都這樣接的詞組（天賦 → 天賦樹）：游標旁提示，Tab 補完（需要 finite-monkime 版 DLL） |
 | spell_tab | true | 打錯的英文字在小視窗顯示修正，Tab 直接替換：英數模式、以及中文模式組字中的英文分段（需要 finite-monkime 版 DLL） |
 | ask_words | true | 沒見過的英文字第二次送出時，在游標旁問要不要記住（F1 記住、F2 不用、F3 不要再問）；記住的到處都認得，也是拼字修正的目標 |
 | sel_keys | "123456789" | 選字鍵 |
@@ -61,6 +63,8 @@ class Settings:
     symbol_off: list = field(default_factory=list)  # 關掉的符號類別（硬開關；學習照舊）
     spell_candidates: bool = True  # 注音模式：英文打錯，選字清單放修正
     spell_tab: bool = True  # 打錯的英文字顯示修正，Tab 替換（英數模式、中文模式組字中）
+    complete_en: bool = True  # 英文、識別字打到一半：Tab 補完（專案用詞、使用者英文詞）
+    complete_zh: bool = True  # 中文：使用者常這樣接的詞組，Tab 補完
     ask_words: bool = True  # 沒見過的英文字第二次送出時問要不要記住
     style: dict = field(default_factory=dict)  # 外觀細節的覆蓋值（見 default_style）
     keys: dict = field(default_factory=dict)  # 快捷鍵覆蓋值（見 keymap.py）
@@ -153,7 +157,7 @@ def merge(base: dict, over: dict) -> dict:
 
 
 USER_KEYS = (
-    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "sel_keys", "style",
+    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words",
     "typo_off", "fuzzy_off", "default_mode", "setup_done",
 )
@@ -169,7 +173,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words", "setup_done"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words", "setup_done"):
         return isinstance(value, bool)
     if key == "typo_off":
         from ..typo import TYPO_KINDS

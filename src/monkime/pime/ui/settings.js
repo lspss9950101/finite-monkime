@@ -568,6 +568,8 @@ function bind() {
   $("#symbols").addEventListener("change", e => { setValue("symbols", e.target.checked); renderSymbolCats(); });
   $("#spell-candidates").addEventListener("change", e => setValue("spell_candidates", e.target.checked));
   $("#spell-tab").addEventListener("change", e => setValue("spell_tab", e.target.checked));
+  $("#complete-en").addEventListener("change", e => setValue("complete_en", e.target.checked));
+  $("#complete-zh").addEventListener("change", e => setValue("complete_zh", e.target.checked));
   $("#ask-words").addEventListener("change", e => setValue("ask_words", e.target.checked));
   $("#symbol-cats").addEventListener("click", e => {
     const b = e.target.closest("[data-cat]"); if (!b) return;
@@ -692,6 +694,8 @@ function fillForm() {
   $("#symbols").checked = v.symbols;
   $("#spell-candidates").checked = v.spell_candidates;
   $("#spell-tab").checked = v.spell_tab;
+  $("#complete-en").checked = v.complete_en;
+  $("#complete-zh").checked = v.complete_zh;
   $("#ask-words").checked = v.ask_words;
   renderTypoSwitches(); renderDefaultMode();
   renderSymbolCats();
