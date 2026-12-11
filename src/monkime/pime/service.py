@@ -376,7 +376,7 @@ class MonkimeService:
             raw = keys[seg.start : seg.end]
             if seg.kind == "space":
                 continue
-            if seg.kind in ("en", "raw"):
+            if seg.kind in ("en", "raw", "code"):
                 parts.append(raw)
             else:  # 音節之間（聲調後面）斷開
                 bpmf = keys_to_display(raw)

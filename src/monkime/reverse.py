@@ -56,7 +56,12 @@ def sentence_to_syllables(sentence: str, d: Dictionary) -> list[tuple[str, int]]
     return [syl for _, syls in sentence_to_words(sentence, d) for syl in syls]
 
 
-_TOKEN = re.compile(r"[A-Za-z]+| |[^A-Za-z ]+")
+# 連續的 ASCII 非空白串，只要含程式碼常見符號（路徑、網址、旗標、版本號、識別字、反引號……）
+# 就整段照打；不然 `/` 之類詞庫查不到的符號會讓整句反查失敗。純字母、純數字標點仍走原本的切法
+_CODE_RUN = re.compile(
+    r"(?=[!-~]*(?:[/_@~`\\]|--|[A-Za-z0-9][.:-][A-Za-z0-9]|\.[A-Za-z]))[!-~]+"
+)
+_TOKEN = re.compile(_CODE_RUN.pattern + r"|[A-Za-z]+| |(?:(?!" + _CODE_RUN.pattern + r")[^A-Za-z ])+")
 
 
 def sentence_to_units(
@@ -71,7 +76,7 @@ def sentence_to_units(
     """
     out: list[tuple[str, str]] = []
     for tok in _TOKEN.findall(sentence):
-        if tok == " " or tok.isascii():
+        if tok == " " or tok.isascii():  # 含程式碼片段（整段 ASCII 非空白串）
             out.append((tok, tok))
         else:
             for word, syls in sentence_to_words(tok, d):

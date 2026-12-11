@@ -312,7 +312,7 @@ class Session:
         # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段
         for s in self.segments():
             if s.end > chosen.start and s.start < chosen.end and (s.start, s.end) not in self.manual:
-                if s.text != chosen.text and s.kind not in ("space", "raw"):
+                if s.text != chosen.text and s.kind not in ("space", "raw", "code"):
                     self.rejected.append((prev, s))
         self.constraints = [
             c for c in self.constraints if c.end <= chosen.start or c.start >= chosen.end

@@ -67,6 +67,8 @@ class Report:
     skipped: int = 0
     lang_cases: int = 0
     lang_correct: int = 0
+    token_total: int = 0  # 句子裡的程式碼片段數（--tokens）
+    token_kept: int = 0  # 其中在輸出裡原樣出現的
     latencies_ms: list[float] = field(default_factory=list)
 
     def print(self) -> None:
@@ -81,6 +83,10 @@ class Report:
             print(
                 f"語言切換正確率    {self.lang_correct / self.lang_cases:.1%}"
                 f"  ({self.lang_correct}/{self.lang_cases})"
+            )
+        if self.token_total:
+            print(
+                f"片段保留率        {self.token_kept / self.token_total:.1%}  ({self.token_kept}/{self.token_total})"
             )
         if self.latencies_ms:
             lat = sorted(self.latencies_ms)
@@ -115,7 +121,20 @@ def load_cases(
     return cases, skipped
 
 
-def run(engine: Engine, cases: list[Case], latency: bool = False, show_errors: bool = False) -> Report:
+def sentence_tokens(sentence: str, tokens: list[str]) -> list[str]:
+    """句子裡出現的程式碼片段（長的先配、配過的位置不再配）。"""
+    found, mask = [], sentence
+    for tok in sorted(tokens, key=len, reverse=True):
+        while tok in mask:
+            found.append(tok)
+            mask = mask.replace(tok, "\0" * len(tok), 1)
+    return found
+
+
+def run(
+    engine: Engine, cases: list[Case], latency: bool = False, show_errors: bool = False,
+    tokens: list[str] | None = None,
+) -> Report:
     report = Report()
     for case in cases:
         if latency:
@@ -130,12 +149,24 @@ def run(engine: Engine, cases: list[Case], latency: bool = False, show_errors: b
         report.chars += len(ref)
         report.char_errors += min(edit_distance(ref, hyp), len(ref))
         report.keys += len(case.keys)
+        kept = None
+        if tokens:
+            toks = sentence_tokens(case.sentence, tokens)
+            hyp_mask = best.text
+            kept = 0
+            for tok in toks:  # 輸出裡要原樣出現（每個片段各自消耗一次）
+                if tok in hyp_mask:
+                    kept += 1
+                    hyp_mask = hyp_mask.replace(tok, "\0", 1)
+            report.token_total += len(toks)
+            report.token_kept += kept
+            kept = kept == len(toks)
         ref_en, hyp_en = english_words(case.sentence), english_words(best.text)
         lang_ok = ref_en == hyp_en
         if ref_en or hyp_en:
             report.lang_cases += 1
             report.lang_correct += lang_ok
-        if show_errors and (hyp != ref or not lang_ok):
+        if show_errors and (hyp != ref or not lang_ok or kept is False):
             print(f"✗ 正解 {case.sentence}")
             print(f"  輸出 {best.text}")
             print(f"  分段 {' / '.join(f'{s.text}({s.kind})' if s.kind != 'zh' else s.text for s in best.segments)}")
@@ -152,6 +183,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-separator", action="store_true", help="英文後接中文時不打分隔空白")
     parser.add_argument("--abbrev", action="store_true", help="簡拼：2 字以上的詞只打每個字的第一個注音符號")
     parser.add_argument("--noise", type=float, default=0.0, help="每個音節打錯的機率（模擬打錯）")
+    parser.add_argument("--tokens", type=Path, help="程式碼片段清單（一行一個）；算「片段保留率」")
+    parser.add_argument("--no-code", action="store_true", help="關閉程式碼片段邊（比較用）")
     parser.add_argument("--no-typo", action="store_true", help="關閉打錯校正")
     parser.add_argument("--no-lm", action="store_true", help="不用通用語言模型（data/chinese/bigram.tsv）")
     parser.add_argument("--no-rerank", action="store_true", help="不用候選重排模型（data/reranker/）")
@@ -182,8 +215,11 @@ def main(argv: list[str] | None = None) -> None:
     rr = None if args.no_rerank else Reranker.load()
     if rr is not None:
         print("（使用候選重排模型 data/reranker/）")
-    engine = Engine(d, en, EngineConfig(typo=not args.no_typo), lm=lm, reranker=rr)
+    engine = Engine(d, en, EngineConfig(typo=not args.no_typo, code=not args.no_code), lm=lm, reranker=rr)
 
+    tokens = None
+    if args.tokens:
+        tokens = [t for t in args.tokens.read_text(encoding="utf-8").splitlines() if t]
     for path in args.corpus:
         cases, skipped = load_cases(
             path, d, with_tones=not args.no_tone, separators=not args.no_separator, abbrev=args.abbrev,
@@ -191,7 +227,7 @@ def main(argv: list[str] | None = None) -> None:
         )
         for s in skipped:
             print(f"略過：{s}")
-        report = run(engine, cases, args.latency, args.errors)
+        report = run(engine, cases, args.latency, args.errors, tokens)
         report.name = path.name
         report.skipped = len(skipped)
         report.print()
