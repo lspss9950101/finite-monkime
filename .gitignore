@@ -24,8 +24,8 @@ data/chinese/wiki_words.tsv
 data/reranker/
 # 訓練輸出（學生權重以維基 CC-BY-SA 訓練）：只收錄要帶回開發機的 int8 模型與字表
 train/out*/
-!train/out_pt_s6/
-train/out_pt_s6/*
-!train/out_pt_s6/reranker.int8.onnx
-!train/out_pt_s6/vocab.json
-!train/out_pt_s6/LICENSE.md
+!train/out_pt_s13/
+train/out_pt_s13/*
+!train/out_pt_s13/reranker.int8.onnx
+!train/out_pt_s13/vocab.json
+!train/out_pt_s13/LICENSE.md

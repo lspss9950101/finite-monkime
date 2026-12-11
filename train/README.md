@@ -37,13 +37,14 @@ uv run python pipeline.py --jobs 32
 - 資料量：`--examples 3000000`
 - 只重跑某一步：`--only student`；從某一步開始：`--from teacher`；強制重跑：`--force`
 
-## 目前的模型（`train/out_pt_s6/`）
+## 目前的模型（`train/out_pt_s13/`）
 
 `pipeline.py` 之外多做了兩件事，結果比只蒸餾好：
 
 1. **預訓練**：`pretrain_lm.py` 先在維基句子上做字級語言模型（約 7.7 億字、1 個 pass，A5500 約 20 分鐘），
    排除驗證分片 `data-0009` 的來源句子（第 2,749,000–3,063,000 行）
-2. **蒸餾**：`train_student.py --init out_pt/student.pt --epochs 8 --out out_pt_s6`，老師評分過的 6 片（`data-0000`–`0005`）
+2. **蒸餾**：`train_student.py --init out_pt/student.pt --epochs 5 --out out_pt_s13`，老師評分過的 14 片
+   （`data-0000`–`0008`、`0010`–`0014`，共 280 萬筆；`0010`–`0014` 取自維基第 3,100,000 行之後）
 
 驗證用整片 `data-0009`（前 2 萬筆，`teacher_score.py --limit 20000` 評分），不參與訓練：
 相鄰幾筆來自同一篇文章的連續句子，從訓練分片隨機抽驗證會高估正確率。
@@ -53,10 +54,14 @@ uv run python pipeline.py --jobs 32
 | 引擎原本的排序 | 49.7% |
 | 只蒸餾（6 片、8 epoch） | 81.9% |
 | 只預訓練（尚未蒸餾） | 84.9% |
-| **預訓練 + 蒸餾（out_pt_s6）** | **86.8%** |
+| 預訓練 + 蒸餾 6 片（舊版 out_pt_s6） | 86.8% |
+| **預訓練 + 蒸餾 14 片（out_pt_s13）** | **89.1%** |
 | 老師 Qwen2.5-7B | 93.6% |
 
-int8 與 fp32 首選一致 98.8%（2000 筆），正確率差約 0.5 個百分點；7.4 MB，8 個候選單執行緒中位數約 1.9 ms。
+14 片時驗證正確率在第 4–5 epoch 已持平（88.8 → 89.0 → 89.1）。訓練分片正確率 93.4%、驗證 87.9%（各 6000 筆），
+落差約 5 個百分點（6 片時約 10），且訓練正確率已低於老師，不再死背。再加資料的效益遞減。
+
+int8 與 fp32 首選一致 99.0%（2000 筆），正確率相同；7.4 MB，單執行緒中位數約 1.7 ms。
 
 ### ONNX 介面
 
@@ -79,8 +84,8 @@ int8 與 fp32 首選一致 98.8%（2000 筆），正確率差約 0.5 個百分�
 ```
 data/chinese/wiki_words.tsv
 data/chinese/bigram.tsv
-train/out_pt_s6/reranker.int8.onnx   （已在版控）
-train/out_pt_s6/vocab.json           （已在版控；預訓練的字表，與 train/out/ 的不同）
+train/out_pt_s13/reranker.int8.onnx   （已在版控）
+train/out_pt_s13/vocab.json           （已在版控；預訓練的字表，與 train/out/ 的不同）
 ```
 
 兩台機器請用同一個 commit：候選由引擎產生，引擎版本不同時學生看到的候選分布會不一樣。
@@ -88,7 +93,7 @@ train/out_pt_s6/vocab.json           （已在版控；預訓練的字表，與 
 ## 資料與授權
 
 - 維基百科內容 CC-BY-SA 4.0：bigram.tsv 與訓練資料不進版控；散布時標示來源並以 CC-BY-SA 提供。
-  學生權重以維基訓練，在說明文件標示資料來源：`train/out_pt_s6/` 的模型以中文維基百科
+  學生權重以維基訓練，在說明文件標示資料來源：`train/out_pt_s13/` 的模型以中文維基百科
   （HF `wikimedia/wikipedia` 20231101.zh，CC-BY-SA 4.0）訓練，散布時須標示此來源
 - 老師 Qwen2.5（Apache-2.0）只用來評分，不隨產品散布
 - 巴哈姆特論壇資料**不用於訓練**，只用來評測
