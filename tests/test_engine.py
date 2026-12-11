@@ -204,3 +204,23 @@ def test_order_free_can_be_turned_off(engine):
     cfg = replace(engine.config, order_free=False)
     e = type(engine)(engine.dict, engine.english, config=cfg)
     assert e.convert("us3lc3")[0].text != "你好" or e.convert("us3lc3")[0].segments[0].typo
+
+
+@pytest.mark.parametrize("keys,expected", [
+    ("su3cl3j3ap", "你好我們"),  # 我 少打 ㄛ：同成本的校正太多時，少打的不能被擠掉
+    ("su3c3ji3ap", "你好我們"),  # 好 少打 ㄠ
+])
+def test_typo_missing_symbol_reachable(engine, keys, expected):
+    assert engine.convert(keys)[0].text == expected
+
+
+def test_typo_corrections_deterministic(engine, d):
+    from monkime.typo import TypoTable
+
+    again = TypoTable(d.syllables, popularity={b[0]: max(e.freq for e in v) for b, v in d.by_bases.items() if len(b) == 1})
+    assert engine.typos.corrections("ㄨ") == again.corrections("ㄨ")
+
+
+@pytest.mark.parametrize("keys,expected", [("overfit2k7", "overfit的"), ("underfit2k7", "underfit的")])
+def test_compound_english_word_not_split(engine, keys, expected):
+    assert engine.convert(keys)[0].text == expected

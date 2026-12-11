@@ -81,6 +81,8 @@ class EngineConfig:
     en_penalty: float = 2.0  # 每個英文詞額外成本（切換語言的代價）
     en_oov_base: float = 14.0  # 不在詞表的小寫英文片段
     en_oov_per_char: float = 2.0
+    en_dict_cost: float = 20.0  # 詞頻表沒有、但字典有的英文字
+    en_compound: float = 3.0  # 兩個常見字黏成一個（overfit）另外加的成本
     en_upper_base: float = 4.0  # 含大寫字母（按了 Shift）的片段，幾乎一定是英文
     space_cost: float = 1.0  # 空白原樣輸出
     literal_cost: float = 1.0  # 非 ASCII 字元（全形標點等）原樣輸出：不會是注音或英文
@@ -122,10 +124,10 @@ class Engine:
         self.config = config or EngineConfig()
         from .typo import TypoTable
 
-        popularity: dict[str, float] = {}  # 音節多常見：這個讀音的單字頻率總和
+        popularity: dict[str, float] = {}  # 音節多常見：這個讀音最常用的字的頻率（「我」讓 ㄨㄛ 排前面）
         for bases, entries in dictionary.by_bases.items():
             if len(bases) == 1:
-                popularity[bases[0]] = popularity.get(bases[0], 0.0) + sum(e.freq for e in entries)
+                popularity[bases[0]] = max(popularity.get(bases[0], 0.0), max(e.freq for e in entries))
         self.typos = TypoTable(dictionary.syllables, popularity=popularity)
         from .symbols import SymbolTable
 
@@ -301,7 +303,20 @@ class Engine:
             return cfg.en_upper_base if known is None else min(known, cfg.en_upper_base)
         if known is not None:
             return known
-        return cfg.en_oov_base + cfg.en_oov_per_char * len(word)
+        oov = cfg.en_oov_base + cfg.en_oov_per_char * len(word)
+        # 詞頻表沒有、但是真的英文字：字典裡有（tokenizer），或兩個常見字黏成的（overfit = over + fit）
+        if self.speller.has_dict and word in self.speller.words:
+            return min(oov, cfg.en_dict_cost)
+        if len(word) >= 5:
+            best = None
+            for i in range(2, len(word) - 1):
+                a, b = self.english.cost(word[:i]), self.english.cost(word[i:])
+                if a is not None and b is not None and min(i, len(word) - i) >= 3:
+                    c = a + b + cfg.en_compound
+                    best = c if best is None else min(best, c)
+            if best is not None:
+                return min(oov, best)
+        return oov
 
     def abbrev_edges(self, keys: str, cap: int | None = -1, extra: object | None = None) -> list[list[Segment]]:
         return self._cached(keys, "abbrev", extra, (cap,), lambda: self._compute_abbrev_edges(keys, cap, extra))

@@ -99,6 +99,7 @@ class TypoConfig:
     tone: float = 3.0  # 聲調打錯
     overwrite: float = 2.0  # 同一格先打錯再打對（傳統注音的覆蓋）
     max_per_typed: int = 8  # 同一種錯誤打法最多保留幾個可能的音節
+    per_kind: int = 2  # 另外每種錯法再保留最常見的幾個
 
 
 class TypoTable:
@@ -140,13 +141,18 @@ class TypoTable:
                 for wrong in same_slot(ch):
                     add(s[:i] + wrong + s[i:], base, cfg.overwrite, ("over", ch, wrong))
 
-        self.table: dict[str, list[tuple[str, float, TypoDesc]]] = {
+        def keep(cands: dict[str, tuple[float, TypoDesc]]) -> list[tuple[str, float, TypoDesc]]:
             # 依成本，同成本依音節多常見，再依音節本身：結果固定（以前同成本的順序看 set 的雜湊，每次啟動都不同）
-            typed: sorted(((b, c, d) for b, (c, d) in cands.items()), key=lambda x: (x[1], -pop.get(x[0], 0.0), x[0]))[
-                : cfg.max_per_typed
-            ]
-            for typed, cands in table.items()
-        }
+            ranked = sorted(((b, c, d) for b, (c, d) in cands.items()), key=lambda x: (x[1], -pop.get(x[0], 0.0), x[0]))
+            out = ranked[: cfg.max_per_typed]
+            # 每種錯法（按錯、少打、多打…）另外保留最常見的幾個：按錯的選項多，會把「少打」擠掉（ㄨˇ 少打 ㄛ 的「我」）
+            for kind in {d[0] for _, _, d in ranked}:
+                same = [x for x in ranked if x[2][0] == kind]
+                same.sort(key=lambda x: (-pop.get(x[0], 0.0), x[1], x[0]))
+                out += [x for x in same[: cfg.per_kind] if x not in out]
+            return out
+
+        self.table: dict[str, list[tuple[str, float, TypoDesc]]] = {typed: keep(cands) for typed, cands in table.items()}
         self.max_typed_len = max((len(t) for t in self.table), default=0)
 
     def corrections(self, typed: str) -> list[tuple[str, float, TypoDesc]]:
