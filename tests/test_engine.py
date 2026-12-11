@@ -185,3 +185,22 @@ def test_question_mark_prefers_question_particle():
     base = e.convert("a87！", n=2)
     q = e.convert("a87？", n=2)
     assert (q[1].cost - q[0].cost) > (base[1].cost - base[0].cost)  # 問號讓「嗎」領先更多
+
+
+def test_bopomofo_order_does_not_matter_before_tone(engine):
+    """像一般注音：聲調鍵結束音節時，聲母、介音、韻母打的順序不重要。"""
+    from monkime.typo import canonical_order
+
+    assert canonical_order("ㄨㄓ") == "ㄓㄨ" and canonical_order("ㄣㄧㄐ") == "ㄐㄧㄣ"
+    assert canonical_order("ㄅㄆ") is None  # 同一格兩個：不是亂序
+    assert engine.convert("us3lc3")[0].text == "你好"  # ㄧㄋˇ ㄠㄏˇ
+    assert engine.convert("upr wu0 ")[0].text == "今天"  # ㄧㄣㄐ（空白是一聲）
+    assert engine.convert("su3cl3")[0].text == "你好"  # 照順序打不受影響
+
+
+def test_order_free_can_be_turned_off(engine):
+    from dataclasses import replace
+
+    cfg = replace(engine.config, order_free=False)
+    e = type(engine)(engine.dict, engine.english, config=cfg)
+    assert e.convert("us3lc3")[0].text != "你好" or e.convert("us3lc3")[0].segments[0].typo

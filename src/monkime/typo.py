@@ -33,6 +33,24 @@ def same_slot(ch: str) -> set[str]:
             return slot - {ch}
     return set()
 
+def canonical_order(symbols: str) -> str | None:
+    """把一個音節的符號照「聲母、介音、韻母」排好（ㄨㄓ -> ㄓㄨ）；同一格有兩個、或有不認得的符號就 None。
+
+    一般注音輸入法照格子放符號，打的順序不重要；引擎用這個讓亂序的打法也能轉（見 EngineConfig.order_free）。
+    """
+    slots: list[str | None] = [None, None, None]
+    for ch in symbols:
+        for i, slot in enumerate(SLOTS):
+            if ch in slot:
+                if slots[i] is not None:
+                    return None
+                slots[i] = ch
+                break
+        else:
+            return None
+    return "".join(c for c in slots if c)
+
+
 # 大千鍵盤的實體位置（列, 水平位置）；各列的錯位近似一般鍵盤
 _ROWS = [
     ("1234567890-", 0.0),

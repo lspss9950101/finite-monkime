@@ -19,6 +19,7 @@ from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, MAX_SYLLABLE_SYMBOLS, format_s
 from .dictionary import Dictionary
 from .code import code_spans
 from .english import EnglishLexicon
+from .typo import canonical_order
 
 # (結束位置, base, tone 或 None, 校正成本, 校正描述或 None, 打出來的是不是合法音節)
 SyllableEdge = tuple[int, str, int | None, float, tuple | None, bool]
@@ -96,6 +97,9 @@ class EngineConfig:
     # 簡拼
     abbrev: bool = True
     abbrev_penalty: float = 3.0  # 每個簡拼音節的懲罰
+    # 注音順序不拘（像一般注音輸入法：聲母、介音、韻母各一個時，打的順序不影響）
+    order_free: bool = True
+    order_cost: float = 0.5  # 小成本：「ㄨㄓˇ」也可能是「ㄨ」＋「ㄓˇ」，交給前後文決定
     # 打錯校正（成本見 typo.TypoConfig）
     typo: bool = True
     typo_max_per_word: int = 1  # 每個詞最多校正幾個音節（控制誤改與速度）
@@ -158,6 +162,11 @@ class Engine:
                 options: list[tuple[str, float, tuple | None]] = []
                 if is_valid:
                     options.append((typed, 0.0, None))
+                elif self.config.order_free and len(symbols) >= 2 and end < n and keys[end] in KEY_TO_TONE:
+                    # 像一般注音：聲調鍵結束音節時，前面的順序不重要。沒打聲調不重排（切法太多，省略聲調會變差）
+                    canon = canonical_order(typed)
+                    if canon is not None and canon in valid:
+                        options.append((canon, self.config.order_cost, None))
                 if self.config.typo:
                     options.extend(self.typos.corrections(typed))
                 for base, ecost, desc in options:
