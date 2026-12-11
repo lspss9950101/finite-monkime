@@ -16,7 +16,8 @@ def speller():
 @pytest.mark.parametrize("typed,fixed", [
     ("teh", "the"), ("hte", "the"), ("adn", "and"), ("recieve", "receive"), ("definately", "definitely"),
     ("seperate", "separate"), ("occured", "occurred"), ("becuase", "because"), ("pyhton", "python"),
-    ("functoin", "function"), ("Teh", "The"), ("TEH", "THE"),
+    ("functoin", "function"), ("Teh", "The"), ("TEH", "THE"), ("dont", "don't"), ("im", "I'm"),
+    ("thats", "that's"), ("youre", "you're"),
 ])
 def test_corrects_typos(speller, typed, fixed):
     assert speller.correction(typed) == fixed
@@ -24,14 +25,15 @@ def test_corrects_typos(speller, typed, fixed):
 
 @pytest.mark.parametrize("word", [
     "the", "from", "form", "monkey", "github", "GitHub", "kubectl", "json", "async", "cfg", "env", "tsx",
-    "camelCase", "x86", "api",
+    "camelCase", "x86", "api", "cant", "its", "config", "repo",
 ])
 def test_leaves_real_words_and_identifiers(speller, word):
     assert speller.correction(word) is None
 
 
 def test_candidates_are_looser(speller):
-    assert speller.correction("form") is None and "from" in speller.candidates("form")
+    assert speller.correction("cant") is None and speller.candidates("cant")[0] == "can't"
+    assert speller.candidates("monkey") == []  # 拼對的字：鄰居要常見很多才給
 
 
 def test_spelling_in_candidate_list():
