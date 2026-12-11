@@ -36,7 +36,7 @@ uv run pytest                                        # 單元測試
 | 詞庫 `data/chewing/` | LGPL-2.1-or-later | 新酷音 libchewing-data，見 [data/chewing/README.md](data/chewing/README.md) |
 | 拼字字典 `data/english/spell.txt` | SCOWL（可自由散布） | 見 [data/english/SCOWL-LICENSE](data/english/SCOWL-LICENSE) |
 | 符號表 `src/monkime/symbols_unicode.txt` | Unicode License v3、gemoji MIT | 見 [symbols_unicode.LICENSE](src/monkime/symbols_unicode.LICENSE) |
-| 重排模型 `train/out_pt_s6/` | CC BY-SA 4.0 | 以中文維基百科訓練，見 [train/out_pt_s6/LICENSE.md](train/out_pt_s6/LICENSE.md) |
+| 重排模型 `train/out_pt_s13/` | CC BY-SA 4.0 | 以中文維基百科訓練，見 [train/out_pt_s13/LICENSE.md](train/out_pt_s13/LICENSE.md) |
 | 詞頻、bigram、新詞表（不在版控，自行產生） | CC BY-SA 4.0 | 由 wordfreq、中文維基百科產生，見 `data/english/`、`data/chinese/` 的 README |
 
 CC BY-SA 4.0 單向相容於 GPLv3，可以與程式一起散布；這些資料都是可選用的，沒有時輸入法照常運作。

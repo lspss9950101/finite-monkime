@@ -1,6 +1,6 @@
 """候選重排（第 6 階段）：用蒸餾出的小型字級語言模型，依前文重新排序引擎的前幾名候選。
 
-模型由 train/ 在 GPU 機器上訓練、匯出；先找 data/reranker/，沒有就用版控裡的 train/out_pt_s6/。
+模型由 train/ 在 GPU 機器上訓練、匯出；先找 data/reranker/，沒有就用版控裡的 train/out_pt_s13/。
 需要選用依賴：uv sync --extra rerank（onnxruntime、numpy）；沒有模型或依賴時 load() 回傳 None，引擎照常運作。
 
 最終成本 = 引擎成本 - weight * 學生分數（候選字在前文之下的 log 機率總和）。
@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_pt_s6")
+MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_pt_s13")
 DEFAULT_MODEL = next((d / "reranker.int8.onnx" for d in MODEL_DIRS if (d / "reranker.int8.onnx").exists()),
                      MODEL_DIRS[0] / "reranker.int8.onnx")
 DEFAULT_VOCAB = DEFAULT_MODEL.parent / "vocab.json"
