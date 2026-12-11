@@ -376,6 +376,7 @@ def test_caret_moves_by_syllable_and_replaces_wrong_syllable(engine):
     s.caret_left()
     assert s.caret_pos() == 3
     s.caret_right()
+    assert s.caret is None
     s.backspace()  # 在最後面、打完聲調：整個字刪掉（像一般注音）
     assert s.keys == "ji3"
     for k in "ru0":
@@ -395,17 +396,28 @@ def test_backspace_in_middle_deletes_whole_syllable(engine):
     assert s.units() == [0, 3, 6, 9]
     assert [(g.start, g.end) for g in s.segments()] == [(0, 6), (6, 9)]
     s.caret_home()
-    s.caret_right()  # 方向鍵一次一個字
+    s.caret_right(word=False)  # Ctrl+方向鍵一次一個字
     assert s.caret_pos() == 3
     s.caret_home()
-    s.caret_right(word=True)  # Ctrl+方向鍵一次一個詞：跳過「你好」
+    s.caret_right()  # 方向鍵一次一個詞：跳過「你好」
     assert s.caret_pos() == 6
-    s.backspace()  # 退格一次刪一個音節：刪掉「好」
-    assert s.keys == "su3ji3" and s.caret_pos() == 3
-    s.delete_forward()  # 刪掉後面的「我」
-    assert s.keys == "su3"
-    s.caret_end()
-    assert s.caret is None
+    s.backspace()  # 句中、在詞的邊界：退格刪掉整個「你好」
+    assert s.keys == "ji3" and s.caret_pos() == 0
+    s.delete_forward()  # Delete 刪掉後面的「我」
+    assert s.keys == ""
+
+
+def test_delete_inside_word_removes_one_syllable(engine):
+    s = _typed(engine, "su3cl3ji3")  # 你好我
+    s.caret_home()
+    s.caret_right(word=False)  # Ctrl+→ 停在「你」「好」之間（詞中間）
+    s.backspace()  # 詞中間：只刪一個字
+    assert s.keys == "cl3ji3" and s.caret_pos() == 0
+    s = _typed(engine, "su3cl3ji3")
+    s.caret_home()
+    s.caret_right(word=False)
+    s.delete_forward()  # 詞中間：Delete 只刪「好」
+    assert s.keys == "su3ji3"
 
 
 def test_editing_keeps_constraints_outside(engine):
@@ -473,8 +485,8 @@ def test_shrink_splits_reordered_syllable(engine):
 def test_retyping_in_middle_keeps_far_segments(engine):
     s = _typed(engine, "u06ru.4g/ au/4fu3m06")  # 研究生命起源：把「命」刪掉重打
     before = s.text
-    s.caret_left()
-    s.caret_left()
+    s.caret_left(word=False)
+    s.caret_left(word=False)
     s.backspace()
     for k in "au/4":
         s.type(k)

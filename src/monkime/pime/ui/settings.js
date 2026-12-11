@@ -334,7 +334,7 @@ const LESSONS = [
   {id:"tone", glyph:"你", name:"省略聲調", text:"聲調可以不打。只打 ㄋㄧ ㄏㄠ，輸入法照樣轉成「你好」。", seq:["s","u","c","l","Enter"], target:"你好"},
   {id:"typo", glyph:"錯", name:"打錯沒關係", text:"這次「們」的 ㄇ 和 ㄣ 中間多按了一個 ㄤ。照打就好，輸入法會自己校正。", seq:["j","i","3","a",";","p","Enter"], target:"我們"},
   {id:"pick", glyph:"事", name:"自己選字", text:"ㄕˋ 會先轉成「是」。按 ↓ 打開候選，按 3 選「事」。", seq:["g","4","↓","3","Enter"], target:"事"},
-  {id:"fix", glyph:"妳", name:"回頭改字", text:"打完「你好我們」才想到要「妳好」。按兩次 ← 回到「好」後面（一次一個字；Ctrl+← 一次一個詞），↓ 打開候選，按 2 選「妳好」。", seq:["s","u","3","c","l","3","j","i","3","a","p","←","←","↓","2","Enter"], target:"妳好我們"},
+  {id:"fix", glyph:"妳", name:"回頭改字", text:"打完「你好我們」才想到要「妳好」。按 ← 回到「你好」後面（一次一個詞；Ctrl+← 一次一個字），↓ 打開候選，按 2 選「妳好」。", seq:["s","u","3","c","l","3","j","i","3","a","p","←","↓","2","Enter"], target:"妳好我們"},
   {id:"mixed", glyph:"開", name:"中英混打", text:"英文直接打，不用切換模式。", seq:["d","9","m","e","e","t","i","n","g","Enter"], target:"開meeting"},
   {id:"raw", glyph:"原", name:"Tab 換回原文", text:"想打「5j/」卻被轉成「中」？按 Tab 換回原本按的鍵。", seq:["5","j","/","Tab","Enter"], target:"5j/"},
   {id:"shift", glyph:"A", name:"Shift 切英數", text:"單按一下 Shift 切到英數模式，打 su3。打完再按一次 Shift 切回中文。", seq:["Shift","s","u","3","Shift"], target:"su3"},
