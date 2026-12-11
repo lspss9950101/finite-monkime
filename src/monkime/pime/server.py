@@ -62,6 +62,11 @@ class Shared:
         # 打字紀錄（統計與值得分析的問題）；main() 換成有存檔的
         self.typing_log = TypingLog(None, version_tag(lm=engine.lm is not None, rerank=engine.reranker is not None))
         self._asker = None
+        self.sync_words()
+
+    def sync_words(self) -> None:
+        """使用者／專案的英文詞交給引擎（中文詞引擎直接從使用者模型查）。"""
+        self.engine.set_project_words(self.user.en_words)
 
         self.dirty = False
         self.last_save = time.monotonic()
@@ -83,6 +88,7 @@ class Shared:
         scope = self.user.scope
         self.user.__dict__.update(new.__dict__)
         self.user.version = version
+        self.sync_words()
         self.user.scope = scope
         if self.store is not None:
             self.store.save(self.user, full=True)

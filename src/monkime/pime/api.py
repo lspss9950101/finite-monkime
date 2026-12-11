@@ -42,7 +42,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..learning import UserModel
+from ..learning import UserModel, is_english_word
 from ..store import load_file
 from .settings import USER_KEYS, Settings, update_file
 
@@ -189,6 +189,7 @@ class Api:
             {"word": e.word, "reading": list(bases), "auto": e.word in u.auto_words, "freq": e.freq}
             for bases, entries in u.words.items() for e in entries if query in e.word
         ]
+        user_words += [{"word": w, "reading": [], "auto": False, "freq": None} for w in sorted(u.en_words) if query in w]
         user_words.sort(key=lambda w: (w["auto"], w["word"]))
         counts = []
         for w in u.uni.data:
@@ -201,11 +202,13 @@ class Api:
         return {"user_words": user_words[:limit], "frequent": counts[:limit]}
 
     def _reading(self, word: object, reading: object) -> list[str]:
-        """檢查詞並決定讀音（沒給就從詞庫反查）；不合就丟 ApiError。"""
+        """檢查詞並決定讀音（沒給就從詞庫反查）；不合就丟 ApiError。英文詞不需要讀音（回傳空的）。"""
+        if isinstance(word, str) and is_english_word(word):
+            return []
         if not isinstance(word, str) or not 2 <= len(word) <= 12:
-            raise ApiError("詞要是 2 到 12 個字")
+            raise ApiError("詞要是 2 到 12 個字（中文），或 2 到 24 個英數字（英文，字母開頭）")
         if any(c.isascii() for c in word):
-            raise ApiError(f"「{word}」含英數字：只收中文詞（英文識別字本來就會原樣保留）")
+            raise ApiError(f"「{word}」中英混在一起：中文詞和英文詞分開加")
         if isinstance(reading, str):
             reading = reading.split()
         if reading is None:
@@ -223,10 +226,13 @@ class Api:
         reading = self._reading(word, reading)
         u = self.shared.user
         before = u.version
-        u.add_word(word, tuple(reading), explicit=True)
-        known = any(e.word == word for entries in u.words.values() for e in entries)
-        if not known:
+        if is_english_word(word):
+            u.add_en_word(word)
+        else:
+            u.add_word(word, tuple(reading), explicit=True)
+        if not u.has_word(word):
             raise ApiError("讀音無法解析")
+        self.shared.sync_words()
         self.shared.mark_dirty()
         return {"word": word, "reading": reading, "added": u.version != before}
 
@@ -259,6 +265,7 @@ class Api:
                 result["errors"].append(f"「{word}」的讀音無法解析")
             else:
                 result[status].append(word)
+        self.shared.sync_words()
         self.shared.mark_dirty()
         return result
 
@@ -270,6 +277,7 @@ class Api:
         for w in removed:
             u.drop_term(project, w)
         result["removed"] = removed
+        self.shared.sync_words()
         self.shared.mark_dirty()
         return result
 
@@ -281,6 +289,7 @@ class Api:
         words = u.project_terms().get(project, [])
         for w in words:
             u.drop_term(project, w)
+        self.shared.sync_words()
         self.shared.mark_dirty()
         return {"removed": words}
 
@@ -288,6 +297,7 @@ class Api:
         u = self.shared.user
         existed = u.knows(word) or any(e.word == word for es in u.words.values() for e in es)
         u.forget(word)
+        self.shared.sync_words()
         self.shared.mark_dirty()
         return {"word": word, "existed": existed}
 

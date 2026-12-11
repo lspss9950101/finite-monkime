@@ -203,8 +203,8 @@ def test_mcp_bridge(api, tmp_path):
     ok(api, "settings.set", values={"mcp_enabled": True})
     r = rpc(b, "tools/call", name="sync_terms", arguments={})["result"]
     assert not r["isError"] and api.shared.user.has_word("組字區")
-    r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "猴子", "reading": "ㄏㄡˊ ㄗ˙"}, {"word": "abc"}]})["result"]
-    assert "猴子" in r["content"][0]["text"] and "abc" in r["content"][0]["text"]
+    r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "猴子", "reading": "ㄏㄡˊ ㄗ˙"}, {"word": "中a"}]})["result"]
+    assert "猴子" in r["content"][0]["text"] and "中a" in r["content"][0]["text"]
     assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區", "猴子"]  # 不合的詞不寫進檔案
     assert "猴子（ㄏㄡˊ ㄗ˙）" in rpc(b, "tools/call", name="list_terms", arguments={})["result"]["content"][0]["text"]
     assert rpc(b, "nope")["error"]["code"] == -32601
@@ -229,3 +229,18 @@ def test_settings_typo_off_reaches_engine(api):
     assert not call(api, "settings.set", values={"typo_off": ["nope"]})["ok"] or api.server.settings.typo_off == ["swap"]
     ok(api, "settings.set", values={"typo_off": None, "fuzzy_off": None})
     assert api.shared.engine.typos.config.off == frozenset()
+
+
+def test_english_words_are_user_and_project_terms(api):
+    e = api.shared.engine
+    ok(api, "words.add", word="pime")
+    assert "pime" in e.project_words and api.shared.user.has_word("pime")
+    assert any(w["word"] == "pime" for w in ok(api, "words.list", query="pi")["user_words"])
+    ok(api, "words.forget", word="pime")
+    assert "pime" not in e.project_words
+    # 專案用詞：中英一份清單，同步拿掉就移除
+    r = ok(api, "terms.sync", project="p", terms=["組字區", "monkime", {"word": "dll"}])
+    assert set(r["added"]) >= {"monkime", "dll"} and {"monkime", "dll"} <= e.project_words
+    r = ok(api, "terms.sync", project="p", terms=["組字區"])
+    assert set(r["removed"]) == {"monkime", "dll"} and "monkime" not in e.project_words
+    assert not call(api, "words.add", word="中a")["ok"]

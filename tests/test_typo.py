@@ -48,3 +48,28 @@ def test_typo_options_turn_off_kinds_and_fuzzy():
     # 聲調：關掉後單字清單也不列聲調校正
     e.set_typo_options(off=["tone"])
     assert all(c.typo[0][0] != "tone" for c in e.single_typo_candidates("2k6", 0, 3, limit=20))
+
+
+def test_project_scan_and_english_words(tmp_path):
+    import subprocess
+
+    from monkime import Dictionary, Engine, EnglishLexicon
+    from monkime.projectscan import scan_words, split_identifier
+
+    assert split_identifier("askRate_v2Scale") == ["ask", "rate", "v", "2", "scale"] or "scale" in split_identifier("askRate_v2Scale")
+    assert "typinglog" in split_identifier("typinglog.py".split(".")[0])
+    (tmp_path / "pime").mkdir()
+    (tmp_path / "pime" / "askrate.py").write_text("class AskPolicy:\n    def consider(self): ...\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    words = scan_words(tmp_path)
+    assert {"pime", "askrate", "policy", "consider"} <= set(words)
+    e = Engine(Dictionary.load(), EnglishLexicon.load())
+    e.set_project_words(["pime", "dll"])
+    from monkime.learning import UserModel
+    from monkime.session import Session
+
+    s = Session(e, UserModel())
+    for k in "pime2k7dll":
+        s.type(k)
+    assert s.text == "pime的dll"

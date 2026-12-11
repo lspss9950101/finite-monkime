@@ -189,6 +189,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-typo", action="store_true", help="關閉打錯校正")
     parser.add_argument("--no-lm", action="store_true", help="不用通用語言模型（data/chinese/bigram.tsv）")
     parser.add_argument("--no-rerank", action="store_true", help="不用候選重排模型（data/reranker/）")
+    parser.add_argument("--project-words", type=Path, help="掃這個 git 專案的英文詞（projectscan）加進引擎")
     args = parser.parse_args(argv)
 
     t0 = time.perf_counter()
@@ -219,6 +220,11 @@ def main(argv: list[str] | None = None) -> None:
 
         print(f"（使用候選重排模型 {DEFAULT_MODEL.relative_to(DEFAULT_MODEL.parents[2])}）")
     engine = Engine(d, en, EngineConfig(typo=not args.no_typo, code=not args.no_code), lm=lm, reranker=rr)
+    if args.project_words:
+        from .projectscan import scan_words
+
+        engine.set_project_words(scan_words(args.project_words))
+        print(f"（專案英文詞 {len(engine.project_words)} 個：{args.project_words}）")
 
     tokens = None
     if args.tokens:

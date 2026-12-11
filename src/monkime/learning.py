@@ -128,6 +128,8 @@ class UserModel:
         # 專案用詞（MCP）：詞 -> 哪些專案加的；term_owned 是因為專案才新增的詞（移除專案時一起拿掉）
         self.term_sources: dict[str, set[str]] = {}
         self.term_owned: set[str] = set()
+        # 使用者／專案的英文詞（小寫；詞表沒有也當英文，接著中文打不會被轉成注音）。和中文詞一樣加、忘記、隨專案移除
+        self.en_words: set[str] = set()
         self.symbol_picks: dict[str, int] = {}  # 選過的符號與 emoji：次數（選字清單排序加分）
         # 符號習慣（emoji、其他符號分開）：[在第一頁出現的次數, 選的次數]，決定第一頁放幾個（symbol_slots）
         self.symbol_stats: dict[str, list[int]] = {}
@@ -380,10 +382,17 @@ class UserModel:
             st[0], st[1] = st[0] // 2, st[1] // 2
 
     def has_word(self, word: str) -> bool:
+        if is_english_word(word):
+            return word.lower() in self.en_words
         return any(e.word == word for es in self.words.values() for e in es)
+
+    def add_en_word(self, word: str) -> None:
+        self.en_words.add(word.lower())
+        self.version += 1
 
     def remove_user_word(self, word: str) -> None:
         """只拿掉詞庫裡的使用者詞（學到的使用次數與搭配保留）。"""
+        self.en_words.discard(word.lower())
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
             if not self.words[bases]:
@@ -395,10 +404,12 @@ class UserModel:
     # ---- 專案用詞（MCP）----
 
     def add_term(self, project: str, word: str, reading: tuple[str, ...]) -> str:
-        """專案加一個詞；回傳 "added"（新詞）、"exists"（本來就有，只記來源）或 "bad"（讀音不合）。"""
+        """專案加一個詞（中文或英文）；回傳 "added"（新詞）、"exists"（本來就有，只記來源）或 "bad"（讀音不合）。"""
         existed = self.has_word(word)
         if not existed:
-            if not self.add_word(word, reading, explicit=True, freq=self.config.new_word_freq):
+            if is_english_word(word):
+                self.add_en_word(word)
+            elif not self.add_word(word, reading, explicit=True, freq=self.config.new_word_freq):
                 return "bad"
             self.term_owned.add(word)
         self.term_sources.setdefault(word, set()).add(project)
@@ -448,6 +459,7 @@ class UserModel:
         self.term_sources.pop(word, None)
         self.symbol_picks.pop(word, None)
         self.term_owned.discard(word)
+        self.en_words.discard(word.lower())
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
             if not self.words[bases]:
@@ -477,6 +489,7 @@ class UserModel:
             "auto_words": sorted(self.auto_words),
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
+            "en_words": sorted(self.en_words),
             "symbol_picks": self.symbol_picks,
             "symbol_stats": self.symbol_stats,
             "spell_ignored": self.spell_ignored,
@@ -500,6 +513,7 @@ class UserModel:
         m.auto_words = set(data.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
         m.term_owned = set(data.get("term_owned", []))
+        m.en_words = set(data.get("en_words", []))
         m.symbol_picks = dict(data.get("symbol_picks", {}))
         m.symbol_stats = {k: list(v) for k, v in data.get("symbol_stats", {}).items()}
         m.spell_ignored = dict(data.get("spell_ignored", {}))
@@ -519,3 +533,8 @@ def _enc(k: object) -> object:
 
 def _dec(k: object) -> object:
     return tuple(_dec(x) for x in k) if isinstance(k, list) else k
+
+
+def is_english_word(word: str) -> bool:
+    """英文詞（使用者詞、專案用詞）：英文字母開頭、只有英數字，2–24 個字元。"""
+    return 2 <= len(word) <= 24 and word.isascii() and word[0].isalpha() and word.isalnum()
