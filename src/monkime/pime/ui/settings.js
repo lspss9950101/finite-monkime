@@ -251,15 +251,15 @@ function renderDefaultMode() {
 const FUZZY_EX = {"ㄣㄥ": "真／蒸、因／英", "ㄓㄗ": "知／資、找／早", "ㄔㄘ": "吃／疵、出／粗", "ㄕㄙ": "是／四、山／三",
   "ㄈㄏ": "飛／灰、發／花", "ㄌㄋ": "蘭／男、你／李", "ㄢㄤ": "山／商、安／骯"};
 const SETUP = [
-  {id: "where", multi: true, title: "你主要在哪裡打字？", note: "可以複選。",
+  {id: "where", keys: ["default_mode", "ctrl_punct", "spell_tab"], multi: true, title: "你主要在哪裡打字？", note: "可以複選。",
    opts: [["code", "寫程式", "編輯器、終端機、AI agent"], ["chat", "聊天", "通訊軟體、社群"], ["docs", "寫文件", "文書、筆記、Email"]]},
-  {id: "fuzzy", multi: true, title: "下面哪幾組音你常搞混？", note: "勾的保留模糊音校正（打哪個都可以）；沒勾的關掉，比較不會被誤改。不確定就選最後一個。",
+  {id: "fuzzy", keys: ["fuzzy_off"], multi: true, title: "下面哪幾組音你常搞混？", note: "勾的保留模糊音校正（打哪個都可以）；沒勾的關掉，比較不會被誤改。不確定就選最後一個。",
    opts: () => [...S.fuzzyPairs.map(p => [p, `${p[0]} ↔ ${p[1]}`, FUZZY_EX[p] || ""]), ["unsure", "不確定", "全部保留"]]},
-  {id: "sel", title: "選字用哪排鍵？", note: "候選清單上的編號。",
+  {id: "sel", keys: ["sel_keys"], title: "選字用哪排鍵？", note: "候選清單上的編號。",
    opts: [["123456789", "數字 1–9", "最常見"], ["asdfghjkl", "中排 a–l", "手不用離開打字位置"]]},
-  {id: "emoji", title: "常用 emoji 或特殊符號嗎？", note: "打名稱就找得到，例如「讚」→ 👍、「箭頭」→ →。",
+  {id: "emoji", keys: ["symbols", "symbol_off"], title: "常用 emoji 或特殊符號嗎？", note: "打名稱就找得到，例如「讚」→ 👍、「箭頭」→ →。",
    opts: [["often", "常用", "全部類別都開"], ["some", "偶爾", "開著，照你的習慣排"], ["never", "不用", "選字清單不列符號"]]},
-  {id: "log", title: "願意讓輸入法記錄打字狀況嗎？", note: "只記次數與出問題的那一小段，存在這台電腦，用來找出該先改善什麼。",
+  {id: "log", keys: ["typing_log", "ask_rating"], title: "願意讓輸入法記錄打字狀況嗎？", note: "只記次數與出問題的那一小段，存在這台電腦，用來找出該先改善什麼。",
    opts: [["ask", "記錄，也可以偶爾問我感覺", "出了嚴重問題時問一下（F1–F3 回答）"], ["log", "只記錄，不要問", ""], ["no", "不要記錄", ""]]},
 ];
 const SETUP_NAMES = {default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "英數模式 Tab 替換拼字",
@@ -289,6 +289,26 @@ function setupPlan() {
   if (a.log) { v.typing_log = a.log !== "no"; v.ask_rating = a.log === "ask"; }
   return Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(S.values[k])));
 }
+// 改了之後會怎樣（使用者看得懂的後果）
+function effectOf(k, x) {
+  switch (k) {
+    case "default_mode": return x === "en" ? "第一次在某個程式打字時是英數模式，要打中文先按 Shift" : "第一次在某個程式打字時是中文模式";
+    case "ctrl_punct": return x ? "Ctrl＋, 打出「，」等；會蓋過程式自己的 Ctrl 快捷鍵" : "Ctrl＋, Ctrl＋[ 等交給程式當快捷鍵；標點改用一般方式打";
+    case "spell_tab": return x ? "英數模式打錯的英文字會在小視窗提示修正，按 Tab 替換" : "英數模式不提示英文拼字修正";
+    case "fuzzy_off": return x.length ? `這些音不再互相校正：打 ${x.map(p => p[0]).join("、")} 就是 ${x.map(p => p[0]).join("、")}，打錯要自己改` : "所有模糊音都保留：打哪個都可能被校正成另一個";
+    case "sel_keys": return x === "asdfghjkl" ? "候選清單用 a–l 選；候選開著時這些字母不會打進組字區" : "候選清單用 1–9 選";
+    case "symbols": return x ? "選字清單會列出符號與 emoji（第一頁最多兩個，放在最後）" : "選字清單不列符號與 emoji";
+    case "symbol_off": return x.length ? "部分符號類別不出現" : "所有符號類別都會出現";
+    case "typing_log": return x ? "記錄打字次數與出問題的那一小段，只存在這台電腦" : "不記錄；「打字狀況」頁不會有新資料";
+    case "ask_rating": return x ? "出了嚴重問題時在游標旁問感覺（F1–F3 回答，越問越少）" : "不會主動問";
+  }
+  return "";
+}
+function changesHtml(plan, keys) {
+  const ks = keys.filter(k => k in plan);
+  return ks.length ? `<ul class="changes">${ks.map(k => `<li><div><b>${esc(SETUP_NAMES[k] || k)}</b><div class="meta">${esc(effectOf(k, plan[k]))}</div></div>
+      <span class="meta">${esc(fmtSetting(k, S.values[k]))} → <b>${esc(fmtSetting(k, plan[k]))}</b></span></li>`).join("")}</ul>` : "";
+}
 function fmtSetting(k, x) {
   if (typeof x === "boolean") return x ? "開" : "關";
   if (k === "default_mode") return x === "en" ? "英數" : "中文";
@@ -304,14 +324,19 @@ function renderSetup() {
     const tip = (setupAns.where || []).includes("code") ? `<p class="q-note">寫程式的話，也可以看看「Agent」頁：讓 AI agent 把專案用詞加進輸入法。</p>` : "";
     $("#setup-card").innerHTML = `<h2>${keys.length ? "要改這些設定" : "目前的設定已經符合你的習慣"}</h2>
       <p class="q-note">${keys.length ? "其他設定不變。按「套用」才會改。" : "不用改任何設定。"}</p>
-      ${keys.length ? `<ul class="changes">${keys.map(k => `<li><span>${esc(SETUP_NAMES[k] || k)}</span><span class="meta">${esc(fmtSetting(k, S.values[k]))} → <b>${esc(fmtSetting(k, plan[k]))}</b></span></li>`).join("")}</ul>` : ""}${tip}`;
+      ${changesHtml(plan, keys)}${tip}`;
     $("#setup-next").textContent = keys.length ? "套用" : "完成";
     return;
   }
   const q = SETUP[setupStep], opts = typeof q.opts === "function" ? q.opts() : q.opts;
   const cur = q.multi ? new Set(setupAns[q.id] || []) : new Set(setupAns[q.id] ? [setupAns[q.id]] : []);
+  const plan = setupPlan(), answered = q.multi ? cur.size > 0 : setupAns[q.id] != null;
+  const changed = changesHtml(plan, q.keys);
+  const effect = !answered ? "還沒選：這題不改任何設定。"
+    : changed ? "" : "選這樣不用改設定（目前已經是這樣）。";
   $("#setup-card").innerHTML = `<h2>${esc(q.title)}</h2><p class="q-note">${esc(q.note)}</p>
-    <div class="cats">${opts.map(([k, name, ex]) => `<button class="cat" data-opt="${esc(k)}" aria-pressed="${cur.has(k)}"><b>${esc(name)}</b>${ex ? `<small>${esc(ex)}</small>` : ""}</button>`).join("")}</div>`;
+    <div class="cats">${opts.map(([k, name, ex]) => `<button class="cat" data-opt="${esc(k)}" aria-pressed="${cur.has(k)}"><b>${esc(name)}</b>${ex ? `<small>${esc(ex)}</small>` : ""}</button>`).join("")}</div>
+    <div class="effect"><h3>選這樣會</h3>${effect ? `<p class="meta">${esc(effect)}</p>` : changed}</div>`;
   $("#setup-next").textContent = q.multi && !cur.size ? "跳過這題" : "下一題";
 }
 function setupFinish(apply) {
