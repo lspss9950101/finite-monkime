@@ -24,9 +24,7 @@ button{cursor:pointer}
 .side{background:var(--side);display:flex;flex-direction:column;padding:20px 12px 14px;gap:20px;border-right:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:12px;padding:0 8px}
 .cap{display:inline-grid;place-items:center;position:relative;background:var(--cap);border:1px solid var(--cap-edge);border-bottom-width:3px;border-radius:7px}
-.brand-cap{width:42px;height:42px;background:var(--accent);border-color:color-mix(in srgb,var(--accent) 70%,#000);color:#fff}
-.brand-cap b{font:600 20px/1 "Microsoft JhengHei UI",sans-serif}
-.brand-cap i{position:absolute;right:4px;top:2px;font:normal 10px/1 "Microsoft JhengHei UI";opacity:.75}
+.brand-logo{width:46px;height:46px;flex:none}
 .brand-name{font:600 16px/1.2 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif;display:flex;flex-direction:column}
 .brand-name small{font-size:12.5px;font-weight:400;color:var(--muted)}
 .nav{display:flex;flex-direction:column;gap:2px}

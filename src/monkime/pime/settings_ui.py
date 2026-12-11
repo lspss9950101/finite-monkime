@@ -9,6 +9,7 @@ JS 透過 window.pywebview.api 呼叫下面 JsApi 的方法。
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import json
 import logging
@@ -283,6 +284,9 @@ def build_html(page: str = "") -> str:
     css = (UI_DIR / "settings.css").read_text(encoding="utf-8")
     js = (UI_DIR / "settings.js").read_text(encoding="utf-8")
     boot = f"<script>window.START_PAGE={json.dumps(page)};</script>"
+    logo = UI_DIR / "logo.svg"  # scripts/make_icons.py 產生
+    if logo.exists():
+        html = html.replace('src="logo.svg"', f'src="data:image/svg+xml;base64,{base64.b64encode(logo.read_bytes()).decode()}"')
     return (html.replace('<link rel="stylesheet" href="settings.css">', f"<style>{css}</style>")
                 .replace('<script src="settings.js"></script>', f"{boot}<script>{js}</script>"))
 
@@ -322,15 +326,53 @@ def start_native_resize(window, ht: int) -> None:
         log.exception("調整視窗大小失敗")
 
 
+def bring_to_front(hwnd: int) -> None:
+    """設定視窗是背景的輸入法後端開的，Windows 不讓它自己搶到前景（會開在別的視窗後面）。
+    先暫時設成最上層把它拉上來，再用「按一下 Alt」解開前景鎖定後 SetForegroundWindow。"""
+    user32 = ctypes.windll.user32
+    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+    user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)  # HWND_TOPMOST
+    user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)  # HWND_NOTOPMOST：留在最前面，但不一直蓋住別人
+    if user32.GetForegroundWindow() != hwnd:
+        user32.keybd_event(0x12, 0, 0, 0)  # VK_MENU 按下
+        user32.keybd_event(0x12, 0, 2, 0)  # 放開（KEYEVENTF_KEYUP）
+        user32.SetForegroundWindow(hwnd)
+
+
+def window_icon(window) -> None:
+    """工作列和 Alt+Tab 用猴子圖示（不然是 Python 的）。"""
+    if sys.platform != "win32":
+        return
+    try:
+        from System import Action
+        from System.Drawing import Icon
+
+        icon = UI_DIR / "icon.ico"
+        if icon.exists():
+            form = window.native
+            form.BeginInvoke(Action(lambda: setattr(form, "Icon", Icon(str(icon)))))
+    except Exception:
+        log.exception("設定視窗圖示失敗")
+
+
+def on_shown(window) -> None:
+    round_corners(window)
+    window_icon(window)
+    if sys.platform == "win32":
+        try:
+            bring_to_front(int(window.native.Handle.ToInt64()))
+        except Exception:
+            log.exception("帶到前面失敗")
+
+
 def focus_existing() -> bool:
     """已經開著就帶到前面，不開第二個。"""
     if sys.platform != "win32":
         return False
-    user32 = ctypes.windll.user32
-    hwnd = user32.FindWindowW(None, TITLE)
+    hwnd = ctypes.windll.user32.FindWindowW(None, TITLE)
     if hwnd:
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-        user32.SetForegroundWindow(hwnd)
+        bring_to_front(hwnd)
         return True
     return False
 
@@ -342,6 +384,8 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     if focus_existing():
         return
+    if sys.platform == "win32":  # 自己一組工作列按鈕（不跟其他 Python 程式擠在一起、用自己的圖示）
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FiniteMonkime.Settings")
     try:
         import webview
     except ImportError:
@@ -354,7 +398,7 @@ def main(argv: list[str] | None = None) -> None:
         background_color="#1b1d1c" if dark else "#ffffff", frameless=True, easy_drag=False, shadow=True,
     )
     api._window = window
-    window.events.shown += lambda: round_corners(window)
+    window.events.shown += lambda: on_shown(window)
     webview.start(debug=args.debug)
 
 
