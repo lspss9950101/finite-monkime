@@ -59,6 +59,7 @@ class Case:
 @dataclass
 class Report:
     name: str = ""
+    note: str = ""  # 例如「無 LM」：印在分數行後面，只看分數也不會漏掉
     sentences: int = 0
     sentence_correct: int = 0
     chars: int = 0
@@ -76,7 +77,7 @@ class Report:
         c = max(self.chars, 1)
         print(f"── {self.name}")
         print(f"句數              {self.sentences}（略過 {self.skipped}）")
-        print(f"整句首選正確率    {self.sentence_correct / s:.1%}  ({self.sentence_correct}/{self.sentences})")
+        print(f"整句首選正確率    {self.sentence_correct / s:.1%}  ({self.sentence_correct}/{self.sentences}){self.note}")
         print(f"字正確率          {1 - self.char_errors / c:.1%}  (錯 {self.char_errors}/{self.chars} 字)")
         print(f"每字平均按鍵數    {self.keys / c:.2f}")
         if self.lang_cases:
@@ -209,7 +210,7 @@ def main(argv: list[str] | None = None) -> None:
 
     lm = None if args.no_lm else BigramLM.load()
     if lm is None and not args.no_lm:
-        print("（沒有 data/chinese/bigram.tsv，不用通用語言模型）")
+        print("⚠⚠ 沒有 data/chinese/bigram.tsv：不用通用語言模型，數字不能和有 LM 的基準比較 ⚠⚠")
     from .rerank import Reranker
 
     rr = None if args.no_rerank else Reranker.load()
@@ -229,6 +230,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"略過：{s}")
         report = run(engine, cases, args.latency, args.errors, tokens)
         report.name = path.name
+        report.note = "  ⚠ 無 LM" if lm is None else ""
         report.skipped = len(skipped)
         report.print()
 
