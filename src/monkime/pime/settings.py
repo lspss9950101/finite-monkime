@@ -205,5 +205,43 @@ class SettingsFile:
         )
 
 
+def update_file(path: Path, values: dict) -> list[str]:
+    """把 values 寫進設定檔（值為 None 表示拿掉、回到預設）；不合法的鍵不寫、回傳它們。
+
+    後端的本機 API 與設定視窗（後端沒在跑時）共用。檔案壞了就用這次的值重寫。
+    """
+    bad = [k for k, v in values.items() if k not in USER_KEYS or (v is not None and not _valid(k, v))]
+    if bad:
+        return bad
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    for k, v in values.items():
+        if v is None:
+            data.pop(k, None)
+        else:
+            data[k] = v
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return []
+
+
+def read_file(path: Path) -> Settings:
+    """讀設定檔成 Settings（壞檔或不存在就是預設值）。"""
+    s = Settings()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            apply(s, data)
+    except (OSError, ValueError):
+        pass
+    return s
+
+
 def field_names() -> set[str]:
     return {f.name for f in fields(Settings)}
