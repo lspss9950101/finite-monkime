@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from monkime.learning import Entry, UserModel
-from monkime.store import UserStore, open_user_model
+from datetime import date, timedelta
+
+from monkime.store import UserStore, load_file, open_user_model
 
 
 def sample() -> UserModel:
@@ -72,3 +74,32 @@ def test_broken_db_uses_backup(tmp_path):
     _, got = open_user_model(path)
     assert got.uni.data["我們"]
     assert list(tmp_path.glob("u.broken-*.sqlite"))
+
+
+def test_backup_rotation(tmp_path):
+    store = UserStore(tmp_path / "u.sqlite")
+    store.save(sample())
+    start = date(2026, 1, 1)
+    for i in range(60):  # 連續 60 天
+        assert store.daily_backup(start + timedelta(days=i)) is not None
+    assert store.daily_backup(start + timedelta(days=59)) is None  # 同一天不重複
+    names = sorted(p.name for p in store.backups())
+    days = [date.fromisoformat(n[6:16]) for n in names]
+    last = start + timedelta(days=59)
+    recent = [d for d in days if (last - d).days < 7]
+    older = [d for d in days if (last - d).days >= 7]
+    assert len(recent) == 7
+    assert len(older) == 4 and len({d.isocalendar()[:2] for d in older}) == 4
+    for _ in range(8):
+        store.snapshot("reset")
+    assert len(list(store.backup_dir.glob("pre-*.sqlite"))) <= 5
+
+
+def test_load_backup_read_only(tmp_path):
+    store = UserStore(tmp_path / "u.sqlite")
+    store.save(sample())
+    bak = store.daily_backup()
+    before = bak.read_bytes()
+    assert load_file(bak).uni.data["我們"]
+    assert bak.read_bytes() == before
+    assert not list(store.backup_dir.glob("*-wal"))

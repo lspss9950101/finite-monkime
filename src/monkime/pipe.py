@@ -1,0 +1,379 @@
+"""本機 API 的傳輸層：Windows named pipe（不開 TCP 埠）。
+
+- 名稱：\\\\.\\pipe\\finite-monkime-<使用者 SID>（每個使用者一個）
+- 權限：DACL 只允許目前的使用者（作業系統擋掉其他帳號）；拒絕遠端連線；
+  第一個 instance 用 FILE_FLAG_FIRST_PIPE_INSTANCE，名稱被別人先佔走就不開（並記錄）
+- client 連上後檢查 pipe 的擁有者是不是自己，避免連到別的帳號冒充的 server
+- 訊息：4 位元組長度（little endian）＋ UTF-8 JSON；一個請求一個回應，同一條連線可以送多次
+- 每條連線一個執行緒；handler 自己負責上鎖（見 pime/api.py）
+
+只在 Windows 能用；其他平台 import 不會出錯，但建立 server／連線會丟 OSError。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import logging
+import struct
+import sys
+import threading
+from collections.abc import Callable
+from ctypes import wintypes
+
+log = logging.getLogger("monkime.pipe")
+
+MAX_MESSAGE = 16 * 1024 * 1024
+
+
+class BackendNotRunning(ConnectionError):
+    """後端（PIME 在第一次用輸入法時才啟動）沒在跑。"""
+
+
+# ---- Win32 ----
+
+_IS_WIN = sys.platform == "win32"
+
+PIPE_ACCESS_DUPLEX = 0x3
+FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+PIPE_TYPE_BYTE = 0x0
+PIPE_WAIT = 0x0
+PIPE_REJECT_REMOTE_CLIENTS = 0x8
+PIPE_UNLIMITED_INSTANCES = 255
+GENERIC_READ = 0x80000000
+GENERIC_WRITE = 0x40000000
+OPEN_EXISTING = 3
+TOKEN_QUERY = 0x8
+TOKEN_USER_CLASS = 1
+SE_KERNEL_OBJECT = 6
+OWNER_SECURITY_INFORMATION = 0x1
+ERROR_FILE_NOT_FOUND = 2
+ERROR_BROKEN_PIPE = 109
+ERROR_PIPE_BUSY = 231
+ERROR_PIPE_CONNECTED = 535
+INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+
+
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", wintypes.LPVOID), ("bInheritHandle", wintypes.BOOL)]
+
+
+if _IS_WIN:
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _adv = ctypes.WinDLL("advapi32", use_last_error=True)
+
+    def _fn(lib, name, res, *args):
+        f = getattr(lib, name)
+        f.restype, f.argtypes = res, list(args)
+        return f
+
+    _GetCurrentProcess = _fn(_k32, "GetCurrentProcess", wintypes.HANDLE)
+    _CloseHandle = _fn(_k32, "CloseHandle", wintypes.BOOL, wintypes.HANDLE)
+    _LocalFree = _fn(_k32, "LocalFree", wintypes.HLOCAL, wintypes.HLOCAL)
+    _CreateNamedPipeW = _fn(
+        _k32, "CreateNamedPipeW", wintypes.HANDLE, wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(_SecurityAttributes),
+    )
+    _ConnectNamedPipe = _fn(_k32, "ConnectNamedPipe", wintypes.BOOL, wintypes.HANDLE, wintypes.LPVOID)
+    _CreateFileW = _fn(
+        _k32, "CreateFileW", wintypes.HANDLE, wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    )
+    _WaitNamedPipeW = _fn(_k32, "WaitNamedPipeW", wintypes.BOOL, wintypes.LPCWSTR, wintypes.DWORD)
+    _ReadFile = _fn(
+        _k32, "ReadFile", wintypes.BOOL, wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+    )
+    _WriteFile = _fn(
+        _k32, "WriteFile", wintypes.BOOL, wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+    )
+    _FlushFileBuffers = _fn(_k32, "FlushFileBuffers", wintypes.BOOL, wintypes.HANDLE)
+    _OpenProcessToken = _fn(
+        _adv, "OpenProcessToken", wintypes.BOOL, wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
+    )
+    _GetTokenInformation = _fn(
+        _adv, "GetTokenInformation", wintypes.BOOL, wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
+        wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+    )
+    _ConvertSidToStringSidW = _fn(
+        _adv, "ConvertSidToStringSidW", wintypes.BOOL, wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)
+    )
+    _ConvertSddl = _fn(
+        _adv, "ConvertStringSecurityDescriptorToSecurityDescriptorW", wintypes.BOOL, wintypes.LPCWSTR,
+        wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID), wintypes.LPVOID,
+    )
+    _GetSecurityInfo = _fn(
+        _adv, "GetSecurityInfo", wintypes.DWORD, wintypes.HANDLE, ctypes.c_int, wintypes.DWORD,
+        ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.LPVOID), wintypes.LPVOID, wintypes.LPVOID,
+        ctypes.POINTER(wintypes.LPVOID),
+    )
+
+
+def _err(what: str) -> OSError:
+    code = ctypes.get_last_error()
+    return OSError(code, f"{what} 失敗：{ctypes.FormatError(code).strip()}")
+
+
+def _sid_string(psid: int) -> str:
+    s = wintypes.LPWSTR()
+    if not _ConvertSidToStringSidW(psid, ctypes.byref(s)):
+        raise _err("ConvertSidToStringSid")
+    try:
+        return s.value or ""
+    finally:
+        _LocalFree(ctypes.cast(s, wintypes.HLOCAL))
+
+
+_sid_cache: str | None = None
+
+
+def current_user_sid() -> str:
+    global _sid_cache
+    if _sid_cache is None:
+        if not _IS_WIN:
+            raise OSError("named pipe 只支援 Windows")
+        token = wintypes.HANDLE()
+        if not _OpenProcessToken(_GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)):
+            raise _err("OpenProcessToken")
+        try:
+            size = wintypes.DWORD()
+            _GetTokenInformation(token, TOKEN_USER_CLASS, None, 0, ctypes.byref(size))
+            buf = ctypes.create_string_buffer(size.value)
+            if not _GetTokenInformation(token, TOKEN_USER_CLASS, buf, size, ctypes.byref(size)):
+                raise _err("GetTokenInformation")
+            psid = ctypes.cast(buf, ctypes.POINTER(wintypes.LPVOID))[0]  # TOKEN_USER.User.Sid
+            _sid_cache = _sid_string(psid)
+        finally:
+            _CloseHandle(token)
+    return _sid_cache
+
+
+def pipe_name() -> str:
+    return rf"\\.\pipe\finite-monkime-{current_user_sid()}"
+
+
+# ---- 讀寫（4 位元組長度 + JSON）----
+
+
+def _read_exact(h: int, n: int) -> bytes | None:
+    out = bytearray()
+    buf = ctypes.create_string_buffer(min(n, 65536) or 1)
+    while len(out) < n:
+        got = wintypes.DWORD()
+        want = min(n - len(out), len(buf))
+        if not _ReadFile(h, buf, want, ctypes.byref(got), None):
+            if ctypes.get_last_error() == ERROR_BROKEN_PIPE:
+                return None
+            raise _err("ReadFile")
+        if got.value == 0:
+            return None
+        out += buf.raw[: got.value]
+    return bytes(out)
+
+
+def _write_all(h: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        done = wintypes.DWORD()
+        chunk = bytes(view[:65536])
+        if not _WriteFile(h, chunk, len(chunk), ctypes.byref(done), None):
+            raise _err("WriteFile")
+        view = view[done.value:]
+
+
+def read_message(h: int) -> dict | None:
+    head = _read_exact(h, 4)
+    if head is None:
+        return None
+    (n,) = struct.unpack("<I", head)
+    if n > MAX_MESSAGE:
+        raise OSError(f"訊息太大：{n} 位元組")
+    body = _read_exact(h, n)
+    if body is None:
+        return None
+    msg = json.loads(body.decode("utf-8"))
+    if not isinstance(msg, dict):
+        raise ValueError("訊息要是 JSON 物件")
+    return msg
+
+
+def write_message(h: int, msg: dict) -> None:
+    body = json.dumps(msg, ensure_ascii=False).encode("utf-8")
+    _write_all(h, struct.pack("<I", len(body)) + body)
+
+
+# ---- server ----
+
+
+class PipeServer:
+    """在背景執行緒接受連線；每條連線一個執行緒，對每個請求呼叫 handler(請求) -> 回應。"""
+
+    def __init__(self, handler: Callable[[dict], dict], name: str | None = None):
+        self.handler = handler
+        self.name = name or pipe_name()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        sid = current_user_sid()
+        sddl = f"O:{sid}D:P(A;;GA;;;{sid})"  # 擁有者與唯一允許的都是目前的使用者（P：不繼承其他權限）
+        self._psd = wintypes.LPVOID()
+        if not _ConvertSddl(sddl, 1, ctypes.byref(self._psd), None):
+            raise _err("ConvertStringSecurityDescriptorToSecurityDescriptor")
+        self._sa = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), self._psd, False)
+
+    def _create(self, first: bool) -> int:
+        mode = PIPE_ACCESS_DUPLEX | (FILE_FLAG_FIRST_PIPE_INSTANCE if first else 0)
+        h = _CreateNamedPipeW(
+            self.name, mode, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, ctypes.byref(self._sa),
+        )
+        if h == INVALID_HANDLE_VALUE or h is None:
+            raise _err(f"CreateNamedPipe {self.name}")
+        return h
+
+    def start(self) -> None:
+        """建立第一個 instance（失敗直接丟例外，例如名稱被佔走），然後在背景接受連線。"""
+        first = self._create(first=True)
+        self._thread = threading.Thread(target=self._accept_loop, args=(first,), name="monkime-pipe", daemon=True)
+        self._thread.start()
+        log.info("本機 API：%s", self.name)
+
+    def _accept_loop(self, h: int) -> None:
+        while not self._stop.is_set():
+            ok = _ConnectNamedPipe(h, None) or ctypes.get_last_error() == ERROR_PIPE_CONNECTED
+            try:
+                nxt = self._create(first=False)  # 先開下一個再處理這個，名稱不會有空檔被別人佔走
+            except OSError:
+                log.exception("建立下一個 pipe instance 失敗，本機 API 停止")
+                _CloseHandle(h)
+                return
+            if ok and not self._stop.is_set():
+                threading.Thread(target=self._serve, args=(h,), name="monkime-pipe-conn", daemon=True).start()
+            else:
+                _CloseHandle(h)
+            h = nxt
+        _CloseHandle(h)
+
+    def _serve(self, h: int) -> None:
+        try:
+            while True:
+                try:
+                    req = read_message(h)
+                except (ValueError, UnicodeDecodeError) as e:
+                    write_message(h, {"ok": False, "error": f"請求格式錯誤：{e}"})
+                    return
+                if req is None:
+                    return
+                try:
+                    resp = self.handler(req)
+                except Exception as e:  # handler 不該丟例外；保險起見
+                    log.exception("本機 API 處理失敗")
+                    resp = {"ok": False, "error": f"內部錯誤：{e}"}
+                write_message(h, resp)
+                _FlushFileBuffers(h)
+        except OSError as e:
+            log.debug("本機 API 連線結束：%s", e)
+        finally:
+            _CloseHandle(h)
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:  # 讓卡在 ConnectNamedPipe 的執行緒醒來
+            Client(self.name, timeout=0.5).close()
+        except OSError:
+            pass
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+
+
+# ---- client ----
+
+
+def _owner_sid(h: int) -> str:
+    owner = wintypes.LPVOID()
+    psd = wintypes.LPVOID()
+    rc = _GetSecurityInfo(h, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, ctypes.byref(owner), None, None, None,
+                          ctypes.byref(psd))
+    if rc != 0:
+        raise OSError(rc, f"GetSecurityInfo 失敗：{ctypes.FormatError(rc).strip()}")
+    try:
+        return _sid_string(owner.value)
+    finally:
+        _LocalFree(psd.value)
+
+
+class Client:
+    """連到後端；call(method, **params) 回傳 result，失敗丟 RuntimeError（訊息是後端的錯誤說明）。"""
+
+    def __init__(self, name: str | None = None, timeout: float = 2.0, origin: str = "local"):
+        if not _IS_WIN:
+            raise OSError("named pipe 只支援 Windows")
+        self.name = name or pipe_name()
+        self.origin = origin
+        while True:
+            h = _CreateFileW(self.name, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, 0, None)
+            if h != INVALID_HANDLE_VALUE and h is not None:
+                break
+            code = ctypes.get_last_error()
+            if code == ERROR_FILE_NOT_FOUND:
+                raise BackendNotRunning("輸入法還沒啟動（後端在第一次用輸入法時才會啟動）")
+            if code != ERROR_PIPE_BUSY or not _WaitNamedPipeW(self.name, int(timeout * 1000)):
+                raise _err(f"連線到 {self.name}")
+        self.h = h
+        try:
+            if _owner_sid(h) != current_user_sid():
+                raise PermissionError("本機 API 的擁有者不是目前的使用者，不連線")
+        except Exception:
+            self.close()
+            raise
+
+    def call(self, method: str, **params) -> object:
+        write_message(self.h, {"method": method, "params": params, "origin": self.origin})
+        resp = read_message(self.h)
+        if resp is None:
+            raise ConnectionError("後端關閉了連線")
+        if not resp.get("ok"):
+            raise RuntimeError(resp.get("error") or "未知的錯誤")
+        return resp.get("result")
+
+    def close(self) -> None:
+        if getattr(self, "h", None) is not None:
+            _CloseHandle(self.h)
+            self.h = None
+
+    def __enter__(self) -> Client:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+def call(method: str, **params) -> object:
+    """連一次、呼叫一次。"""
+    with Client() as c:
+        return c.call(method, **params)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """命令列：uv run python -m monkime.pipe <方法> ['{"參數": ...}']，例：words.add '{"word": "猴子輸入"}'"""
+    args = sys.argv[1:] if argv is None else argv
+    if not args:
+        print(main.__doc__)
+        return 2
+    try:
+        params = json.loads(args[1]) if len(args) > 1 else {}
+        result = call(args[0], **params)
+    except BackendNotRunning as e:
+        print(e, file=sys.stderr)
+        return 3
+    except (RuntimeError, OSError, ValueError) as e:
+        print(f"錯誤：{e}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    sys.exit(main())

@@ -33,6 +33,16 @@ class ModeMemory:
         if not app or self.modes.get(app) == ("en" if english else "zh"):
             return
         self.modes[app] = "en" if english else "zh"
+        self._save()
+
+    def remove(self, app: str) -> bool:
+        """忘記這個程式的模式；回傳原本有沒有記錄。"""
+        if self.modes.pop(app, None) is None:
+            return False
+        self._save()
+        return True
+
+    def _save(self) -> None:
         if self.path is None:
             return
         try:
