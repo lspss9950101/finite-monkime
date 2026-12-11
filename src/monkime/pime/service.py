@@ -197,8 +197,7 @@ class MonkimeService:
         self._window = ""
         if self.modes is not None and self.app_lookup is not None and not self.composing:
             remembered = self.modes.get(self.app_lookup())  # 這個程式上次用的模式
-            if remembered is not None:
-                self.english = remembered
+            self.english = remembered if remembered is not None else self.cfg.default_mode == "en"
         if self.icon_dir:
             self._reply["addButton"] = [{
                 "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,

@@ -220,3 +220,12 @@ def test_mcp_stdio_roundtrip(api, tmp_path):
     serve(b, io.StringIO('{"jsonrpc":"2.0","id":1,"method":"ping"}\nnot json\n'), out)
     lines = [json.loads(x) for x in out.getvalue().splitlines()]
     assert lines[0] == {"jsonrpc": "2.0", "id": 1, "result": {}} and lines[1]["error"]["code"] == -32700
+
+
+def test_settings_typo_off_reaches_engine(api):
+    ok(api, "settings.set", values={"typo_off": ["swap"], "fuzzy_off": ["ㄓㄗ"], "default_mode": "en"})
+    cfg = api.shared.engine.typos.config
+    assert cfg.off == frozenset({"swap"}) and cfg.fuzzy_off == frozenset({"ㄓㄗ"})
+    assert not call(api, "settings.set", values={"typo_off": ["nope"]})["ok"] or api.server.settings.typo_off == ["swap"]
+    ok(api, "settings.set", values={"typo_off": None, "fuzzy_off": None})
+    assert api.shared.engine.typos.config.off == frozenset()

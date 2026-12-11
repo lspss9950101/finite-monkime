@@ -84,6 +84,16 @@ def symbol_neighbors(sym: str) -> set[str]:
 # 台灣口音常見的模糊音（雙向）
 FUZZY_PAIRS = [("ㄣ", "ㄥ"), ("ㄓ", "ㄗ"), ("ㄔ", "ㄘ"), ("ㄕ", "ㄙ"), ("ㄈ", "ㄏ"), ("ㄌ", "ㄋ"), ("ㄢ", "ㄤ")]
 FUZZY: dict[str, set[str]] = {}
+# 設定頁的細項開關：錯法（鍵 → 名稱、例子）
+TYPO_KINDS = {
+    "neighbor": ("按到隔壁鍵", "ㄨ 按成旁邊的 ㄧ"),
+    "delete": ("漏打一個注音", "ㄨㄛˇ 打成 ㄨˇ"),
+    "insert": ("多打一個注音", "ㄇㄣ 打成 ㄇㄤㄣ"),
+    "swap": ("順序顛倒", "ㄨㄛ 打成 ㄛㄨ"),
+    "overwrite": ("同一格先打錯再打對", "ㄅ 前面多了 ㄆ"),
+    "tone": ("聲調打錯", "ㄨㄛˋ 打成 ㄨㄛˇ"),
+    "fuzzy": ("模糊音", "依下面的組合"),
+}
 for a, b in FUZZY_PAIRS:
     FUZZY.setdefault(a, set()).add(b)
     FUZZY.setdefault(b, set()).add(a)
@@ -100,6 +110,8 @@ class TypoConfig:
     swap: float = 4.0  # 相鄰順序顛倒
     tone: float = 3.0  # 聲調打錯
     overwrite: float = 2.0  # 同一格先打錯再打對（傳統注音的覆蓋）
+    off: frozenset = frozenset()  # 關掉的錯法（TYPO_KINDS 的鍵；設定 typo_off）
+    fuzzy_off: frozenset = frozenset()  # 關掉的模糊音（"ㄣㄥ" 這樣的兩個符號；設定 fuzzy_off）
     max_per_typed: int = 8  # 同一種錯誤打法最多保留幾個可能的音節
     per_kind: int = 2  # 另外每種錯法再保留最常見的幾個
 
@@ -111,6 +123,12 @@ class TypoTable:
         pop = popularity or {}
         table: dict[str, dict[str, tuple[float, TypoDesc]]] = {}
 
+        off = cfg.off
+        fuzzy = {} if "fuzzy" in off else {
+            ch: {o for o in others if ch + o not in cfg.fuzzy_off and o + ch not in cfg.fuzzy_off}
+            for ch, others in FUZZY.items()
+        }
+
         def add(typed: str, base: str, cost: float, desc: TypoDesc) -> None:
             if typed == base or not typed or len(typed) > 5:
                 return
@@ -121,13 +139,14 @@ class TypoTable:
         for base in syllables:
             s = base
             for i, ch in enumerate(s):
-                for nb in symbol_neighbors(ch):
-                    add(s[:i] + nb + s[i + 1 :], base, cfg.neighbor, ("sub", ch, nb))
-                for fz in FUZZY.get(ch, ()):
+                if "neighbor" not in off:
+                    for nb in symbol_neighbors(ch):
+                        add(s[:i] + nb + s[i + 1 :], base, cfg.neighbor, ("sub", ch, nb))
+                for fz in fuzzy.get(ch, ()):
                     add(s[:i] + fz + s[i + 1 :], base, cfg.fuzzy, ("sub", ch, fz))
-                if len(s) >= 2:
+                if len(s) >= 2 and "delete" not in off:
                     add(s[:i] + s[i + 1 :], base, cfg.delete, ("del", ch, ""))
-            for i in range(len(s) + 1):
+            for i in range(len(s) + 1 if "insert" not in off else 0):
                 # 多打：重複相鄰的符號，或按到相鄰符號的隔壁鍵
                 around = {s[i - 1]} if i > 0 else set()
                 if i < len(s):
@@ -137,9 +156,9 @@ class TypoTable:
                     extra |= symbol_neighbors(ch)
                 for ch in extra:
                     add(s[:i] + ch + s[i:], base, cfg.insert, ("ins", "", ch))
-            for i in range(len(s) - 1):
+            for i in range(len(s) - 1 if "swap" not in off else 0):
                 add(s[:i] + s[i + 1] + s[i] + s[i + 2 :], base, cfg.swap, ("swap", s[i : i + 2], ""))
-            for i, ch in enumerate(s):  # 覆蓋：想打 ch 之前先打了同一格的別的符號
+            for i, ch in enumerate(s if "overwrite" not in off else ""):  # 覆蓋：想打 ch 之前先打了同一格的別的符號
                 for wrong in same_slot(ch):
                     add(s[:i] + wrong + s[i:], base, cfg.overwrite, ("over", ch, wrong))
 

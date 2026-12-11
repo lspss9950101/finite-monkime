@@ -34,7 +34,6 @@ MCP（agent）來的請求另外檢查設定：mcp_enabled 關著全部拒絕；
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import sys
@@ -162,6 +161,7 @@ class Api:
         if bad:
             raise ApiError(f"這些設定不認得或值不對：{', '.join(bad)}")
         sf.refresh(force=True)
+        self.server.sync_engine()
         return self.settings_get()
 
     # ---- 中英模式 ----

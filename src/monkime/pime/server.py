@@ -162,6 +162,11 @@ class Server:
         svc.on_answer = self._answer
         return svc
 
+    def sync_engine(self) -> None:
+        """設定裡影響引擎的部分（打錯校正細項）；沒變就不動。"""
+        s = self.settings
+        self.shared.engine.set_typo_options(s.typo_off, s.fuzzy_off)
+
     def _report(self, rep, svc=None) -> None:
         """Session 送出／放棄時的打字紀錄；設定關掉就不記。問題嚴重而且還不確定感受時，自動問一下。"""
         if not self.settings.typing_log:
@@ -233,6 +238,7 @@ class Server:
                     self.hook.check_alive()
                 if method in ("filterKeyDown", "onActivate") and self.settings_file is not None:
                     self.settings_file.refresh()  # 最多每 2 秒看一次檔案有沒有變
+                    self.sync_engine()
         except Exception:
             log.error("處理請求失敗：%s\n%s", line[:500], traceback.format_exc())
             # 出錯時清掉這個 client 的組字狀態，並讓按鍵交還給程式，避免卡住
@@ -302,6 +308,7 @@ def main() -> None:
             log.exception("打字紀錄開不起來（只影響統計頁）")
         server.modes = ModeMemory(data_dir() / "app_modes.json")
         server.settings_file.refresh(force=True)
+        server.sync_engine()
         if sys.platform == "win32":
             # TSF 不送 Alt：組字中把 Alt 換成 F24 送給輸入法（見 althook.py）
             settings.pick_key = VK_F24

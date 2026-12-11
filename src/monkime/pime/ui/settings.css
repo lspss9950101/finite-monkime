@@ -239,6 +239,17 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .tr .meta{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .tr .name{overflow-wrap:anywhere}
 .empty{padding:28px 18px;color:var(--muted);text-align:center}
+/* 無邊框視窗：邊緣的調整大小感應區（最大化時隱藏） */
+.rz i{position:fixed;z-index:1000}
+.rz [data-e=t]{top:0;left:8px;right:8px;height:5px;cursor:n-resize}
+.rz [data-e=b]{bottom:0;left:8px;right:8px;height:5px;cursor:s-resize}
+.rz [data-e=l]{left:0;top:8px;bottom:8px;width:5px;cursor:w-resize}
+.rz [data-e=r]{right:0;top:8px;bottom:8px;width:5px;cursor:e-resize}
+.rz [data-e=tl]{top:0;left:0;width:8px;height:8px;cursor:nw-resize}
+.rz [data-e=tr]{top:0;right:0;width:8px;height:8px;cursor:ne-resize}
+.rz [data-e=bl]{bottom:0;left:0;width:8px;height:8px;cursor:sw-resize}
+.rz [data-e=br]{bottom:0;right:0;width:8px;height:8px;cursor:se-resize}
+body.maxed .rz{display:none}
 .stat-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:18px}
 .stat{padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .stat b{display:block;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.5px}

@@ -232,6 +232,20 @@ function renderSymbolCats() {
     `<button class="cat" data-cat="${k}" aria-pressed="${!off.has(k)}"><b>${esc(name)}</b><small>${esc(ex)}</small></button>`).join("");
 }
 
+// ---- 打錯校正細項 ----
+function renderTypoSwitches() {
+  const off = new Set(S.values.typo_off || []), foff = new Set(S.values.fuzzy_off || []);
+  $("#typo-kinds").innerHTML = S.typoKinds.map(([k, name, ex]) =>
+    `<button class="cat" data-kind="${k}" aria-pressed="${!off.has(k)}"><b>${esc(name)}</b><small>${esc(ex)}</small></button>`).join("");
+  const box = $("#fuzzy-pairs");
+  box.classList.toggle("off", off.has("fuzzy"));
+  box.innerHTML = S.fuzzyPairs.map(p =>
+    `<button class="cat" data-pair="${p}" aria-pressed="${!foff.has(p)}"><b>${p[0]} ↔ ${p[1]}</b></button>`).join("");
+}
+function renderDefaultMode() {
+  document.querySelectorAll("#default-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.default_mode || "zh")));
+}
+
 // ---- Agent ----
 async function loadProjects() {
   const box = $("#projects");
@@ -338,6 +352,8 @@ const LESSONS = [
   {id:"typo", glyph:"錯", name:"打錯沒關係", text:"這次「們」的 ㄇ 和 ㄣ 中間多按了一個 ㄤ。照打就好，輸入法會自己校正。", seq:["j","i","3","a",";","p","Enter"], target:"我們"},
   {id:"pick", glyph:"事", name:"自己選字", text:"ㄕˋ 會先轉成「是」。按 ↓ 打開候選，按 3 選「事」。", seq:["g","4","↓","3","Enter"], target:"事"},
   {id:"fix", glyph:"妳", name:"回頭改字", text:"打完「你好我們」才想到要「妳好」。按 ← 回到「你好」後面（一次一個詞；Ctrl+← 一次一個字），↓ 打開候選，按 2 選「妳好」。", seq:["s","u","3","c","l","3","j","i","3","a","p","←","↓","2","Enter"], target:"妳好我們"},
+  {id:"retype", glyph:"啊", name:"刪掉重打", text:"打完「你好嗎」想改成「你好啊」。按退格刪掉最後的字（打完聲調的字一次刪一個；還沒打聲調時一次刪一個注音），再打 ㄚ˙。", seq:["s","u","3","c","l","3","a","8","7","Backspace","8","7","Enter"], target:"你好啊"},
+  {id:"midword", glyph:"們", name:"句中換一個詞", text:"打完「我們今天」想改成「你們今天」。按 ← 回到「我們」後面，退格刪掉整個「我們」，再打 ㄋㄧˇ ㄇㄣ。句中的退格、Delete 一次刪一個詞。", seq:["j","i","3","a","p","r","u","p","w","u","0"," ","←","Backspace","s","u","3","a","p","Enter"], target:"你們今天"},
   {id:"mixed", glyph:"開", name:"中英混打", text:"英文直接打，不用切換模式。", seq:["d","9","m","e","e","t","i","n","g","Enter"], target:"開meeting"},
   {id:"raw", glyph:"原", name:"Tab 換回原文", text:"想打「5j/」卻被轉成「中」？按 Tab 換回原本按的鍵。", seq:["5","j","/","Tab","Enter"], target:"5j/"},
   {id:"shift", glyph:"A", name:"Shift 切英數", text:"單按一下 Shift 切到英數模式，打 su3。打完再按一次 Shift 切回中文。", seq:["Shift","s","u","3","Shift"], target:"su3"},
@@ -356,7 +372,7 @@ function renderLevels() {
     return `<li><button class="${cls}" data-lv="${i}"${lock ? ' disabled title="先過前一關"' : ""}><span class="cap"><small>${i + 1}</small>${lock ? "·" : l.glyph}</span><span class="lvname">${l.name}</span><span class="mini-stars">${stars(p?.stars || 0)}</span></button></li>`;
   }).join("");
 }
-function keyLabel(k) { return {"Enter":"Enter","Tab":"Tab","Shift":"Shift","↓":"↓","←":"←"}[k] ? k : k; }
+function keyLabel(k) { return {"Backspace": "⌫ 退格", " ": "空白"}[k] || k; }
 function renderLesson() {
   const l = LESSONS[cur];
   won = false; startedAt = 0;
@@ -416,7 +432,11 @@ async function win() {
 // ---- 事件 ----
 function bind() {
   $("#wc-min").addEventListener("click", () => api.win_minimize());
-  $("#wc-max").addEventListener("click", () => api.win_toggle_max());
+  $("#wc-max").addEventListener("click", () => { document.body.classList.toggle("maxed"); api.win_toggle_max(); });
+  document.querySelector(".rz").addEventListener("mousedown", e => {
+    const edge = e.target.dataset.e; if (!edge || e.button !== 0) return;
+    e.preventDefault(); api.win_resize_start(edge);
+  });
   $("#wc-close").addEventListener("click", async () => { clearTimeout(saveTimer); await flush(); api.win_close(); });
   $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(b.dataset.page); });
   // 外觀
@@ -449,6 +469,22 @@ function bind() {
     const off = new Set(S.values.symbol_off || []);
     off.has(b.dataset.cat) ? off.delete(b.dataset.cat) : off.add(b.dataset.cat);
     setValue("symbol_off", [...off]); renderSymbolCats();
+  });
+  $("#typo-kinds").addEventListener("click", e => {
+    const b = e.target.closest("[data-kind]"); if (!b) return;
+    const off = new Set(S.values.typo_off || []);
+    off.has(b.dataset.kind) ? off.delete(b.dataset.kind) : off.add(b.dataset.kind);
+    setValue("typo_off", [...off]); renderTypoSwitches();
+  });
+  $("#fuzzy-pairs").addEventListener("click", e => {
+    const b = e.target.closest("[data-pair]"); if (!b) return;
+    const off = new Set(S.values.fuzzy_off || []);
+    off.has(b.dataset.pair) ? off.delete(b.dataset.pair) : off.add(b.dataset.pair);
+    setValue("fuzzy_off", [...off]); renderTypoSwitches();
+  });
+  $("#default-mode").addEventListener("click", e => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    setValue("default_mode", b.dataset.v); renderDefaultMode();
   });
   $("#mcp-enabled").addEventListener("change", e => { setValue("mcp_enabled", e.target.checked); $("#mcp-read-row").classList.toggle("off", !e.target.checked); });
   $("#mcp-read").addEventListener("change", e => setValue("mcp_read", e.target.checked));
@@ -533,6 +569,7 @@ function fillForm() {
   $("#symbols").checked = v.symbols;
   $("#spell-candidates").checked = v.spell_candidates;
   $("#spell-tab").checked = v.spell_tab;
+  renderTypoSwitches(); renderDefaultMode();
   renderSymbolCats();
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
