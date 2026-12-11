@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="settings.css">
 </head>
 <body>
+<div class="rz" aria-hidden="true"><i data-e="t"></i><i data-e="b"></i><i data-e="l"></i><i data-e="r"></i><i data-e="tl"></i><i data-e="tr"></i><i data-e="bl"></i><i data-e="br"></i></div>
 <div class="titlebar"><div class="drag pywebview-drag-region"></div>
   <button class="wc" id="wc-min" title="最小化"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
   <button class="wc" id="wc-max" title="最大化"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
@@ -154,7 +155,14 @@
         </div>
         <div class="row cats" id="symbol-cats"></div>
       </div>
-      <p class="note">注音打錯校正與模糊音的細項開關之後開放。</p>
+      <h3 class="sec">注音打錯校正<span>關掉的錯法就不會自動校正。常誤改的再關，關太多打錯就得自己刪掉重打</span></h3>
+      <div class="rows">
+        <div class="row cats" id="typo-kinds"></div>
+      </div>
+      <h3 class="sec">模糊音<span>分不清楚的音打哪個都可以；分得清楚的就關掉，比較不會誤改</span></h3>
+      <div class="rows">
+        <div class="row cats" id="fuzzy-pairs"></div>
+      </div>
     </section>
 
     <!-- 快捷鍵 -->
@@ -169,6 +177,13 @@
     <!-- 中英模式 -->
     <section class="page" id="page-modes">
       <header class="head"><div><h1>中英模式</h1><p class="lead">在某個程式切換過中英模式，下次在這個程式打字就從那個模式開始。</p></div></header>
+      <div class="rows">
+        <div class="row">
+          <div><b>沒切換過的程式</b><span>第一次在某個程式打字時用的模式</span></div>
+          <span class="seg" id="default-mode"><button data-v="zh">中文</button><button data-v="en">英數</button></span>
+        </div>
+      </div>
+      <h3 class="sec">各程式記住的模式</h3>
       <div class="table" id="modes"></div>
     </section>
 

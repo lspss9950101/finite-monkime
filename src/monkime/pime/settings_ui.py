@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import logging
 import os
 import sys
 import time
@@ -19,6 +20,9 @@ from pathlib import Path
 from .. import pipe
 from .modes import ModeMemory
 from ..symbols import CATEGORIES
+from ..typo import FUZZY_PAIRS, TYPO_KINDS
+
+log = logging.getLogger("monkime.settings_ui")
 from .settings import USER_KEYS, Settings, _valid, default_style, merge, read_file, update_file
 
 TITLE = "有限猴子輸入法 設定"
@@ -134,6 +138,8 @@ class JsApi:
             "style": self.preview_style(values), "modes": b.get_modes(), "progress": self.progress(),
             "dataDir": str(data_dir()),
             "symbolCategories": [[k, name, ex] for k, (name, ex) in CATEGORIES.items()],
+            "typoKinds": [[k, name, ex] for k, (name, ex) in TYPO_KINDS.items()],
+            "fuzzyPairs": [a + b for a, b in FUZZY_PAIRS],
         }
 
     def preview_style(self, values: dict) -> dict:
@@ -214,6 +220,13 @@ class JsApi:
         if self._window is not None:
             self._window.destroy()
 
+    def win_resize_start(self, edge: str) -> None:
+        """拖邊緣調整大小（無邊框視窗沒有原生邊框）：讓 Windows 進入一般的調整大小模式。"""
+        ht = RESIZE_HIT.get(edge)
+        if ht is None or self._window is None or getattr(self, "_maximized", False):
+            return
+        start_native_resize(self._window, ht)
+
     def open_folder(self) -> None:
         if sys.platform == "win32":
             os.startfile(data_dir())  # noqa: S606
@@ -267,6 +280,29 @@ def round_corners(window) -> None:
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
     except Exception:
         pass
+
+
+RESIZE_HIT = {"l": 10, "r": 11, "t": 12, "tl": 13, "tr": 14, "b": 15, "bl": 16, "br": 17}  # WM_NCHITTEST 的 HT*
+
+
+def start_native_resize(window, ht: int) -> None:
+    """在視窗的 UI 執行緒放開滑鼠擷取（WebView 拿著），再送 WM_NCLBUTTONDOWN：Windows 接手調整大小（會遵守最小尺寸）。"""
+    if sys.platform != "win32":
+        return
+    try:
+        from System import Action  # pythonnet（pywebview 的 WinForms 後端）
+
+        form = window.native
+        hwnd = int(form.Handle.ToInt64())
+        user32 = ctypes.windll.user32
+
+        def go() -> None:
+            user32.ReleaseCapture()
+            user32.SendMessageW(hwnd, 0x00A1, ht, 0)  # WM_NCLBUTTONDOWN
+
+        form.BeginInvoke(Action(go))
+    except Exception:
+        log.exception("調整視窗大小失敗")
 
 
 def focus_existing() -> bool:

@@ -29,3 +29,22 @@ def test_typo_scale_changes_engine_cost():
     e.typo_rate.scale = 0.5
     cheaper = min(s.cost for s in e.span_candidates(keys, 6) if s.text == "我們")
     assert cheaper < base
+
+
+def test_typo_options_turn_off_kinds_and_fuzzy():
+    from monkime import Dictionary, Engine
+
+    e = Engine(Dictionary.load())
+    keys = "su3cl3j3ap"  # 你好我們，我 少打 ㄛ
+    assert e.convert(keys)[0].text == "你好我們"
+    e.set_typo_options(off=["delete"])
+    assert e.convert(keys)[0].text != "你好我們"
+    e.set_typo_options()
+    assert e.convert(keys)[0].text == "你好我們"
+    # 模糊音：ㄣ／ㄥ 分得清楚就不校正
+    assert any(base == "ㄕㄥ" for base, _, _ in e.typos.corrections("ㄕㄣ"))
+    e.set_typo_options(fuzzy_off=["ㄣㄥ"])
+    assert not any(base == "ㄕㄥ" and d[0] == "sub" and {d[1], d[2]} == {"ㄣ", "ㄥ"} for base, _, d in e.typos.corrections("ㄕㄣ"))
+    # 聲調：關掉後單字清單也不列聲調校正
+    e.set_typo_options(off=["tone"])
+    assert all(c.typo[0][0] != "tone" for c in e.single_typo_candidates("2k6", 0, 3, limit=20))

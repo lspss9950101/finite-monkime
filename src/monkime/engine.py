@@ -133,6 +133,7 @@ class Engine:
         for bases, entries in dictionary.by_bases.items():
             if len(bases) == 1:
                 popularity[bases[0]] = max(popularity.get(bases[0], 0.0), max(e.freq for e in entries))
+        self._popularity = popularity
         self.typos = TypoTable(dictionary.syllables, popularity=popularity)
         from .symbols import SymbolTable
 
@@ -145,6 +146,19 @@ class Engine:
         self._memo_keys: str | None = None
         self._memo: dict = {}
         self.typo_rate = None  # typo.TypoRate：最近的打錯率 → 校正成本倍數；None 用固定的 config.typo_scale
+
+    def set_typo_options(self, off=(), fuzzy_off=()) -> None:
+        """設定的細項開關：關掉某些錯法、模糊音組合（重建校正表，約零點幾秒；沒變就不動）。"""
+        from dataclasses import replace
+
+        from .typo import TypoTable
+
+        off, fuzzy_off = frozenset(off), frozenset(fuzzy_off)
+        cfg = self.typos.config
+        if cfg.off == off and cfg.fuzzy_off == fuzzy_off:
+            return
+        self.typos = TypoTable(self.dict.syllables, replace(cfg, off=off, fuzzy_off=fuzzy_off), self._popularity)
+        self._memo_keys = None
 
     @property
     def typo_scale(self) -> float:
@@ -236,6 +250,7 @@ class Engine:
         typo_on = self.config.typo
         max_err = self.config.typo_max_per_word
         tone_cost = self.typos.config.tone
+        tone_on = "tone" not in self.typos.config.off
         scale = self.typo_scale
         knows = getattr(extra, "knows", None)
         best: dict[tuple[int, str], Segment] = {}
@@ -273,9 +288,10 @@ class Engine:
                     # 同一條路徑的固定成本都一樣，所以這就是這條路徑的前 cap 名
                     n_exact = n_wrong = 0
                     # 聲調打錯的校正：只在 2 字以上的詞、且還有校正額度時允許
-                    wrong_ok = typo_on and len(new_path) >= 2 and e_errs < max_err
+                    wrong_ok = typo_on and tone_on and len(new_path) >= 2 and e_errs < max_err
                     # 單字只允許「輕聲 ↔ 其他聲調」（的ˊ → 的˙、得˙ → 得ˊ）：虛詞最常這樣打錯，交給上下文決定
-                    neutral_ok = typo_on and len(new_path) == 1 and e_errs < max_err and self.config.neutral_tone_single
+                    neutral_ok = (typo_on and tone_on and len(new_path) == 1 and e_errs < max_err
+                                  and self.config.neutral_tone_single)
                     n_user = len(extra_words.get(bases, ())) if extra_words else 0
                     for idx, entry in enumerate(entries):
                         if cap is not None and idx >= n_user and n_exact >= cap and (n_wrong >= cap or not (wrong_ok or neutral_ok)):
@@ -557,6 +573,8 @@ class Engine:
                 wrong_tone = tone is not None and et and tone != et
                 if desc is None and not wrong_tone:
                     continue  # 照打的：一般候選已經有
+                if wrong_tone and "tone" in self.typos.config.off:
+                    continue
                 if desc is not None and wrong_tone:
                     continue  # 一個音節只校正一種錯
                 typo = (desc,) if desc is not None else (("tone", str(et), str(tone)),)
