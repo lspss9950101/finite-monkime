@@ -46,11 +46,13 @@ class Candidate:
 
 @dataclass(frozen=True, slots=True)
 class Constraint:
-    """解碼約束：[start, end) 必須是一個分段；text 不是 None 時連文字也固定。"""
+    """解碼約束：[start, end) 必須是一個分段；text 不是 None 時連文字也固定。
+    whole=False 是範圍約束：只要求 start、end 是分段邊界，中間可以是好幾個分段（Shift+方向選的範圍不是一個詞時）。"""
 
     start: int
     end: int
     text: str | None = None
+    whole: bool = True
 
 
 class Scorer(Protocol):
@@ -721,12 +723,18 @@ class Engine:
         beam = max(self.config.beam, n)
         size = len(keys)
 
-        # 約束：起點只能走指定的邊；約束內部的位置不能當節點
+        # 約束：起點只能走指定的邊；約束內部的位置不能當節點。
+        # 範圍約束（whole=False）只要求兩端是分段邊界，裡面怎麼斷由 lattice 決定
         forced: dict[int, Constraint] = {}
         blocked: set[int] = set()
+        cuts: set[int] = set()
         for c in constraints:
+            if not c.whole:
+                cuts.update((c.start, c.end))
+                continue
             forced[c.start] = c
             blocked.update(range(c.start + 1, c.end))
+        constraints = [c for c in constraints if c.whole]
         uncapped: dict[int, list[Segment]] = {}
         if forced:
             syl = self.syllable_edges(keys)
@@ -760,10 +768,13 @@ class Engine:
                         else "en" if c.text.isascii() else "user"
                     )
                     out = [Segment(c.start, c.end, c.text, kind, (), 0.0)]
+                if not out:  # 這段沒有任何詞（理論上不會）：照打的按鍵，整句至少轉得出來
+                    out = [Segment(c.start, c.end, keys[c.start : c.end], "raw", (), self.config.raw_cost)]
             else:
                 out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
                        if not any(c.start < s.end < c.end for c in constraints)
-                       and not any(s.start < c.start < s.end for c in constraints)]
+                       and not any(s.start < c.start < s.end for c in constraints)
+                       and not any(s.start < p < s.end for p in cuts)]
             for seg in out:
                 target = hyps[seg.end]
                 for text, (cost, chain) in current:

@@ -101,6 +101,20 @@ def _edit_distance(a: str, b: str) -> int:
     return prev[-1]
 
 
+def _select_span(session: Session, start: int, end: int) -> int | None:
+    """模擬 Shift+← 選 [start, end)：回傳按了幾下；選不到就 None（範圍還原成沒選）。"""
+    session._end_selection()
+    session._set_caret(end)
+    for presses in range(1, 40):
+        session.shrink()
+        sel = session.selection
+        if sel == (start, end):
+            return presses
+        if sel is None or sel[0] < start or sel[1] != end:
+            break
+    return None
+
+
 def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]]) -> SentenceResult:
     keys = "".join(k for _, k in units)
     for k in keys:
@@ -133,11 +147,14 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
             gave_up = True
             break
         if target_end != seg.end:
-            # Shift+← / Shift+→：每一下移到相鄰的可能終點（音節／詞邊界）
-            ends = session._boundaries_after(seg.start)
-            lo, hi = sorted((seg.end, target_end))
-            actions += max(1, sum(1 for e in ends if lo < e <= hi))
-            session._resize(target_end)
+            # 插入點放在正解那段後面，Shift+← 從最後一個字往左選到開頭（見 Session._select_move）
+            presses = _select_span(session, seg.start, target_end)
+            if presses is None:  # 字邊界對不上（理論上不會）：直接調整，照每個可能終點一下算
+                ends = session._boundaries_after(seg.start)
+                lo, hi = sorted((seg.end, target_end))
+                presses = max(1, sum(1 for e in ends if lo < e <= hi))
+                session._resize(target_end)
+            actions += presses
             session.cursor = seg.start
         session.open_candidates()
         actions += 1  # ↓ 打開

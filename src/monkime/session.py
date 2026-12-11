@@ -48,6 +48,19 @@ class View:
 
 
 @dataclass
+class _Selection:
+    """Shift+方向的選取：units 是開始選時的字邊界（按鍵位置），範圍是 [units[lo], units[hi])，
+    錨點（插入點前面那個字）是 [units[anchor], units[anchor + 1])，一定是範圍的一端。"""
+
+    keys: str
+    caret: int | None
+    units: list[int]
+    anchor: int
+    lo: int
+    hi: int
+
+
+@dataclass
 class Session:
     engine: Engine
     user: UserModel | None = None
@@ -73,6 +86,8 @@ class Session:
     _seg_snapshot: list[tuple[int, int, str]] | None = None  # 第一次改分段前的自動分段
     _resize_span: tuple[int, int] | None = None
     _n_reverted: int = 0  # 這句被換掉的校正（給 engine.typo_rate）
+    _sel: _Selection | None = None  # Shift+方向的選取（見 _select_move）
+    _phrase_parts: dict[str, list[Segment]] = field(default_factory=dict)  # 範圍候選（整段轉換）的各分段
     # 這個 session 的編號（使用者模型裡標點習慣的 session 層用）
     session_id: int = field(default_factory=lambda: next(_SESSION_IDS))
 
@@ -277,6 +292,7 @@ class Session:
         if i > 0:
             self.cursor = self.segments()[i - 1].start
             self.candidates = None
+            self._end_selection()
 
     def cursor_right(self) -> None:
         segs = self.segments()
@@ -284,6 +300,7 @@ class Session:
         if i + 1 < len(segs):
             self.cursor = segs[i + 1].start
             self.candidates = None
+            self._end_selection()
 
     def _resize(self, new_end: int) -> None:
         seg = self.current_segment()
@@ -314,27 +331,133 @@ class Session:
         }
         return sorted((natural if natural_only else set()) or ends)
 
+    # Shift+←／→：以插入點前面那個字為錨點選一段（錨點一定是範圍的一端）。
+    # 第一下先縮成錨點那個字；之後往一邊包，反方向先縮回錨點，再往另一邊包。
+    # 範圍不是一個詞也可以（範圍約束），↓ 列出整段的轉換。
+
     def shrink(self) -> None:
-        seg = self.current_segment()
-        if seg is None:
-            return
-        ends = [e for e in self._boundaries_after(seg.start) if e < seg.end]
-        if not ends:  # 沒有聲調鍵可以切（ㄨㄟㄓ 被當成「追」）：退回所有音節邊界
-            ends = [e for e in self._boundaries_after(seg.start, natural_only=False) if e < seg.end]
-        if ends:
-            self._resize(ends[-1])
+        """Shift+←（動作名稱沿用舊的，已自訂的按鍵照常有效）。"""
+        self._select_move(-1)
 
     def extend(self) -> None:
-        seg = self.current_segment()
-        if seg is None:
-            return
-        ends = [e for e in self._boundaries_after(seg.start) if e > seg.end]
-        if ends:
-            self._resize(ends[0])
+        """Shift+→。"""
+        self._select_move(+1)
+
+    @property
+    def selection(self) -> tuple[int, int] | None:
+        """Shift+方向選的範圍（按鍵位置）；沒有在選就 None。"""
+        sel = self._active_selection()
+        return (sel.units[sel.lo], sel.units[sel.hi]) if sel is not None else None
+
+    def _active_selection(self) -> _Selection | None:
+        sel = self._sel
+        if sel is None or sel.keys != self.keys or sel.caret != self.caret:  # 打字、刪字、移動插入點就結束
+            return None
+        return sel
+
+    def _select_units(self) -> list[int]:
+        """選取一次移動一個字：中文一個音節、英文與程式碼片段整段。校正過的單一音節（ㄨㄟㄓ 被當成「追」）
+        另外加上裡面可能的音節邊界，才切得開。"""
+        bounds = set(self.units())
+        # 自然邊界（聲調鍵、非注音鍵之後）：有打聲調時就是字的邊界；目前的轉換切錯音節時，正解的邊界才選得到
+        bounds.update(p for p in range(1, len(self.keys))
+                      if self.keys[p - 1] in KEY_TO_TONE or self.keys[p - 1] not in KEY_TO_SYMBOL)
+        for seg in self.segments():
+            if seg.kind != "zh" or len(seg.reading) != 1:
+                continue
+            typed = "".join(KEY_TO_SYMBOL.get(k, "") for k in self.keys[seg.start : seg.end])
+            if seg.typo or typed != seg.reading[0].rstrip("ˉˊˇˋ˙"):  # 校正過、或打的順序不同
+                bounds.update(e for e in self._boundaries_after(seg.start, natural_only=False) if seg.start < e < seg.end)
+        return sorted(bounds)
+
+    def _select_move(self, d: int) -> None:
+        sel = self._active_selection()
+        if sel is None:
+            units = self._select_units()
+            if len(units) < 2:
+                return
+            caret = self.caret_pos()
+            a = max((i for i in range(len(units) - 1) if units[i] < caret), default=0)
+            sel = self._sel = _Selection(self.keys, self.caret, units, a, a, a + 1)
+            seg = self.current_segment()
+            if seg is None or (seg.start, seg.end) != (units[a], units[a + 1]):
+                self._apply_selection(sel)  # 第一下：先縮成選中的那個字
+                return
+        if d < 0:
+            if sel.hi > sel.anchor + 1:
+                sel.hi -= 1
+            elif sel.lo > 0:
+                sel.lo -= 1
+            else:
+                return
+        else:
+            if sel.lo < sel.anchor:
+                sel.lo += 1
+            elif sel.hi < len(sel.units) - 1:
+                sel.hi += 1
+            else:
+                return
+        self._apply_selection(sel)
+
+    def _apply_selection(self, sel: _Selection) -> None:
+        lo, hi = sel.units[sel.lo], sel.units[sel.hi]
+        # 有詞剛好蓋住就當一個分段（像以前調整分段長度）；沒有就只固定兩端，裡面交給 lattice
+        whole = any(s.kind != "raw" for s in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user))
+        self._rep.resizes += 1
+        if self._seg_snapshot is None:
+            self._seg_snapshot = [(g.start, g.end, g.text) for g in self.segments()]
+        span = (lo, hi) if self._resize_span is None else (min(lo, self._resize_span[0]), max(hi, self._resize_span[1]))
+        self._resize_span = span
+        self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [
+            Constraint(lo, hi, None, whole=whole)
+        ]
+        self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi}
+        self.cursor = lo
+        self._changed()
+
+    def _end_selection(self) -> None:
+        self._sel = None
 
     # ---- 選字 ----
 
+    def _range_segments(self) -> list[Segment] | None:
+        """選取範圍裡的分段；範圍剛好是一個分段（或沒在選）時 None，照一般的分段選字。"""
+        rng = self.selection
+        if rng is None:
+            return None
+        inside = [s for s in self.segments() if s.start >= rng[0] and s.end <= rng[1]]
+        return inside if len(inside) > 1 else None
+
+    def _open_range(self, lo: int, hi: int, inside: list[Segment]) -> None:
+        """範圍不是一個詞：列出剛好蓋住的詞，再列這段的整句轉換（kind="phrase"，選了拆回各分段固定）。"""
+        prev = self._prev_of(inside[0])
+        cands = [s for s in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user, prev=prev)
+                 if s.kind != "raw"]
+        have = {c.text for c in cands}
+        self._phrase_parts = {}
+        current = "".join(s.text for s in inside)
+        options = [(current, inside)] + [
+            (c.text, [replace(s, start=s.start + lo, end=s.end + lo) for s in c.segments])
+            for c in self.engine.convert(self.keys[lo:hi], n=PAGE_SIZE, scorer=self.user, prev=prev)
+        ]
+        phrases = []
+        for text, parts in options:
+            if text in have:
+                continue
+            have.add(text)
+            self._phrase_parts[text] = parts
+            phrases.append(Segment(lo, hi, text, "phrase", tuple(r for s in parts for r in s.reading)))
+        raw = self.keys[lo:hi]
+        if raw.strip() and raw not in have:
+            phrases.insert(min(8, len(phrases)), Segment(lo, hi, raw, "raw"))
+        self.candidates = phrases + cands  # 目前的轉換在第一個
+        self.highlight = 0
+
     def open_candidates(self) -> None:
+        inside = self._range_segments()
+        if inside is not None:
+            self._open_range(inside[0].start, inside[-1].end, inside)
+            return
         seg = self.current_segment()
         if seg is None:
             return
@@ -446,6 +569,10 @@ class Session:
         if not self.candidates or not (0 <= index < len(self.candidates)):
             return
         chosen = self.candidates[index]
+        if chosen.kind == "phrase":
+            self._select_phrase(index, chosen)
+            return
+        self._end_selection()
         prev = self._prev_of(chosen)
         self._note_pick(index, chosen)
         # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段。選符號、注音不算（想要 🐎 不代表「馬」錯）
@@ -461,6 +588,27 @@ class Session:
         self.cursor = chosen.start
         if self.caret is not None:  # 插入點移到選好的那段後面（還是同一段被選著）
             self._set_caret(chosen.end)
+        self._changed()
+
+    def _select_phrase(self, index: int, chosen: Segment) -> None:
+        """選了範圍的整段轉換：拆回各分段，每段都當手選的固定下來。"""
+        parts = self._phrase_parts.get(chosen.text, [])
+        self._end_selection()
+        prev = self._prev_of(chosen)
+        self._note_pick(index, chosen)
+        lo, hi = chosen.start, chosen.end
+        texts = {(p.start, p.end, p.text) for p in parts}
+        for s in self.segments():
+            if s.end > lo and s.start < hi and (s.start, s.end) not in self.manual:
+                if (s.start, s.end, s.text) not in texts and s.kind not in ("space", "raw", "code"):
+                    self.rejected.append((prev, s))
+        self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [
+            Constraint(p.start, p.end, p.text) for p in parts
+        ]
+        self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(p.start, p.end) for p in parts}
+        self.cursor = lo
+        if self.caret is not None:
+            self._set_caret(hi)
         self._changed()
 
     def _note_pick(self, index: int, chosen: Segment) -> None:
@@ -695,6 +843,7 @@ class Session:
         self.rejected = []
         self.cursor = 0
         self.caret = None
+        self._sel = None
         self._changed()
 
     def cancel(self) -> None:

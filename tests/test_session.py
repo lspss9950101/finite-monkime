@@ -30,16 +30,66 @@ def test_constraint_forces_text(engine):
 
 def test_shrink_then_select(engine):
     s = typed(engine, KEYS_JIADIAN)
-    s.cursor = 3  # 「家電」
+    s.caret_left()  # 插入點在「家電」後面：選中的字是「電」
     assert s.current_segment().text == "家電"
-    s.shrink()
-    assert s.current_segment().end == 7  # 縮成單一音節 ㄐㄧㄚ
-    s.cursor_right()
+    s.shrink()  # 第一下 Shift+←：先縮成「電」
+    assert s.selection == (7, 11) and s.current_segment().start == 7
     s.open_candidates()
     idx = next(i for i, c in enumerate(s.candidates) if c.text == "店")
     s.select(idx)
-    assert [(x.start, x.end) for x in s.segments()] == [(0, 3), (3, 7), (7, 11), (11, 14)]
-    assert s.best.text.endswith("店的")
+    assert (7, 11, "店") in [(x.start, x.end, x.text) for x in s.segments()]
+    assert s.best.text == "這家店的"
+    assert s.selection is None  # 選完就結束選取
+
+
+def test_select_anchor_stays_an_end(engine):
+    """錨點（插入點前的字）一定是範圍的一端：往一邊包，反方向先縮回錨點，再往另一邊包。"""
+    s = typed(engine, KEYS_JIADIAN)
+    s.caret_left()  # 錨點「電」(7, 11)
+    steps = []
+    for op in "LLRRRL":
+        (s.shrink if op == "L" else s.extend)()
+        steps.append(s.selection)
+    assert steps == [(7, 11), (3, 11), (7, 11), (7, 14), (7, 14), (7, 11)]  # 右邊到底就不動
+    s.shrink()
+    s.shrink()
+    assert s.selection == (0, 11)
+    s.shrink()
+    assert s.selection == (0, 11)  # 左邊到底
+
+
+def test_select_first_press_on_single_char_moves_at_once(engine):
+    s = typed(engine, KEYS_JIADIAN)  # 插入點在最後：錨點「的」本來就是一個分段
+    s.shrink()
+    assert s.selection == (7, 14)
+
+
+def test_select_range_that_is_not_a_word(engine):
+    """範圍不是一個詞（這家電）：整句照常轉，選字清單是整段的轉換，選了拆回各分段固定。"""
+    s = typed(engine, KEYS_JIADIAN)
+    s.caret_left()
+    for _ in range(3):
+        s.shrink()
+    assert s.selection == (0, 11)
+    assert s.best.text.endswith("的")
+    s.open_candidates()
+    texts = [c.text for c in s.candidates]
+    assert texts[0] == s.best.text[:3] and "這家店" in texts
+    s.select(texts.index("這家店"))
+    assert s.best.text == "這家店的"
+    assert all((x.start, x.end) in s.manual for x in s.segments()[:-1])
+    s.commit()
+
+
+def test_selection_ends_when_typing_or_moving(engine):
+    s = typed(engine, KEYS_JIADIAN)
+    s.shrink()
+    assert s.selection is not None
+    s.caret_left()
+    assert s.selection is None
+    s.shrink()
+    s.type("j")
+    assert s.selection is None
 
 
 def test_select_records_rejected(engine):

@@ -5,7 +5,8 @@
 
 按鍵對應（DESIGN.md「快捷鍵」）：
 - 組字中：Enter 送出、Ctrl+Enter 送出並存成使用者詞、Esc 關閉候選／清空、Backspace、
-  ←/→ 在分段間移動、Shift+←/→ 縮短／延長分段、↓ 開啟候選、Tab 中文 <-> 原始英文
+  ←/→ 在分段間移動、Shift+←/→ 以插入點前的字為一端往左／右選一段（第一下先縮成那個字）、↓ 開啟候選、
+  Tab 中文 <-> 原始英文
 - 候選中：1–9 選字、↑/↓ 移動反白、←/→ 或 PageUp/PageDown 換頁、Enter／空白 選反白的、
   Ctrl+Delete 忘記這個學到的詞、其他字元：關閉候選後照常輸入
 - 按住 Alt（組字中）：跳出目前分段的候選；按住時 1–9／方向鍵移動反白，放開即確定（沒移動過 = 取消）
@@ -581,8 +582,14 @@ class MonkimeService:
         self._reply["compositionCursor"] = s.caret_text_pos()
         # 目前分段（主題色底，需要 finite-monkime 版的 PIME DLL）：剛打的字也是被選著的那段
         if segs:
-            start = len(render(segs[:idx], s.keys, policy))
-            end = len(render(segs[: idx + 1], s.keys, policy))
+            first = last = idx
+            rng = s.selection  # Shift+方向選的範圍可能是好幾個分段：整段反白
+            if rng is not None:
+                inside = [i for i, g in enumerate(segs) if g.start >= rng[0] and g.end <= rng[1]]
+                if inside:
+                    first, last = inside[0], inside[-1]
+            start = len(render(segs[:first], s.keys, policy))
+            end = len(render(segs[: last + 1], s.keys, policy))
             self._reply["compositionHighlight"] = [min(start, len(text)), min(end, len(text))]
         if s.candidates:
             if self._window != "cands":

@@ -388,3 +388,17 @@ def test_style_overrides_merge_into_defaults(tmp_path):
     assert sty["light"]["targetBg"] == "#279165" and sty["padX"] == 10  # 其他維持預設
     ref = _json.loads((tmp_path / "settings.reference.json").read_text(encoding="utf-8"))
     assert ref["style"]["radius"] == 8
+
+
+def test_shift_arrows_select_range_from_anchor(svc):
+    """Shift+←／→：插入點前的字是一端，第一下先縮成那個字，再往左包；反白蓋住整個範圍（可以跨好幾個分段）。"""
+    type_keys(svc, "5k4ru8 2u042k7")  # 這家電的
+    press(svc, ev(VK_LEFT))  # 插入點在「家電」後面
+    _, r = press(svc, ev(VK_LEFT, down=(VK_SHIFT,)))
+    assert r["compositionHighlight"] == [2, 3]  # 只剩「電」
+    for _ in range(2):
+        _, r = press(svc, ev(VK_LEFT, down=(VK_SHIFT,)))
+    assert r["compositionHighlight"] == [0, 3]  # 這家電（不是一個詞）
+    assert r["compositionString"].endswith("的")
+    _, r = press(svc, ev(VK_DOWN))
+    assert r["showCandidates"] and "這家店" in r["candidateList"]

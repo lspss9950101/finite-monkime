@@ -62,8 +62,9 @@ ACTIONS: tuple[Action, ...] = (
     Action("caret_char_right", "compose", "游標往後一個字", ("Ctrl+Right",)),
     Action("caret_home", "compose", "游標到開頭", ("Home",)),
     Action("caret_end", "compose", "游標到結尾", ("End",)),
-    Action("shrink", "compose", "分段縮短", ("Shift+Left",)),
-    Action("extend", "compose", "分段加長", ("Shift+Right",)),
+    # 動作名稱沿用（已自訂的按鍵照常有效）；行為是以插入點前的字為一端選一段（Session._select_move）
+    Action("shrink", "compose", "往左選", ("Shift+Left",)),
+    Action("extend", "compose", "往右選", ("Shift+Right",)),
     Action("open_candidates", "compose", "打開候選", ("Down",)),
     Action("toggle_raw", "compose", "換回原本按的鍵", ("Tab",)),
     Action("cand_next", "cand", "下一個候選", ("Down",)),
