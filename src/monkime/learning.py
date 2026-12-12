@@ -14,7 +14,8 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .dictionary import Entry
@@ -70,8 +71,11 @@ class LearnConfig:
     manual_weight: float = 3.0  # picked by the user themselves
     accept_weight: float = 0.3  # an automatic result accepted as-is
     reject_weight: float = 2.0  # an automatic result that was changed
-    uni_scale: float = 1.2  # bonus = scale * log(1 + effective count)
-    bi_scale: float = 2.0
+    # The user's counts and the general frequencies are combined as a Dirichlet prior (see UserModel._gain): how many words of typing the general
+    # frequencies are worth. Flat around the best: 5000-40000 and 10-300 differ by less than 0.5 points of sentence accuracy
+    prior_words: float = 10000.0
+    prior_after: float = 100.0  # the same for "this word after that word"; its prior is the user's own frequency of the word
+    bi_scale: float = 2.0  # punctuation after a word: bonus = scale * log(1 + effective count)
     neg_bi_scale: float = 2.5  # rejected under the same preceding text
     neg_uni_scale: float = 0.8  # regardless of preceding text; weaker
     ctx_weight: float = 1.0  # how many more times the counts in the same context (window title) count
@@ -95,6 +99,12 @@ class LearnConfig:
     punct_scale: float = 2.0
     punct_session_weight: float = 2.0
     term_boost: float = 5.0  # a project term costs up to this much less where its project is relevant (topics.py)
+
+    @classmethod
+    def from_saved(cls, data: dict) -> LearnConfig:
+        """Settings saved by another version: what is not known here is ignored."""
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 Scope = tuple[str, str]  # (program, context)
@@ -175,6 +185,7 @@ class UserModel:
 
     def __init__(self, config: LearnConfig | None = None):
         self.config = config or LearnConfig()
+        self.general: Callable[[str], float | None] | None = None  # -log P of a word in general text, None if it is not listed (Engine.general_cost)
         self.clock = 0.0
         self.decay = 0.5 ** (1.0 / self.config.half_life)
         self.uni = Decayed()
@@ -342,12 +353,26 @@ class UserModel:
         ):
             return -typo
         cfg = self.config
-        bonus = cfg.uni_scale * math.log1p(self._effective(self.uni, seg.text))
+        bonus = self._gain(prev, seg)
         if prev is not None:
-            bonus += cfg.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
             bonus -= cfg.neg_bi_scale * math.log1p(self._effective(self.neg_bi, (prev, seg.text)))
         bonus -= cfg.neg_uni_scale * math.log1p(self._effective(self.neg_uni, seg.text))
         return -bonus - typo
+
+    def _gain(self, prev: str | None, seg: Segment) -> float:
+        """How much likelier the word is for this user than in general: log P(word | prev, what the user typed) - log P(word).
+
+        P(word) = (count + A * general) / (total + A); P(word | prev) = (count after prev + B * P(word)) / (total after prev + B), A and B from the config.
+        So typing a rare word once says a lot about the user, typing a common one hardly anything. The totals are left out: they are the same for
+        every word at a place, and including them made no difference."""
+        n = self._effective(self.uni, seg.text)
+        after = self._effective(self.bi, (prev, seg.text)) if prev is not None else 0.0
+        if n <= 0 and after <= 0:
+            return 0.0
+        cost = self.general(seg.text) if self.general is not None else None
+        general = math.exp(-(cost if cost is not None else max(0.5, seg.cost - seg.typo_cost)))
+        own = general + n / self.config.prior_words
+        return math.log(own / general) + math.log1p(after / (self.config.prior_after * own))
 
     def _punct_count(self, key: tuple) -> float:
         n = self._effective(self.punct, key)
@@ -828,7 +853,7 @@ class UserModel:
 
     @classmethod
     def from_json(cls, data: dict) -> UserModel:
-        m = cls(LearnConfig(**data["config"]))
+        m = cls(LearnConfig.from_saved(data["config"]))
         m.clock = data["clock"]
         for name, rows in data["tables"].items():
             t: Decayed = getattr(m, name)

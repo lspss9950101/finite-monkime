@@ -94,7 +94,7 @@ class UserStore:
         meta = {name: json.loads(value) for name, value in rows}
         if "clock" not in meta:
             return None
-        m = UserModel(LearnConfig(**meta["config"]))
+        m = UserModel(LearnConfig.from_saved(meta["config"]))
         m.clock = meta["clock"]
         for tbl, key, app, ctx, v, t in db.execute("SELECT tbl, key, app, ctx, v, t FROM cells"):
             table: Decayed | None = getattr(m, tbl, None)

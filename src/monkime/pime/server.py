@@ -93,9 +93,10 @@ class Shared:
     def replace_user(self, new: UserModel) -> None:
         """Replace the whole user model (import, restore, reset). Contents are replaced in place: all Sessions hold the same object."""
         version = self.user.version + 1 + new.version  # always increases, so the engine cache is invalidated
-        scope, history_on = self.user.scope, self.user.history_on
+        scope, history_on, general = self.user.scope, self.user.history_on, self.user.general
         self.user.__dict__.update(new.__dict__)
         self.user.version = version
+        self.user.general = general
         self.sync_words()
         self.user.scope, self.user.history_on = scope, history_on
         self.undone.clear()

@@ -781,6 +781,11 @@ class Engine:
             return 0.0
         return self.config.punct_final_bonus
 
+    def general_cost(self, word: str) -> float | None:
+        """-log P of a dictionary word in general text."""
+        freq = self.dict.word_freq.get(word)
+        return None if freq is None else self.dict.cost(freq)
+
     def _join_neighbours(self, outs: list, before: str, after: str, scorer: Scorer | None) -> None:
         """A word typed in two parts: the part already in the document plus this segment is a known word -> the segment costs
         join_weight of what one word saves over two. Measured on cut sentences: DESIGN.md, 「接上前後文」."""

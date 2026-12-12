@@ -122,6 +122,10 @@ class Session:
     # number of this session (for the session layer of punctuation habits in the user model)
     session_id: int = field(default_factory=lambda: next(_SESSION_IDS))
 
+    def __post_init__(self) -> None:
+        if self.user is not None and self.user.general is None:
+            self.user.general = self.engine.general_cost
+
     # ---- Queries ----
 
     @property
