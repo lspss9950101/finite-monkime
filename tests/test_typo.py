@@ -59,11 +59,11 @@ def test_project_scan_and_english_words(tmp_path):
     assert split_identifier("askRate_v2Scale") == ["ask", "rate", "v", "2", "scale"] or "scale" in split_identifier("askRate_v2Scale")
     assert "typinglog" in split_identifier("typinglog.py".split(".")[0])
     (tmp_path / "pime").mkdir()
-    (tmp_path / "pime" / "askrate.py").write_text("class AskPolicy:\n    def consider(self): ...\n", encoding="utf-8")
+    (tmp_path / "pime" / "askrate.py").write_text("class AskPolicy:\n    def consider(self): ...\n    def reranker(self): ...\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     words = scan_words(tmp_path)
-    assert {"pime", "askrate", "policy", "consider"} <= set(words)
+    assert set(words) == {"pime", "askrate", "reranker"}  # not the everyday words ask, policy, consider
     e = Engine(Dictionary.load(), EnglishLexicon.load())
     e.set_project_words(["pime", "dll"])
     from monkime.learning import UserModel

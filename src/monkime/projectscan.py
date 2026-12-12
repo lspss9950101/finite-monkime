@@ -21,6 +21,9 @@ DEF = re.compile(
     r"\b(?:def|class|function|fn|func|struct|enum|interface|trait|type|impl|module|namespace)\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
 WORD = re.compile(r"^[a-z][a-z0-9]{2,23}$")
+# Everyday words (save, user, text; most names in code are made of them) are left out: without them the conversion is the same, and
+# completion offers a wrong word less than half as often. -log P in the English word list; rarer ones (dll, syllable) and unlisted ones stay
+COMMON_COST = 12.0
 MAX_FILES = 3000
 MAX_BYTES = 200_000
 
@@ -49,7 +52,7 @@ def git_files(project: Path) -> list[str]:
 
 
 def scan_words(project: Path, limit: int = 2000) -> list[str]:
-    """Project English words sorted by occurrence count (at most limit). Returns an empty list if this is not a git project."""
+    """Project English words sorted by occurrence count (at most limit), without everyday words. Returns an empty list if this is not a git project."""
     counts: Counter[str] = Counter()
     files = git_files(project)[:MAX_FILES]
     root = project.resolve()
@@ -67,5 +70,10 @@ def scan_words(project: Path, limit: int = 2000) -> list[str]:
             for name in DEF.findall(text):
                 for w in split_identifier(name):
                     counts[w] += 1
-    words = [w for w, _ in counts.most_common() if WORD.match(w)]
+    if not counts:
+        return []
+    from .english import EnglishLexicon
+
+    english = EnglishLexicon.load()
+    words = [w for w, _ in counts.most_common() if WORD.match(w) and ((cost := english.cost(w)) is None or cost > COMMON_COST)]
     return words[:limit]
