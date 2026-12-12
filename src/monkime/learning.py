@@ -21,7 +21,7 @@ from pathlib import Path
 from .dictionary import Entry
 from .engine import Segment
 from .spacing import SpacingPolicy, find_boundaries
-from .topics import ACTIVE, Topics
+from .topics import ACTIVE, MIN_TERMS, Topics
 from .wordscore import WordScore
 
 # segment kinds that are not learned
@@ -98,7 +98,7 @@ class LearnConfig:
     # Punctuation full / half width: bonus = scale * (log(1 + this form) - log(1 + the other form)); the session's counts are multiplied again
     punct_scale: float = 2.0
     punct_session_weight: float = 2.0
-    term_boost: float = 5.0  # a project term costs up to this much less where its project is relevant (topics.py)
+    term_prior: float = 0.01  # where a project is relevant, this share of the words is expected to come from its terms (topics.py)
 
     @classmethod
     def from_saved(cls, data: dict) -> LearnConfig:
@@ -256,16 +256,17 @@ class UserModel:
         return word not in self.term_owned or self.relevance(word)[0] >= ACTIVE
 
     def relevance(self, word: str) -> tuple[float, float]:
-        """Of a project term in this window: Topics.boost."""
+        """Of a project term in this window: Topics.source."""
         if self._relevance[0] != self.version:
             self._relevance = (self.version, {})
         memo = self._relevance[1]
         r = memo.get(word)
         if r is None:
             if word in self.topics.terms:
-                r = self.topics.boost(word, self.window, self.clock, self.projects)
+                r = self.topics.source(word, self.window, self.clock, self.projects)
             else:  # saved by an earlier version, not synced since
-                r = (float(bool(self.term_sources.get(word, set()) & self.projects)),) * 2
+                here = float(bool(self.term_sources.get(word, set()) & self.projects))
+                r = here, here / MIN_TERMS
             memo[word] = r
         return r
 
@@ -344,34 +345,34 @@ class UserModel:
             return out
         t = seg.text
         typo = self._typo_bonus(seg) if seg.typo else 0.0
-        if t in self.term_sources and seg.kind != "en":
-            typo += self.config.term_boost * self.relevance(t)[1]
+        term = self.config.term_prior * self.relevance(t)[1] if t in self.term_sources and seg.kind != "en" else 0.0
         # fast path: most words the user has never learned
         if (
-            not self.uni.data.get(t) and not self.neg_uni.data.get(t)
+            not term and not self.uni.data.get(t) and not self.neg_uni.data.get(t)
             and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
         ):
             return -typo
         cfg = self.config
-        bonus = self._gain(prev, seg)
+        bonus = self._gain(prev, seg, term)
         if prev is not None:
             bonus -= cfg.neg_bi_scale * math.log1p(self._effective(self.neg_bi, (prev, seg.text)))
         bonus -= cfg.neg_uni_scale * math.log1p(self._effective(self.neg_uni, seg.text))
         return -bonus - typo
 
-    def _gain(self, prev: str | None, seg: Segment) -> float:
+    def _gain(self, prev: str | None, seg: Segment, term: float = 0.0) -> float:
         """How much likelier the word is for this user than in general: log P(word | prev, what the user typed) - log P(word).
 
         P(word) = (count + A * general) / (total + A); P(word | prev) = (count after prev + B * P(word)) / (total after prev + B), A and B from the config.
         So typing a rare word once says a lot about the user, typing a common one hardly anything. The totals are left out: they are the same for
-        every word at a place, and including them made no difference."""
+        every word at a place, and including them made no difference.
+        term: probability that it is typed as a term of a project; added to the general probability (two sources of words)."""
         n = self._effective(self.uni, seg.text)
         after = self._effective(self.bi, (prev, seg.text)) if prev is not None else 0.0
-        if n <= 0 and after <= 0:
+        if n <= 0 and after <= 0 and not term:
             return 0.0
         cost = self.general(seg.text) if self.general is not None else None
         general = math.exp(-(cost if cost is not None else max(0.5, seg.cost - seg.typo_cost)))
-        own = general + n / self.config.prior_words
+        own = general + term + n / self.config.prior_words
         return math.log(own / general) + math.log1p(after / (self.config.prior_after * own))
 
     def _punct_count(self, key: tuple) -> float:

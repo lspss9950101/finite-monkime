@@ -179,7 +179,8 @@ def test_tools_with_categories(api, tmp_path):  # noqa: F811
     assert u.topics.terms["候選視窗"] == {pid: ["介面", "選字"]}
     assert "- 選字：候選清單" in tool(b, "list_terms")[0] and "候選視窗 = 選字窗" in tool(b, "list_terms", category="選字")[0]
     assert tool(b, "list_terms", category="沒有")[1] and tool(b, "add_terms", terms=["猴子"], category="../x", category_description="x")[1]
-    assert "- 選字: 候選清單" in rpc(b, "initialize")["result"]["instructions"]
+    text = rpc(b, "initialize")["result"]["instructions"]
+    assert "- 選字: 候選清單" in text and "alias" in text and "typing mistake" in text
 
 
 def test_general_frequency_reaches_the_model(api):  # noqa: F811

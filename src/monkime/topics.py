@@ -12,7 +12,7 @@ Together with the prior this gives P(project | what was typed lately); projects 
 Evidence halves every HALF_COMMITS commits and every HALF_SECONDS seconds. An agent that has registered for the project in this window
 (pime/agents.py) makes it certain from the start. Within a project, a category whose terms were typed is ahead of the others.
 
-Relevance (0 to 1) only ever makes terms cheaper (LearnConfig.term_boost). Making the terms of irrelevant projects more expensive was measured and
+Relevance (0 to 1) only ever makes terms cheaper: the project is a second source of words next to general text (UserModel._gain). Making the terms of irrelevant projects more expensive was measured and
 is worse than leaving them alone (DESIGN.md), and a term that can always be typed is also how a project gets noticed without an agent.
 
 The evidence is kept in memory only; what is saved are the terms, their topics and aliases.
@@ -122,13 +122,15 @@ class Topics:
         share = odds[project] / (1.0 + sum(odds.values()))
         return share * (1.0 - 0.5 * math.exp(-self._evidence(heat, topic, clock, now)))
 
-    def boost(self, word: str, window: object, clock: float, agents: frozenset[str] = frozenset()) -> tuple[float, float]:
-        """(relevance, relevance times how particular the word is to the project (0..1)); the best of its topics."""
-        best = (0.0, 0.0)
+    def source(self, word: str, window: object, clock: float, agents: frozenset[str] = frozenset()) -> tuple[float, float]:
+        """(relevance of its best topic, P(word | a term is typed here)): every project counts by how probable it is, its terms are equally frequent."""
+        best = chance = 0.0
+        sizes = self._indexed()[0]
         for p, cats in self.terms.get(word, {}).items():
             r = max(self.level((p, c), window, clock, agents) for c in cats)
-            best = max(best, (r, r * max(0.0, self.weight(word, p)) / MAX_WEIGHT))
-        return best
+            best = max(best, r)
+            chance += r / max(sizes[p], MIN_TERMS)
+        return best, chance
 
     def found(self, text: str) -> list[str]:
         """The terms in a text; inside a longer term a shorter one does not count."""

@@ -277,7 +277,11 @@ class Bridge:
     def instructions(self) -> str:
         text = (
             "The user types Chinese with the finite-monkime Bopomofo input method. When this project "
-            "uses terms a general dictionary may lack (mostly Chinese), teach them with add_terms."
+            "uses terms a general dictionary may lack (mostly Chinese), teach them with add_terms. "
+            "Keep the list up to date as you work, without asking (the files are in the project, so the user sees the changes in git): "
+            "when the user mentions a name of something in this project that is not on the list, add it; if it is another way to say "
+            "a term on the list, add it as an alias of that term; if it is a typing mistake, do not add it; when something is renamed "
+            "or removed, remove its old name. Only names particular to this project: no everyday words, nothing private, no whole sentences."
         )
         try:
             index = self.files.index()
