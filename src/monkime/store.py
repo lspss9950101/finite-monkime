@@ -130,6 +130,7 @@ class UserStore:
         with db:  # transaction
             if full:
                 db.execute("DELETE FROM cells")
+                db.execute("DELETE FROM history")  # of the model that was replaced: undoing it would take away from the new one
             for name in TABLE_NAMES:
                 table: Decayed = getattr(m, name)
                 keys = list(table.data) if full else list(table.dirty)

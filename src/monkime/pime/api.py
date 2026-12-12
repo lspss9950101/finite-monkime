@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING
 
 from .. import __version__
 from ..bopomofo import parse_syllable
-from ..termfiles import valid_category
+from ..termfiles import MAX_TERMS, valid_category
 from ..learning import UserModel, is_english_word
 from ..store import load_file
 from .dll import dll_kinds
@@ -298,8 +298,8 @@ class Api:
         """[(word, reading, error, {"categories", "alias_of"})]"""
         if not isinstance(project, str) or not project.strip():
             raise ApiError("project 要是專案名稱或路徑")
-        if not isinstance(terms, list) or len(terms) > 2000:
-            raise ApiError("terms 要是陣列（最多 2000 個）")
+        if not isinstance(terms, list) or len(terms) > MAX_TERMS:
+            raise ApiError(f"terms 要是陣列（最多 {MAX_TERMS} 個）")
         out = []
         for t in terms:
             if isinstance(t, str):
@@ -449,6 +449,14 @@ class Api:
         if not self.shared.maybe_save(force=True):
             raise ApiError("已經套用，但還沒能寫進檔案（磁碟滿了或檔案被鎖住？）。輸入法會自動再試")
 
+    def _snapshot(self, reason: str) -> Path:
+        """The backup before the learning data is replaced: with everything learned so far, also what is still only in memory."""
+        store = self._store()
+        self.shared.dirty = True
+        if not self.shared.maybe_save(force=True):
+            raise ApiError("最近學到的還沒能寫進檔案（磁碟滿了或檔案被鎖住？），所以先不動學習資料")
+        return store.snapshot(reason)
+
     def _flush_history(self) -> None:
         """Write records still in memory to the database first."""
         if self.shared.user.history_new:
@@ -482,7 +490,7 @@ class Api:
             new = load_file(p)
         except Exception as e:
             raise ApiError(f"讀不了 {p.name}：{e}") from None
-        snap = self._store().snapshot("import")
+        snap = self._snapshot("import")
         self.shared.replace_user(new)
         self._save()
         return {"backup": snap.name}
@@ -505,7 +513,7 @@ class Api:
             new = load_file(p)
         except Exception as e:
             raise ApiError(f"備份讀不了：{e}") from None
-        snap = store.snapshot("restore")
+        snap = self._snapshot("restore")
         self.shared.replace_user(new)
         self._save()
         return {"backup": snap.name}
@@ -517,7 +525,7 @@ class Api:
             rows = textlearn.check(result)
         except (TypeError, ValueError, KeyError) as e:
             raise ApiError(f"分析結果的格式不對：{e}") from None
-        snap = self._store().snapshot("learn")
+        snap = self._snapshot("learn")
         out = textlearn.apply(self.shared.user, rows, self.server.word_ask.worth, frozenset(skip or ()))
         self.shared.sync_words()
         self.shared.dirty = True
@@ -527,7 +535,7 @@ class Api:
     def data_reset(self, confirm: str = "") -> dict:
         if confirm != "reset":
             raise ApiError('要清空學習資料，請帶 confirm="reset"')
-        snap = self._store().snapshot("reset")
+        snap = self._snapshot("reset")
         self.shared.replace_user(UserModel(self.shared.user.config))
         self._save()
         return {"backup": snap.name}

@@ -22,6 +22,7 @@ from pathlib import Path
 FOLDER = Path(".monkime")
 INDEX = FOLDER / "index.md"
 PLAIN = FOLDER / "terms.txt"
+MAX_TERMS = 2000  # in one request to the input method
 HEADER = "# finite-monkime 專案用詞：一行一個詞；讀音可省略，要給的話用 Tab 隔開（例：猴子\tㄏㄡˊ ㄗ˙）；同一個東西的其他說法寫在 = 後面，用逗號分開\n"
 INDEX_HEADER = "# 專案用詞的分類（finite-monkime）\n\n每個分類的詞在 terms/<分類>.txt。一行一個分類：「- 分類：什麼時候會用到這些詞」\n\n"
 _LINE = re.compile(r"^\s*[-*]\s*(.+?)\s*[：:]\s*(.*?)\s*$")
@@ -57,18 +58,22 @@ def parse_term(line: str) -> Term | None:
     return Term(word, " ".join(reading.split()), aliases)
 
 
-def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8-sig") if path.exists() else ""
-
-
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
 class TermFiles:
     def __init__(self, project: Path):
         self.project = project
+
+    def _inside(self, path: Path) -> Path:
+        """A cloned project can contain links: never read or write outside of it."""
+        if not path.resolve().is_relative_to(self.project.resolve()):
+            raise PermissionError(f"{path.relative_to(self.project).as_posix()} 是指到專案外面的連結，所以不讀也不寫")
+        return path
+
+    def _read(self, path: Path) -> str:
+        return self._inside(path).read_text(encoding="utf-8-sig") if path.exists() else ""
+
+    def _write(self, path: Path, text: str) -> None:
+        self._inside(path).parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
     def path(self, category: str) -> Path:
         if not category:
@@ -79,8 +84,8 @@ class TermFiles:
 
     def index(self) -> dict[str, str]:
         """Category -> description; categories that only have a file come last, without one."""
-        out = {m[1]: m[2] for line in _read(self.project / INDEX).splitlines() if (m := _LINE.match(line)) and valid_category(m[1])}
-        folder = self.project / FOLDER / "terms"
+        out = {m[1]: m[2] for line in self._read(self.project / INDEX).splitlines() if (m := _LINE.match(line)) and valid_category(m[1])}
+        folder = self._inside(self.project / FOLDER / "terms")
         for f in sorted(folder.glob("*.txt")) if folder.is_dir() else ():
             if valid_category(f.stem):
                 out.setdefault(f.stem, "")
@@ -88,7 +93,7 @@ class TermFiles:
 
     def read(self, category: str) -> list[Term]:
         found: dict[str, Term] = {}
-        for line in _read(self.path(category)).splitlines():
+        for line in self._read(self.path(category)).splitlines():
             t = parse_term(line)
             if t is None:
                 continue
@@ -134,7 +139,7 @@ class TermFiles:
         """Add a category to the index or change its description; everything else in the file stays."""
         self.path(category)  # checks the name
         line = f"- {category}：{' '.join(text.split())}"
-        lines = (_read(self.project / INDEX) or INDEX_HEADER).splitlines()
+        lines = (self._read(self.project / INDEX) or INDEX_HEADER).splitlines()
         for i, old in enumerate(lines):
             m = _LINE.match(old)
             if m and m[1] == category:
@@ -142,12 +147,12 @@ class TermFiles:
                 break
         else:
             lines.append(line)
-        _write(self.project / INDEX, "\n".join(lines) + "\n")
+        self._write(self.project / INDEX, "\n".join(lines) + "\n")
 
     def add(self, category: str, terms: list[Term]) -> int:
         """Returns how many lines were added or changed."""
         path = self.path(category)
-        lines = (_read(path) or HEADER).splitlines()
+        lines = (self._read(path) or HEADER).splitlines()
         at = {t.word: i for i, line in enumerate(lines) if (t := parse_term(line))}
         n = 0
         for t in terms:
@@ -163,7 +168,7 @@ class TermFiles:
                 lines[at[t.word]] = new.line()
                 n += 1
         if n:
-            _write(path, "\n".join(lines) + "\n")
+            self._write(path, "\n".join(lines) + "\n")
         return n
 
     def remove(self, words: list[str]) -> list[str]:
@@ -174,7 +179,7 @@ class TermFiles:
             if not path.exists():
                 continue
             out, changed = [], False
-            for line in _read(path).splitlines():
+            for line in self._read(path).splitlines():
                 t = parse_term(line)
                 if t is not None and t.word in gone:
                     done.append(t.word)
@@ -186,5 +191,5 @@ class TermFiles:
                     line, changed = t.line(), True
                 out.append(line)
             if changed:
-                _write(path, "\n".join(out) + "\n")
+                self._write(path, "\n".join(out) + "\n")
         return list(dict.fromkeys(done))

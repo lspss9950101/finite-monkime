@@ -45,6 +45,9 @@ def cells_of(record: Committed) -> list[Cell]:
         flat += [(ch, snd, i) for ch, snd in zip(s.text, sounds)]
     out, k = [], 0
     for ch in record.text:
+        if ch != " ":  # separators left out (spacing.render)
+            while k < len(flat) and flat[k][0] == " ":
+                k += 1
         if k < len(flat) and flat[k][0] == ch:
             out.append(Cell(ch, flat[k][1], record, flat[k][2]))
             k += 1

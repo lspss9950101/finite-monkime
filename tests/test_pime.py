@@ -416,3 +416,21 @@ def test_mode_icon_follows_taskbar(engine, monkeypatch, tmp_path):
     assert s._mode_icon().endswith("eng-light.ico")
     monkeypatch.setattr(service, "taskbar_is_light", lambda: False)
     assert s._mode_icon().endswith("eng-dark.ico")
+
+
+def test_two_windows_composing_at_the_same_time(engine):
+    """A composes, B types in another program, A goes on: what A commits counts for A's program."""
+    user, front = UserModel(), ["a.exe"]
+    a, b = (MonkimeService(Session(engine, user), app_lookup=lambda: front[0]) for _ in range(2))
+    type_keys(a, "su3")
+    front[0] = "b.exe"
+    type_keys(b, "ji3")
+    assert user.scope[0] == "b.exe"
+    front[0] = "a.exe"
+    type_keys(a, "cl3")
+    assert user.scope[0] == "a.exe" and a.s.text == "你好"
+    front[0] = "b.exe"
+    type_keys(b, "a")
+    front[0] = "a.exe"
+    press(a, ev(VK_RETURN))
+    assert [app for app, _ in user.uni.data["你好"]] == ["a.exe"]

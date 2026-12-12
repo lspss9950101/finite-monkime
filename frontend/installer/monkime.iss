@@ -148,8 +148,8 @@ var
 begin
   { let the backend write what it has learned; it only answers the user it belongs to. Gives up by itself if there is no answer }
   Python := ExpandConstant('{app}\monkime\python\python.exe');
-  if FileExists(Python) then
-    ExecAsOriginalUser(Python, '-X utf8 -m monkime.pipe data.flush', ExpandConstant('{app}\monkime'), SW_HIDE, ewWaitUntilTerminated, Code);
+  if FileExists(Python) and (not ExecAsOriginalUser(Python, '-X utf8 -m monkime.pipe data.flush', ExpandConstant('{app}\monkime'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0)) then
+    Log('The backend did not confirm that it saved (not running, or an error)');
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM PIMELauncher.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -Command "Get-Process python,pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' +

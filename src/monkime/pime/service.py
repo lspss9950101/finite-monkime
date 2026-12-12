@@ -27,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
+from ..complete import prefer_completion
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render
 from .modes import ModeMemory
@@ -227,6 +228,21 @@ class MonkimeService:
         s.user.set_projects(self.project_lookup())
         s.engine.set_project_words(s.user.active_en_words(), s.user.quiet_en_words())
 
+    def _bind(self) -> None:
+        """The user model is shared by all windows: count what is typed now for this program, session and project."""
+        s = self.s
+        if s.user is None:
+            return
+        if self.app_lookup is not None:
+            s.user.set_scope(self.app_lookup())
+        s.user.set_session(s.session_id)  # session layer of punctuation habits (in memory only)
+        self._refresh_projects()
+
+    def _bind_again(self) -> None:
+        """Another window typed while this one was composing."""
+        if self.composing and self.s.user is not None and self.s.user.session != self.s.session_id:
+            self._bind()
+
     def on_activate(self) -> None:
         self._spell_off()
         self._refresh_projects()
@@ -389,6 +405,7 @@ class MonkimeService:
     def on_key_down(self, ev: KeyEvent) -> bool:
         s = self.s
         s.learning = not self.practicing()
+        self._bind_again()
         km = self.keymap
         k = ev.key_code
         if self._ask is not None:
@@ -485,11 +502,8 @@ class MonkimeService:
         else:
             ch = self._input_char(ev)
             if ch:
-                if not s.keys and s.user is not None:
-                    if self.app_lookup is not None:
-                        s.user.set_scope(self.app_lookup())
-                    s.user.set_session(s.session_id)  # session layer of punctuation habits (in memory only)
-                    self._refresh_projects()
+                if not s.keys:
+                    self._bind()
                 s.type(ch)
         return self._update(True)
 
@@ -564,6 +578,7 @@ class MonkimeService:
         return False
 
     def on_key_up(self, ev: KeyEvent) -> bool:
+        self._bind_again()
         if ev.key_code in (VK_SHIFT, VK_CONTROL) and self._shift_tap:
             self._shift_tap = False
             self._toggle_english()
@@ -613,6 +628,16 @@ class MonkimeService:
         return u is not None and u.spell_ignored.get(word.lower(), 0) >= IGNORE_LIMIT
 
     def _compose_hint(self) -> None:
+        """Update the hint next to the cursor. A failure here only loses the hint: an error that leaves on_key_down makes the server drop the composition."""
+        try:
+            self._find_hint()
+        except Exception:
+            log.exception("The hint next to the cursor failed")
+            self._fix = self._complete = self._symbol = None
+            if self.spell.shown:
+                self.spell.shown = self._reply["spellHint"] = ""
+
+    def _find_hint(self) -> None:
         """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
         s = self.s
         self._fix, self._complete, self._symbol, text = None, None, None, ""

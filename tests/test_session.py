@@ -709,3 +709,41 @@ def test_number_key_on_first_item_is_a_pick(engine):
     s.pick_to(0)
     s.pick_commit()
     assert s.manual
+
+
+def test_prune_removes_faded_counts(engine):
+    from monkime.learning import TABLE_NAMES
+
+    user = UserModel()
+    for name in TABLE_NAMES:
+        user._add(getattr(user, name), ("a", "b", "c") if name == "tri" else ("a", "b"), 3.0)
+    assert user.bi.after(("a",)) == {("a", "b")}
+    user.add_word("測試詞彙", ("ㄘㄜˋ", "ㄕˋ", "ㄘˊ", "ㄏㄨㄟˋ"), explicit=True)
+    for t in TABLE_NAMES:
+        getattr(user, t).dirty.clear()
+    user.clock += user.config.half_life  # half is left: everything stays
+    user.prune()
+    assert all(getattr(user, name).data for name in TABLE_NAMES)
+    user.clock += user.config.half_life * 6
+    user._add(user.uni, "剛打的", 0.3)
+    user.prune()
+    assert list(user.uni.data) == ["剛打的"]
+    assert not any(getattr(user, name).data for name in TABLE_NAMES if name != "uni")
+    assert user.bi.dirty == {("a", "b")} and not user.bi.after(("a",))  # also removed from the file and the index
+    assert user.has_word("測試詞彙")  # added by the user: stays
+
+
+def test_cells_after_a_separator_was_left_out(engine):
+    from monkime.aftercommit import cells_of
+    from monkime.spacing import SpacingPolicy
+
+    for policy, text in ((SpacingPolicy(keep_required=False), "YT上"), (SpacingPolicy(), "YT 上")):
+        user = UserModel()
+        user.spacing_policy = lambda policy=policy: policy
+        s = Session(engine, user)
+        for k in "YT g;4":
+            s.type(k)
+        s.commit()
+        assert s.last_commit.text == text
+        last = cells_of(s.last_commit)[-1]
+        assert (last.char, last.seg) == ("上", 2) and last.sound is not None

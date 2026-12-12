@@ -85,8 +85,10 @@ class LearnConfig:
     # (matching the calibration of Wikipedia new-word frequencies). If an auto-conversion was changed more often than it was accepted -> removed automatically (matching the filtering)
     new_word_freq: int = 10
     phrase_word_freq: int = 50  # words explicitly added with Ctrl+Enter: the user's intent, higher frequency, not removed automatically
-    prune_every: int = 500  # clear long-unused automatic new words every this many commits
-    prune_below: float = 0.05  # cleared when the effective usage count falls below this
+    prune_every: int = 500  # clear what has not been used for a long time every this many commits
+    # Cleared when the effective count falls below this, where it no longer changes any ranking. With the half-life above: something accepted
+    # once (0.3) after about 7800 commits without it, something picked once (3.0) after about 17700
+    prune_below: float = 0.05
     # Spacing habit at Chinese-English boundaries (see spacing.py)
     spacing_auto_evidence: float = 5.0  # how many free boundaries must be observed before a space is auto-inserted
     spacing_auto_ratio: float = 0.85  # auto-insert only when the share of free boundaries typed with a space exceeds this
@@ -171,8 +173,22 @@ class Decayed:
 
     def remove(self, predicate) -> None:
         for k in [k for k in self.data if predicate(k)]:
-            del self.data[k]
-            self.dirty.add(k)
+            self._drop(k)
+
+    def _drop(self, key: object) -> None:
+        del self.data[key]
+        self.dirty.add(key)
+        if self._after is not None and (keys := self._after.get(key[:-1])) is not None:  # type: ignore[index]
+            keys.discard(key)
+            if not keys:
+                del self._after[key[:-1]]  # type: ignore[index]
+
+    def fade(self, below: float, clock: float, decay: float) -> int:
+        """Remove the keys whose count over all scopes has decayed below this; returns how many."""
+        faint = [k for k, cells in self.data.items() if sum(v * decay ** (clock - t) for v, t in cells.values()) < below]
+        for k in faint:
+            self._drop(k)
+        return len(faint)
 
 
 def symbol_class(sym: str) -> str:
@@ -746,16 +762,14 @@ class UserModel:
                 self.forget(w, penalties=False)
 
     def prune(self) -> None:
-        """Clear automatic new words that have not been used for a long time and whose effective usage count has decayed to almost nothing."""
+        """Clear what has not been used for a long time and has decayed to almost nothing: automatic new words and all counts.
+        Words the user added themselves stay."""
         for w in list(self.auto_words):
             apps, _ = self.uni.by_app(w, self.clock, self.decay)
             if sum(apps.values()) < self.config.prune_below:
                 self.forget(w)
-        # phrases seen once long ago
-        for k, cells in list(self.tri.data.items()):
-            if sum(v * self.decay ** (self.clock - t) for v, t in cells.values()) < 0.5 * self.config.accept_weight:
-                del self.tri.data[k]
-                self.tri.dirty.add(k)
+        for name in TABLE_NAMES:  # phrases (tri) only count when typed a few times, so they go earlier
+            getattr(self, name).fade(0.5 * self.config.accept_weight if name == "tri" else self.config.prune_below, self.clock, self.decay)
         self.version += 1
 
     # ---- Forgetting and undo ----

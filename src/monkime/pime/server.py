@@ -73,6 +73,7 @@ class Shared:
         self.rewrite = False  # the next save has to write everything (the model was replaced)
         self.undone: set[int] = set()  # history entries taken back, not yet saved
         self.last_save = time.monotonic()
+        self._timer: threading.Timer | None = None  # saves what was learned last when nothing is typed after it
         # shared by key handling (main thread) and the local API (pipe threads); RLock: the API calls mark_dirty and similar again
         self.lock = threading.RLock()
         self.sync_words()
@@ -141,6 +142,23 @@ class Shared:
     def mark_dirty(self) -> None:
         self.dirty = True
         self.maybe_save()
+        if self.dirty:
+            self._save_later()
+
+    def _save_later(self) -> None:
+        """Nothing may be typed any more: save by itself when the interval is over (tried again until it succeeds)."""
+        if self._timer is not None or self.store is None:
+            return
+
+        def run() -> None:
+            with self.lock:
+                self._timer = None
+                if not self.maybe_save(force=True):
+                    self._save_later()
+
+        self._timer = threading.Timer(SAVE_INTERVAL, run)
+        self._timer.daemon = True
+        self._timer.start()
 
     def maybe_save(self, force: bool = False) -> bool:
         """Returns False when saving failed: everything stays pending and is tried again later. Never raises: typing must not depend on the disk."""

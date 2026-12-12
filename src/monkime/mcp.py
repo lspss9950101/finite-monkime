@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, pipe
-from .termfiles import FOLDER, INDEX, Term, TermFiles
+from .termfiles import FOLDER, INDEX, MAX_TERMS, Term, TermFiles
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 TOOLS = [
@@ -163,7 +163,8 @@ class Bridge:
 
         terms = self.files.request()
         have = {t["word"].lower() for t in terms}
-        terms += [{"word": w} for w in scan_words(self.project) if w not in have]
+        found = [{"word": w} for w in scan_words(self.project) if w not in have]
+        terms += found[: max(0, MAX_TERMS - len(terms))]  # the terms in the files come first; of the scanned words the most frequent ones
         r = self.call("terms.sync", project=self.project_id, terms=terms)
         self.synced = True
         self.try_attach()

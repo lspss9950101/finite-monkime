@@ -180,3 +180,22 @@ def test_symbol_hint_stops_after_two_refusals(engine):
         assert svc.spell.shown == shown
         press(svc, ev(0x0D))  # Enter: committed as it was
         assert svc.spell.shown == ""
+
+
+def test_completion_and_fix_at_the_same_time(engine):
+    """termina: terminal is both the completion (a word the user typed before) and the spelling correction."""
+    svc = service(engine)
+    svc.s.user.add_en_word("terminal")
+    keys = sentence_to_keys("在", engine.dict)
+    type_keys(svc, keys)
+    for k in "terminal":
+        type_keys(svc, k)
+        assert svc.s.text.startswith("在")
+    assert svc.s.text == "在terminal"
+
+
+def test_a_failing_hint_does_not_touch_the_composition(engine, monkeypatch):
+    svc = service(engine)
+    monkeypatch.setattr(svc.s, "completion", lambda **kw: 1 / 0)
+    type_keys(svc, "su3cl3")
+    assert svc.s.text == "你好" and svc.spell.shown == ""

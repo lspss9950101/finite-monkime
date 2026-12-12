@@ -155,3 +155,76 @@ def test_runtime_data_is_packaged():
 
     for p in (complete.DEFAULT_PHRASES, dictionary.DEFAULT_FORUM_WORDS):
         assert p.relative_to(ROOT).as_posix() in DATA_FILES
+
+
+def test_project_terms_stay_inside_the_project(tmp_path):
+    import subprocess
+
+    import pytest
+
+    from monkime.termfiles import Term, TermFiles
+
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    (project / ".monkime").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "a.txt").write_text("外面的詞\n", encoding="utf-8")
+    link = project / ".monkime" / "terms"
+    if subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True).returncode:
+        pytest.skip("no junctions here")
+    files = TermFiles(project)
+    for action in (files.index, files.request, lambda: files.read("a"), lambda: files.add("a", [Term("猴子")])):
+        with pytest.raises(PermissionError):
+            action()
+    assert (outside / "a.txt").read_text(encoding="utf-8") == "外面的詞\n"
+    link.rmdir()
+    assert files.add("a", [Term("猴子")]) == 1 and [t.word for t in files.read("a")] == ["猴子"]
+
+
+def test_terms_in_the_files_come_before_scanned_words(tmp_path, monkeypatch):
+    from monkime import projectscan
+    from monkime.mcp import Bridge
+    from monkime.termfiles import MAX_TERMS, Term
+
+    monkeypatch.setattr(projectscan, "scan_words", lambda project: [f"word{i}" for i in range(MAX_TERMS)])
+    b = Bridge(tmp_path)
+    b.files.add("", [Term("猴子")])
+    sent = []
+    monkeypatch.setattr(b, "call", lambda method, **kw: sent.append(kw) or {"added": [], "exists": [], "errors": []})
+    b.sync()
+    terms = [t["word"] for t in next(x["terms"] for x in sent if "terms" in x)]
+    assert len(terms) == MAX_TERMS and terms[:2] == ["猴子", "word0"]
+
+
+def test_every_global_name_exists():
+    """A name that was never imported only fails when that line runs, and then the server drops what is being typed."""
+    import builtins
+    import dis
+    import importlib
+    import pkgutil
+    import types
+
+    import monkime
+
+    def names(code: types.CodeType):
+        yield from ((i.argval, code.co_name) for i in dis.get_instructions(code) if i.opname in ("LOAD_GLOBAL", "LOAD_NAME"))
+        for c in code.co_consts:
+            if isinstance(c, types.CodeType):
+                yield from names(c)
+
+    missing, seen = [], 0
+    for info in pkgutil.walk_packages(monkime.__path__, "monkime."):
+        if info.name.endswith("__main__"):
+            continue
+        module = importlib.import_module(info.name)
+        source = getattr(module, "__file__", None) or ""
+        if not source.endswith(".py"):
+            continue
+        seen += 1
+        with open(source, encoding="utf-8") as f:
+            code = compile(f.read(), source, "exec")
+        for const in code.co_consts:
+            if isinstance(const, types.CodeType):
+                known = set(vars(module)) | set(vars(builtins)) | {"__class__", "__qualname__", "__module__", "__name__"}
+                local = {n for c in [const] for n in (*c.co_names, *c.co_varnames)} if const.co_flags & 0x2 == 0 else set()  # a class body
+                missing += [f"{info.name}.{where}: {n}" for n, where in names(const) if n not in known and n not in local]
+    assert seen > 30 and not missing, missing

@@ -57,7 +57,7 @@ def scan_words(project: Path, limit: int = 2000) -> list[str]:
         for part in path.parts:
             for w in split_identifier(Path(part).stem if part == path.name else part):
                 counts[w] += 1
-        if path.suffix.lower() in CODE_EXTS:
+        if path.suffix.lower() in CODE_EXTS and not (project / path).is_symlink():  # a link can point outside the project
             try:
                 with open(project / path, "rb") as f:
                     text = f.read(MAX_BYTES).decode("utf-8", errors="ignore")

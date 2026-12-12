@@ -464,3 +464,46 @@ def test_text_is_committed_even_if_saving_or_learning_fails(api, monkeypatch):
     assert press(svc, ev(VK_RETURN))[1]["commitString"] == "你好"
     type_keys(svc, "su3cl3")
     assert svc.s.text == "你好"
+
+
+# ---- Learning that is not written yet ----
+
+def test_saved_without_further_typing(api, monkeypatch):
+    from monkime.pime import server as sv
+
+    monkeypatch.setattr(sv, "SAVE_INTERVAL", 0.2)
+    shared = api.shared
+    shared.last_save = __import__("time").monotonic()  # saved just now: the next change waits
+    shared.user._add(shared.user.uni, "猴子", 3.0)
+    shared.mark_dirty()
+    assert shared.dirty
+    shared._timer.join(5)
+    assert not shared.dirty and shared.store.load().uni.data.get("猴子")
+
+
+def test_backup_before_a_reset_has_the_latest_learning(api):
+    ok(api, "words.add", word="測試詞彙")
+    api.shared.last_save = __import__("time").monotonic()
+    api.shared.user._add(api.shared.user.uni, "猴子", 3.0)
+    api.shared.mark_dirty()
+    name = ok(api, "data.reset", confirm="reset")["backup"]
+    assert not api.shared.user.has_word("測試詞彙")
+    ok(api, "data.restore", name=name)
+    assert api.shared.user.has_word("測試詞彙") and api.shared.user.uni.data.get("猴子")
+
+
+def test_no_reset_when_the_latest_learning_cannot_be_saved(api, monkeypatch):
+    monkeypatch.setattr(api.shared.store, "save", lambda *a, **kw: 1 / 0)
+    assert not call(api, "data.reset", confirm="reset")["ok"]
+    assert api.shared.user.uni.data.get("我們")
+
+
+def test_history_ends_with_the_model_it_belongs_to(api):
+    u = api.shared.user
+    u.history_new.append({"time": __import__("time").time(), "app": "x", "items": [["phrase", "測試詞彙", "", "", 1, 0]], "words": []})
+    old = ok(api, "history.list")[0]["id"]
+    ok(api, "data.reset", confirm="reset")
+    assert ok(api, "history.list") == []
+    ok(api, "words.add", word="測試詞彙")
+    assert not call(api, "history.undo", id=old)["ok"]
+    assert api.shared.user.has_word("測試詞彙")
