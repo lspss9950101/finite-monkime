@@ -24,7 +24,7 @@ it is not a defense against malicious programs under the same account (those cou
 | words.list | query?, limit? | user words (explicitly added / learned automatically) and common words |
 | words.add | word, reading? | add a word; reading is an array of Bopomofo syllables; if omitted, it is looked up in the dictionary |
 | words.forget | word | forget a word (counts, collocations, user word) |
-| terms.add | project, terms | project terms (MCP): terms is [{"word", "reading"?}]; reading is an array of Bopomofo syllables or a space-separated string |
+| terms.add | project, terms | project terms (MCP): terms is [{"word", "reading"?, "categories"?, "alias_of"?}]; reading is an array of Bopomofo syllables or a space-separated string. "similar" in the result: terms of the project that sound the same |
 | terms.sync | project, terms | make this project's terms exactly equal terms (add missing ones, remove extra ones; only words added because of the project are removed) |
 | terms.projects | | terms of each project |
 | terms.remove_project | project | remove all terms of a project |
@@ -57,6 +57,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .. import __version__
+from ..bopomofo import parse_syllable
+from ..termfiles import valid_category
 from ..learning import UserModel, is_english_word
 from ..store import load_file
 from .dll import dll_kinds
@@ -290,8 +292,8 @@ class Api:
         self.shared.mark_dirty()
         return {"word": word, "reading": reading, "added": u.version != before}
 
-    def _terms(self, project: object, terms: object) -> list[tuple[str, list[str] | None, str | None]]:
-        """[(word, reading, error)]"""
+    def _terms(self, project: object, terms: object) -> list[tuple[str, list[str] | None, str | None, dict]]:
+        """[(word, reading, error, {"categories", "alias_of"})]"""
         if not isinstance(project, str) or not project.strip():
             raise ApiError("project 要是專案名稱或路徑")
         if not isinstance(terms, list) or len(terms) > 2000:
@@ -302,20 +304,27 @@ class Api:
                 t = {"word": t}
             word = t.get("word") if isinstance(t, dict) else None
             try:
-                out.append((word, self._reading(word, t.get("reading")), None))
+                cats = t.get("categories") or [""]
+                if not isinstance(cats, list) or len(cats) > 20 or not all(c == "" or valid_category(c) for c in cats):
+                    raise ApiError(f"「{word}」的分類名稱不對")
+                alias_of = t.get("alias_of")
+                if alias_of is not None and not isinstance(alias_of, str):
+                    raise ApiError(f"「{word}」的 alias_of 要是詞")
+                out.append((word, self._reading(word, t.get("reading")), None, {"categories": cats, "alias_of": alias_of}))
             except ApiError as e:
-                out.append((str(word), None, str(e)))
+                out.append((str(word), None, str(e), {}))
         return out
 
     def terms_add(self, project: str, terms: list) -> dict:
         u = self.shared.user
-        result: dict[str, list] = {"added": [], "exists": [], "errors": [], "rejected": []}
-        for word, reading, err in self._terms(project, terms):
+        result: dict[str, list] = {"added": [], "exists": [], "errors": [], "rejected": [], "similar": []}
+        for word, reading, err, extra in self._terms(project, terms):
             if err:
                 result["errors"].append(err)
                 result["rejected"].append(word)
                 continue
-            status = u.add_term(project, word, tuple(reading))
+            result["similar"] += [[word, w] for w in self._same_sound(project, word, reading)]
+            status = u.add_term(project, word, tuple(reading), general=self._general_cost(word), **extra)
             if status == "bad":
                 result["errors"].append(f"「{word}」的讀音無法解析")
                 result["rejected"].append(word)
@@ -324,6 +333,22 @@ class Api:
         self.shared.sync_words()
         self.shared.mark_dirty()
         return result
+
+    def _general_cost(self, word: str) -> float | None:
+        """-log P of the word in general text; None if the word lists do not have it."""
+        e = self.shared.engine
+        if word.isascii():
+            return e.english.cost(word)
+        freq = e.dict.word_freq.get(word)
+        return None if freq is None else e.dict.cost(freq)
+
+    def _same_sound(self, project: str, word: str, reading) -> list[str]:
+        """Other terms of the project that sound the same: one of them may be a wrong homophone. Only reported; the agent decides."""
+        u = self.shared.user
+        if word.isascii() or project in u.topics.terms.get(word, {}):
+            return []
+        bases = tuple(s[0] for r in reading if (s := parse_syllable(r)) is not None)
+        return [e.word for e in u.words.get(bases, ()) if e.word != word and project in u.term_sources.get(e.word, ())]
 
     def terms_sync(self, project: str, terms: list) -> dict:
         result = self.terms_add(project, terms)

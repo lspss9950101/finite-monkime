@@ -197,7 +197,7 @@ def rpc(bridge, method, mid=1, **params):
 
 
 def test_mcp_bridge(api, tmp_path):
-    from monkime.mcp import TERMS_FILE, read_terms
+    from monkime.termfiles import TermFiles
 
     proj = tmp_path / "proj"
     proj.mkdir()
@@ -205,19 +205,20 @@ def test_mcp_bridge(api, tmp_path):
     init = rpc(b, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t"})
     assert init["result"]["protocolVersion"] == "2025-06-18"
     assert b.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
-    assert {t["name"] for t in rpc(b, "tools/list")["result"]["tools"]} == {"add_terms", "list_terms", "sync_terms"}
+    assert {t["name"] for t in rpc(b, "tools/list")["result"]["tools"]} == {"add_terms", "remove_terms", "list_terms", "sync_terms"}
 
     # MCP not on yet: written to the file, but the agent is told to ask the user to turn it on
     r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "組字區"}]})["result"]
     assert r["isError"] and "Agent" in r["content"][0]["text"]
-    assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區"]
+    files = TermFiles(proj)
+    assert [t.word for t in files.read("")] == ["組字區"]
 
     ok(api, "settings.set", values={"mcp_enabled": True})
     r = rpc(b, "tools/call", name="sync_terms", arguments={})["result"]
     assert not r["isError"] and api.shared.user.has_word("組字區")
     r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "猴子", "reading": "ㄏㄡˊ ㄗ˙"}, {"word": "中a"}]})["result"]
     assert "猴子" in r["content"][0]["text"] and "中a" in r["content"][0]["text"]
-    assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區", "猴子"]  # words that do not fit are not written to the file
+    assert [t.word for t in files.read("")] == ["組字區", "猴子"]  # words that do not fit are not written to the file
     assert "猴子（ㄏㄡˊ ㄗ˙）" in rpc(b, "tools/call", name="list_terms", arguments={})["result"]["content"][0]["text"]
     assert rpc(b, "nope")["error"]["code"] == -32601
 
@@ -279,7 +280,8 @@ def test_project_terms_only_in_their_project(api):
     assert u.has_word("typinglog")
 
 
-def test_project_chinese_term_hidden_outside_project(api, engine):
+def test_project_chinese_term_is_cheaper_in_its_project(api, engine):
+    from monkime.engine import Segment
     from monkime.session import Session
 
     u = api.shared.user
@@ -291,7 +293,11 @@ def test_project_chinese_term_hidden_outside_project(api, engine):
             s.type(k)
         return [x.text for x in s.segments()]
     assert first({"A"}) == ["猴子輸入"]  # project word: one segment
-    assert "猴子輸入" not in first(set())  # not in this project (split into normal words)
+    assert first(set()) == ["猴子輸入"]  # elsewhere it can still be typed (that is how the project is noticed), but gets no bonus
+    seg = Segment(0, 1, "猴子輸入", "zh", (), 0.0)
+    outside = u.adjust(None, seg)
+    u.set_projects({"A"})
+    assert u.adjust(None, seg) < outside == 0
 
 
 def test_agent_attach_and_lookup(api):

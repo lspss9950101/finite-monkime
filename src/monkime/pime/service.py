@@ -111,6 +111,7 @@ class MonkimeService:
         self.app_lookup = app_lookup
         self.on_commit = on_commit
         self.modes = modes
+        self.window_lookup: Callable[[], object] | None = None  # the window being typed in (how relevant each project is, is kept per window)
         self.project_lookup = project_lookup  # the projects that agents in the foreground window are working on (server.current_projects)
         self.preview: tuple[str, list[int] | None] | None = None  # current composition text and segments (for the trial box)
         from .spellhint import SpellHint
@@ -218,8 +219,10 @@ class MonkimeService:
         s = self.s
         if self.project_lookup is None or s.user is None:
             return
+        if self.window_lookup is not None:
+            s.user.set_window(self.window_lookup())
         s.user.set_projects(self.project_lookup())
-        s.engine.set_project_words(s.user.active_en_words())
+        s.engine.set_project_words(s.user.active_en_words(), s.user.quiet_en_words())
 
     def on_activate(self) -> None:
         self._spell_off()

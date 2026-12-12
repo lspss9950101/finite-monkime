@@ -185,6 +185,7 @@ class Engine:
         # keyed by the user model's version, so it is invalidated automatically after learning
         self._memo_keys: str | None = None
         self._memo: dict = {}
+        self.quiet_words: frozenset[str] = frozenset()  # more words that are English, but not suggested anywhere
         self.project_words: frozenset[str] = frozenset()  # user / project English words (lowercase; UserModel.en_words)
         self.core = None  # Rust version of the dictionary (monkime_core.Lexicon)
         if _core is not None:
@@ -196,12 +197,16 @@ class Engine:
         self._core_user: tuple | None = None  # ((id(words), version), UserLexicon)
         self.typo_rate = None  # typo.TypoRate: recent typo rate -> correction cost multiplier; None uses the fixed config.typo_scale
 
-    def set_project_words(self, words) -> None:
+    def set_project_words(self, words, quiet=()) -> None:
         """English words in the project (pime, monkime, typinglog): even if they are not in the word list they count as English, so typing them in Chinese text does not convert them to Bopomofo."""
         words = frozenset(w.lower() for w in words)
         if words != self.project_words:
             self.project_words = words
             self.speller.set_extra(words)
+            self._memo_keys = None
+        quiet = frozenset(quiet)
+        if quiet != self.quiet_words:
+            self.quiet_words = quiet
             self._memo_keys = None
 
     def set_typo_options(self, off=(), fuzzy_off=()) -> None:
@@ -319,12 +324,9 @@ class Engine:
         version = getattr(extra, "version", None)
         key = (id(words), version)
         if version is None or self._core_user is None or self._core_user[0] != key:
-            visible = getattr(extra, "visible", None)
             cost = self.dict.cost
             groups = []
             for bases, entries in words.items():
-                if visible is not None:
-                    entries = [e for e in entries if visible(e.word)]
                 if entries:
                     groups.append((bases, [(e.word, e.tones, cost(e.freq)) for e in entries]))
             self._core_user = (key, self.core.user(groups))
@@ -357,7 +359,6 @@ class Engine:
         tone_on = "tone" not in self.typos.config.off
         scale = self.typo_scale
         knows = getattr(extra, "knows", None)
-        visible = getattr(extra, "visible", None)  # words added only for a project are valid only in that project's window (UserModel.visible)
         best: dict[tuple[int, str], Segment] = {}
         # DFS: (position, syllables collected so far, number of syllables corrected so far)
         stack: list[tuple[int, tuple[SyllableEdge, ...], int]] = [(start, (), 0)]
@@ -375,8 +376,6 @@ class Engine:
                     continue
                 entries = d.by_bases.get(bases, [])  # sorted by cost, low to high
                 user_entries = extra_words.get(bases, ()) if extra_words else ()
-                if user_entries and visible is not None:
-                    user_entries = [e for e in user_entries if visible(e.word)]
                 if user_entries:
                     entries = [*user_entries, *entries]  # user words are always kept, placed first
                 # A typed result that is a legal syllable but treated as a typo (fuzzy sound, neighboring key): only trusted for words of two or more characters
@@ -451,7 +450,7 @@ class Engine:
         if any(c.isupper() for c in word):
             # Capital letters are not Bopomofo keys, so no Chinese competes with them; they only need to be cheaper than raw
             return cfg.en_upper_base if known is None else min(known, cfg.en_upper_base)
-        if word in self.project_words:  # used in a project: treated as common even if rare in the word list (dll)
+        if word in self.project_words or word in self.quiet_words:  # used in a project: treated as common even if rare in the word list (dll)
             return min(known if known is not None else 99.0, cfg.en_project_cost)
         if known is not None:
             return known

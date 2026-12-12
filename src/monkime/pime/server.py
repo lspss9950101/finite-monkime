@@ -79,7 +79,7 @@ class Shared:
 
     def sync_words(self) -> None:
         """User and project English words handed to the engine (Chinese words the engine looks up directly in the user model); words added only for a project count only for the current project."""
-        self.engine.set_project_words(self.user.active_en_words())
+        self.engine.set_project_words(self.user.active_en_words(), self.user.quiet_en_words())
 
     @property
     def asker(self):
@@ -205,6 +205,7 @@ class Server:
         svc.on_words = lambda words: self._new_words(words, svc)
         svc.on_english_word = self._english_word
         svc.open_settings = self.open_settings
+        svc.window_lookup = winctx.foreground_window
         return svc
 
     # ---- Settings window and permissions ----

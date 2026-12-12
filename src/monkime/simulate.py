@@ -303,6 +303,8 @@ class SimOptions:
     tone_drop: float = 0.0  # probability that each syllable's tone is left out
     lazy_tone: bool = False  # decide whether to type a tone based on the result (only if the composition so far is wrong)
     context: bool = True  # the learning context layer uses the thread (False: only the board, i.e. the program layer)
+    terms: tuple = ()  # project terms: ((project, ((word, reading, general cost or None), ...)), ...); the window is the board
+    agent: bool = False  # an agent has registered for the project named like the board
     overrides: tuple = ()  # for parameter sweeps: (("engine" | "rerank", field, value), ...); see --set
 
 
@@ -317,6 +319,9 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
             if not hasattr(model.config, key):
                 raise ValueError(f"learn has no {key}")
             setattr(model.config, key, value)
+    for project, words in opts.terms if model is not None else ():
+        for w, reading, general in words:
+            model.add_term(project, w, reading, general=general)
     typist = Typist(opts.noise, opts.habits, seed=user) if (opts.noise or opts.habits) else None
     _apply_overrides(engine, opts.overrides)
     engine.config.typo = opts.typo
@@ -350,6 +355,9 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
             units = [(t, k[:-1]) if _is_toned(t, k) and drop.random() < opts.tone_drop else (t, k) for t, k in units]
         if model is not None:
             model.set_scope(board, thread if opts.context else "")
+            model.set_window(board)
+            if opts.agent:
+                model.set_projects({board})
         session.left_position()  # the corpus is cut at punctuation: the last line does not directly precede this one
         r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone)
         totals.add(r)

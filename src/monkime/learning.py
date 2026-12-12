@@ -20,6 +20,7 @@ from pathlib import Path
 from .dictionary import Entry
 from .engine import Segment
 from .spacing import SpacingPolicy, find_boundaries
+from .topics import ACTIVE, Topics
 from .wordscore import WordScore
 
 # segment kinds that are not learned
@@ -93,6 +94,7 @@ class LearnConfig:
     # Punctuation full / half width: bonus = scale * (log(1 + this form) - log(1 + the other form)); the session's counts are multiplied again
     punct_scale: float = 2.0
     punct_session_weight: float = 2.0
+    term_boost: float = 5.0  # a project term costs up to this much less where its project is relevant (topics.py)
 
 
 Scope = tuple[str, str]  # (program, context)
@@ -199,6 +201,9 @@ class UserModel:
         self.term_owned: set[str] = set()
         # projects the agent is working on in the window being typed in (pime.agents; memory only): words added only for a project are valid only in those projects
         self.projects: frozenset[str] = frozenset()
+        self.topics = Topics()  # categories and aliases of project terms, and how relevant they are in each window
+        self.window: object = None  # the window being typed in (memory only)
+        self._relevance: tuple[int, dict[str, tuple[float, float]]] = (-1, {})  # (version, word -> relevance)
         # user / project English words (lowercase; treated as English even if not in the word list, so typing them in Chinese text does not convert them to Bopomofo). Added, forgotten and removed with projects, the same as Chinese words
         self.en_words: set[str] = set()
         self.symbol_picks: dict[str, int] = {}  # symbols and emoji that were picked: counts (bonus for candidate-list ordering)
@@ -233,17 +238,38 @@ class UserModel:
             self.version += 1
 
     def visible(self, word: str) -> bool:
-        """Whether this word is valid now: a word added only for a project (term_owned) is valid only in that project's window; all other words are always valid."""
-        if word not in self.term_owned:
-            return True
-        return bool(self.term_sources.get(word, set()) & self.projects)
+        """Whether an English word is completed and used for spelling here: a word added only for a project (term_owned) where that project is relevant; all other words always."""
+        return word not in self.term_owned or self.relevance(word)[0] >= ACTIVE
+
+    def relevance(self, word: str) -> tuple[float, float]:
+        """Of a project term in this window: Topics.boost."""
+        if self._relevance[0] != self.version:
+            self._relevance = (self.version, {})
+        memo = self._relevance[1]
+        r = memo.get(word)
+        if r is None:
+            if word in self.topics.terms:
+                r = self.topics.boost(word, self.window, self.clock, self.projects)
+            else:  # saved by an earlier version, not synced since
+                r = (float(bool(self.term_sources.get(word, set()) & self.projects)),) * 2
+            memo[word] = r
+        return r
+
+    def set_window(self, window: object) -> None:
+        if window != self.window:
+            self.window = window
+            self.version += 1
 
     def active_en_words(self) -> set[str]:
         """English words valid now (handed to the engine and the spell checker)."""
         if not self.term_owned:
             return self.en_words
-        hidden = {w.lower() for w in self.term_owned if not self.visible(w)}
+        hidden = {w.lower() for w in self.term_owned if w.isascii() and not self.visible(w)}
         return self.en_words - hidden if hidden else self.en_words
+
+    def quiet_en_words(self) -> set[str]:
+        """English project terms that are not relevant here but that no word list has either: still not converted to Bopomofo, so that typing one shows which project this is."""
+        return {w.lower() for w in self.term_owned if w.isascii() and w not in self.topics.general and not self.visible(w)}
 
     def claim(self, word: str) -> None:
         """The user added this project word themselves: it no longer belongs only to the project (it stays and is valid everywhere, even when the project is removed)."""
@@ -304,6 +330,8 @@ class UserModel:
             return out
         t = seg.text
         typo = self._typo_bonus(seg) if seg.typo else 0.0
+        if t in self.term_sources and seg.kind != "en":
+            typo += self.config.term_boost * self.relevance(t)[1]
         # fast path: most words the user has never learned
         if (
             not self.uni.data.get(t) and not self.neg_uni.data.get(t)
@@ -429,6 +457,9 @@ class UserModel:
         self._promoted = []
         self._undo = []
         self._learn_punct(segments, manual, prev)
+        undo_hit = self.topics.hit("".join(s.text for s in segments), self.window, self.clock)
+        if undo_hit is not None:
+            self._undo.append(undo_hit)
         chars = 0
         self._learn_phrases(segments, manual)
         for i, seg in enumerate(segments):
@@ -539,7 +570,10 @@ class UserModel:
 
     def _promote(self, word: str, reading: tuple[str, ...], n: int) -> None:
         """Add an automatic new word; the n times of hand-picked evidence are recorded as its usage count (it decays as usual afterward)."""
-        if not self._has_word(word) and self.add_word(word, reading, explicit=False):
+        if word in self.term_owned:  # the user's own typing shows that it is a word: from now on it is theirs, not only the project's
+            self.claim(word)
+            self._undo.append(lambda: self.term_owned.add(word))
+        elif not self._has_word(word) and self.add_word(word, reading, explicit=False):
             self._promoted.append(word)
             self._add(self.uni, word, self.config.manual_weight * n)
 
@@ -617,8 +651,10 @@ class UserModel:
 
     # ---- Project words (MCP) ----
 
-    def add_term(self, project: str, word: str, reading: tuple[str, ...]) -> str:
-        """Add a project word (Chinese or English); returns "added" (a new word), "exists" (it was already there; only the source is recorded), or "bad" (the reading does not match)."""
+    def add_term(self, project: str, word: str, reading: tuple[str, ...], categories=("",), general: float | None = None,
+                 alias_of: str | None = None) -> str:
+        """Add a project word (Chinese or English); returns "added" (a new word), "exists" (it was already there; only the source is recorded), or "bad" (the reading does not match).
+        general: -log P of the word in general text, None if the word lists do not have it."""
         existed = self.has_word(word)
         if not existed:
             if is_english_word(word):
@@ -627,9 +663,12 @@ class UserModel:
                 return "bad"
             self.term_owned.add(word)
         self.term_sources.setdefault(word, set()).add(project)
+        self.topics.add(project, word, categories, general, alias_of)
+        self.version += 1
         return "exists" if existed else "added"
 
     def drop_term(self, project: str, word: str) -> None:
+        self.topics.drop(project, word)
         srcs = self.term_sources.get(word)
         if not srcs:
             return
@@ -683,6 +722,7 @@ class UserModel:
         self.auto_words.discard(word)
         self.fragments.forget(word)
         self.term_sources.pop(word, None)
+        self.topics.forget(word)
         self.symbol_picks.pop(word, None)
         self.term_owned.discard(word)
         self.en_words.discard(word.lower())
@@ -752,6 +792,7 @@ class UserModel:
             "auto_words": sorted(self.auto_words),
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
+            "topics": self.topics.dump(),
             "en_words": sorted(self.en_words),
             "symbol_picks": self.symbol_picks,
             "symbol_stats": self.symbol_stats,
@@ -776,6 +817,7 @@ class UserModel:
         m.auto_words = set(data.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
         m.term_owned = set(data.get("term_owned", []))
+        m.topics.load(data.get("topics", {}))
         m.en_words = set(data.get("en_words", []))
         m.symbol_picks = dict(data.get("symbol_picks", {}))
         m.symbol_stats = {k: list(v) for k, v in data.get("symbol_stats", {}).items()}

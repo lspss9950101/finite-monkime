@@ -108,6 +108,7 @@ class UserStore:
         m.auto_words = set(meta.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in meta.get("term_sources", {}).items()}
         m.term_owned = set(meta.get("term_owned", []))
+        m.topics.load(meta.get("topics", {}))
         m.en_words = set(meta.get("en_words", []))
         m.symbol_picks = dict(meta.get("symbol_picks", {}))
         m.symbol_stats = {k: list(v) for k, v in meta.get("symbol_stats", {}).items()}
@@ -148,6 +149,7 @@ class UserStore:
                 "auto_words": sorted(m.auto_words),
                 "term_sources": {w: sorted(p) for w, p in m.term_sources.items()},
                 "term_owned": sorted(m.term_owned),
+                "topics": m.topics.dump(),
                 "en_words": sorted(m.en_words),
                 "symbol_picks": m.symbol_picks,
                 "symbol_stats": m.symbol_stats,

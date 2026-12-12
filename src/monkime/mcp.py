@@ -5,16 +5,14 @@
 An agent starts this program in the project folder (the working directory is the project); it passes requests through the local API (named pipe) to the input method's backend.
 The input method's settings must have "allow agent calls" (mcp_enabled) turned on, or the backend will refuse.
 
-The master copy of the project terms is .monkime/terms.txt inside the project (it follows git, so teammates can use it too; add it to .gitignore if you do not want it under version control):
+The master copy of the project terms is in the project folder, in git: .monkime/index.md lists the categories, .monkime/terms/<category>.txt has
+the terms of one category and other ways to say them, .monkime/terms.txt those without a category (format: termfiles.py). The agent sees
+the index when it connects and reads a category only when it needs it; the input method always gets everything, because it judges from what is
+typed which project and which category are relevant (topics.py).
 
-    # one term per line; the reading may be omitted (it is looked up in the dictionary); if given, separate it from the term with a Tab, with spaces between syllables
-    候選視窗
-    組字區
-    猴子	ㄏㄡˊ ㄗ˙
-
-- English words can also go in the file (no reading needed); each sync also scans the git-tracked file names, folder names and the names defined in the code
+- English words can also go in the files (no reading needed); each sync also scans the git-tracked file names, folder names and the names defined in the code
   (projectscan.py) and adds them to this project's terms. Words such as pime or monkime that are not in the word list are then not converted to Bopomofo when typed in Chinese text
-- At startup (and before each tool call, if no sync has succeeded yet) the file is synced to the input method: terms in the file are added, and terms removed from the file are removed
+- At startup (and before each tool call, if no sync has succeeded yet) the file is synced to the input method: terms in the file are added, and terms removed from the files are removed
   (only words added because of this project are removed; words you learned yourself are left alone)
 - add_terms writes to both the file and the input method; if the input method is not running it still writes to the file, which is synced next time
 - Sync also registers with the input method (agent.attach: the project and the chain of parent processes), so the input method knows which window's agent is working on this project,
@@ -31,13 +29,9 @@ import sys
 from pathlib import Path
 
 from . import __version__, pipe
+from .termfiles import FOLDER, INDEX, Term, TermFiles
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
-TERMS_FILE = Path(".monkime") / "terms.txt"
-HEADER = (
-    "# finite-monkime 專案用詞：一行一個詞；讀音可省略，要給的話用 Tab 隔開，音節之間空白（例：猴子\tㄏㄡˊ ㄗ˙）\n"
-)
-
 TOOLS = [
     {
         "name": "add_terms",
@@ -46,8 +40,10 @@ TOOLS = [
             "can type them correctly in prompts. Mainly project-specific Chinese words (feature names, domain "
             "terms, Chinese names of modules) that a general dictionary may not have; English words that are "
             "not in the repository (product or tool names) also work. File names, directory names and "
-            "identifiers defined in the git-tracked code are added automatically. Terms are saved to "
-            ".monkime/terms.txt in the project and sent to the input method."
+            "identifiers defined in the git-tracked code are added automatically. Group them into categories by the part of the "
+            "project they belong to, and give other ways the user says the same thing as aliases instead of separate terms. "
+            "The user may have picked a wrong homophone: check against the code and documents, and add the correct form. "
+            "Adding a term again extends it. Saved in .monkime/ in the project and sent to the input method."
         ),
         "inputSchema": {
             "type": "object",
@@ -59,6 +55,11 @@ TOOLS = [
                         "type": "object",
                         "properties": {
                             "word": {"type": "string", "description": "The term, e.g. 候選視窗 or pytorch"},
+                            "aliases": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Optional: other ways to say exactly the same thing, e.g. 選字窗 or rerank for 重排模型.",
+                            },
                             "reading": {
                                 "type": "string",
                                 "description": "Chinese terms only, optional: Zhuyin reading, syllables "
@@ -68,18 +69,41 @@ TOOLS = [
                         "required": ["word"],
                     },
                 },
+                "category": {
+                    "type": "string",
+                    "description": "The category these terms belong to (see list_terms): letters, digits, _ and -, e.g. 選字. Omit for none.",
+                },
+                "category_description": {
+                    "type": "string",
+                    "description": "Required for a new category: one line on when its terms are used.",
+                },
             },
             "required": ["terms"],
         },
     },
     {
+        "name": "remove_terms",
+        "description": (
+            "Remove terms (with their aliases) or single aliases from this project: wrong characters, names no longer used. "
+            "Words the user has learned by typing are not affected."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"words": {"type": "array", "items": {"type": "string"}}},
+            "required": ["words"],
+        },
+    },
+    {
         "name": "list_terms",
-        "description": "List the Chinese terms this project has taught the input method (.monkime/terms.txt).",
-        "inputSchema": {"type": "object", "properties": {}},
+        "description": "Without arguments: the categories of this project's terms and what they are for. With a category: its terms and aliases.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"category": {"type": "string", "description": "A category from the list, or \"\" for the terms without one."}},
+        },
     },
     {
         "name": "sync_terms",
-        "description": "Re-read .monkime/terms.txt (after it was edited by hand) and sync it to the input method.",
+        "description": "Re-read the files in .monkime/ (after they were edited by hand) and sync them to the input method.",
         "inputSchema": {"type": "object", "properties": {}},
     },
 ]
@@ -93,41 +117,16 @@ def find_project(start: Path) -> Path:
     return start
 
 
-def read_terms(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    out, seen = [], set()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        word, _, reading = line.partition("\t")
-        word = word.strip()
-        if word and word not in seen:
-            seen.add(word)
-            out.append({"word": word, **({"reading": reading.strip()} if reading.strip() else {})})
-    return out
-
-
-def append_terms(path: Path, terms: list[dict]) -> list[str]:
-    """Add to the file (existing terms are not duplicated); returns the terms that were really newly added."""
-    have = {t["word"] for t in read_terms(path)}
-    new = [t for t in terms if t["word"] not in have]
-    if not new:
-        return []
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = path.read_text(encoding="utf-8") if path.exists() else HEADER
-    if text and not text.endswith("\n"):
-        text += "\n"
-    text += "".join(t["word"] + (f"\t{t['reading']}" if t.get("reading") else "") + "\n" for t in new)
-    path.write_text(text, encoding="utf-8")
-    return [t["word"] for t in new]
+def _plain(word: str) -> bool:
+    """Nothing in it that means something in the files."""
+    word = word.strip()
+    return bool(word) and not word.startswith("#") and not any(c in word for c in "=\t\r\n,，、")
 
 
 class Bridge:
     def __init__(self, project: Path, call=None, chain=None):
         self.project = project
-        self.terms_path = project / TERMS_FILE
+        self.files = TermFiles(project)
         self.call = call or self._call
         self.synced = False
         self._chain = chain  # for tests; None means look it up at registration time (pime.winctx.process_chain)
@@ -160,7 +159,7 @@ class Bridge:
     def sync(self) -> str:
         from .projectscan import scan_words
 
-        terms = read_terms(self.terms_path)
+        terms = self.files.request()
         have = {t["word"].lower() for t in terms}
         terms += [{"word": w} for w in scan_words(self.project) if w not in have]
         r = self.call("terms.sync", project=self.project_id, terms=terms)
@@ -185,39 +184,109 @@ class Bridge:
 
     # ---- Tools ----
 
-    def add_terms(self, terms: list) -> tuple[str, bool]:
-        clean = []
+    def add_terms(self, terms: object, category: object = None, description: object = None) -> tuple[str, bool]:
+        category = category.strip() if isinstance(category, str) else ""
+        description = description.strip() if isinstance(description, str) else ""
+        clean: list[Term] = []
         for t in terms if isinstance(terms, list) else []:
             if isinstance(t, str):
                 t = {"word": t}
-            if isinstance(t, dict) and isinstance(t.get("word"), str) and t["word"].strip():
-                item = {"word": t["word"].strip()}
-                if isinstance(t.get("reading"), str) and t["reading"].strip():
-                    item["reading"] = " ".join(t["reading"].split())
-                clean.append(item)
+            if isinstance(t, dict) and isinstance(t.get("word"), str) and _plain(t["word"]):
+                reading = t.get("reading") if isinstance(t.get("reading"), str) else ""
+                aliases = t.get("aliases") if isinstance(t.get("aliases"), list) else []
+                word = t["word"].strip()
+                clean.append(Term(word, " ".join(reading.split()),
+                                  [a for a in dict.fromkeys(x.strip() for x in aliases if isinstance(x, str) and _plain(x)) if a != word]))
         if not clean:
             return "沒有可以加的詞", True
+        index = self.files.index()
         try:
-            r = self.call("terms.add", project=self.project_id, terms=clean)
-        except Exception as e:
-            written = append_terms(self.terms_path, clean)
-            return (f"已寫進 {TERMS_FILE.as_posix()}（{len(written)} 個新詞），但沒有送到輸入法：{describe_error(e)}", True)
-        bad = set(r.get("rejected", ()))
-        written = append_terms(self.terms_path, [t for t in clean if t["word"] not in bad])
-        msg = [f"輸入法新學 {len(r['added'])} 個詞" + (f"：{'、'.join(r['added'])}" if r["added"] else "")]
-        if r["exists"]:
-            msg.append(f"本來就會：{'、'.join(r['exists'])}")
-        if r["errors"]:
-            msg.append("沒加：" + "；".join(r["errors"]))
-        msg.append(f"{TERMS_FILE.as_posix()} 新增 {len(written)} 行")
-        return "。".join(msg), bool(r["errors"]) and not (r["added"] or r["exists"])
+            self.files.path(category)
+        except ValueError as e:
+            return str(e), True
+        if category and category not in index and not description:
+            known = "、".join(index) or "（還沒有）"
+            return f"沒有「{category}」這個分類。現有：{known}。要新增的話，請在 category_description 說明什麼時候會用到", True
 
-    def list_terms(self) -> tuple[str, bool]:
-        terms = read_terms(self.terms_path)
-        if not terms:
-            return f"這個專案還沒有用詞（{TERMS_FILE.as_posix()} 不存在或是空的）", False
-        lines = [t["word"] + (f"（{t['reading']}）" if t.get("reading") else "") for t in terms]
-        return f"{TERMS_FILE.as_posix()} 共 {len(terms)} 個詞：\n" + "\n".join(lines), False
+        # what the files would contain, in the form the input method takes; only the terms of this call
+        words = {w for t in clean for w in (t.word, *t.aliases)}
+        rows = [r for r in self.files.request() if r["word"] in words]
+        have = {r["word"]: r for r in rows}
+        for t in clean:
+            for w in (t.word, *t.aliases):
+                r = have.get(w)
+                if r is None:
+                    r = have[w] = {"word": w, "categories": []}
+                    rows.append(r)
+                    if w != t.word:
+                        r["alias_of"] = t.word
+                if category not in r["categories"]:
+                    r["categories"].append(category)
+            have[t.word].pop("alias_of", None)
+            if t.reading:
+                have[t.word]["reading"] = t.reading
+        try:
+            res, offline = self.call("terms.add", project=self.project_id, terms=rows), None
+        except Exception as e:
+            res, offline = {}, describe_error(e)
+        bad = set(res.get("rejected", ()))
+        good = [Term(t.word, t.reading, [a for a in t.aliases if a not in bad]) for t in clean if t.word not in bad]
+        written = self.files.add(category, good) if good else 0
+        if good and category and (description or category not in index):
+            self.files.describe(category, description)
+        where = self.files.path(category).relative_to(self.project).as_posix()
+        if offline is not None:
+            return f"已寫進 {where}（{written} 行），但沒有送到輸入法：{offline}", True
+        msg = [f"輸入法新學 {len(res['added'])} 個詞" + (f"：{'、'.join(res['added'])}" if res["added"] else "")]
+        if res["exists"]:
+            msg.append(f"本來就會：{'、'.join(res['exists'])}")
+        if res["errors"]:
+            msg.append("沒加：" + "；".join(res["errors"]))
+        for new, old in res.get("similar", ()):
+            msg.append(f"注意：「{new}」和這個專案的「{old}」同音，如果是選錯字，請用 remove_terms 移除錯的")
+        msg.append(f"{where} 改了 {written} 行")
+        return "。".join(msg), bool(res["errors"]) and not (res["added"] or res["exists"])
+
+    def remove_terms(self, words: object) -> tuple[str, bool]:
+        words = [w.strip() for w in words if isinstance(w, str) and w.strip()] if isinstance(words, list) else []
+        gone = self.files.remove(words)
+        if not gone:
+            return "這些詞不在專案的用詞檔裡（檔名、函式名是自動加的，不能個別移除）", True
+        err = self.try_sync()
+        text = f"已從專案移除：{'、'.join(gone)}"
+        return (f"{text}。但沒有送到輸入法：{err}", True) if err else (text, False)
+
+    def list_terms(self, category: object = None) -> tuple[str, bool]:
+        index = self.files.index()
+        plain = self.files.read("")
+        if not index and not plain:
+            return f"這個專案還沒有用詞（{FOLDER.as_posix()} 裡沒有檔案）", False
+        if category is None and index:
+            lines = [f"- {c}：{d or '（索引裡沒有說明，請補上）'}" for c, d in index.items()]
+            if plain:
+                lines.append(f"（另有 {len(plain)} 個詞沒有分類，用 category \"\" 查看）")
+            return f"{INDEX.as_posix()} 的分類：\n" + "\n".join(lines), False
+        category = category.strip() if isinstance(category, str) else ""
+        if category and category not in index:
+            return f"沒有「{category}」這個分類。現有：{'、'.join(index)}", True
+        terms = self.files.read(category)
+        where = self.files.path(category).relative_to(self.project).as_posix()
+        lines = [t.word + (f"（{t.reading}）" if t.reading else "") + (f" = {'、'.join(t.aliases)}" if t.aliases else "") for t in terms]
+        return f"{where} 共 {len(terms)} 個詞：\n" + "\n".join(lines), False
+
+    def instructions(self) -> str:
+        text = (
+            "The user types Chinese with the finite-monkime Bopomofo input method. When this project "
+            "uses terms a general dictionary may lack (mostly Chinese), teach them with add_terms."
+        )
+        try:
+            index = self.files.index()
+        except (OSError, UnicodeDecodeError):
+            index = {}
+        if index:
+            rows = [f"- {c}: {d[:80]}" for c, d in list(index.items())[:40]]
+            text += " Categories of this project's terms (list_terms shows the terms of one):\n" + "\n".join(rows)
+        return text
 
     def sync_terms(self) -> tuple[str, bool]:
         try:
@@ -238,10 +307,7 @@ class Bridge:
                     "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "finite-monkime", "version": __version__},
-                    "instructions": (
-                        "The user types Chinese with the finite-monkime Bopomofo input method. When this project "
-                        "uses terms a general dictionary may lack (mostly Chinese), teach them with add_terms."
-                    ),
+                    "instructions": self.instructions(),
                 }
             elif method == "ping":
                 result = {}
@@ -255,9 +321,11 @@ class Bridge:
                 else:
                     self.try_attach()
                 if name == "add_terms":
-                    text, err = self.add_terms(args.get("terms"))
+                    text, err = self.add_terms(args.get("terms"), args.get("category"), args.get("category_description"))
                 elif name == "list_terms":
-                    text, err = self.list_terms()
+                    text, err = self.list_terms(args.get("category"))
+                elif name == "remove_terms":
+                    text, err = self.remove_terms(args.get("words"))
                 elif name == "sync_terms":
                     text, err = self.sync_terms()
                 else:
