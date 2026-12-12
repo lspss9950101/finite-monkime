@@ -12,8 +12,9 @@ The lattice uses keystroke positions as nodes (0..len(keys)); edges are:
 from __future__ import annotations
 
 import os
+import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, MAX_SYLLABLE_SYMBOLS, format_syllable, is_zhuyin_text
@@ -76,6 +77,8 @@ class Scorer(Protocol):
 
 # Sentence-final punctuation and the particles that often come right before it (built-in prior; the user model learns personal collocations separately).
 # Punctuation only appears after a word, so putting the bonus on the punctuation segment amounts to "if ？ follows, look back and prefer 嗎"
+_HAN_ONLY = re.compile(r"^[一-鿿]+$")
+
 PUNCT_FINALS = {
     "？": set("嗎呢麼么啥誰哪何"),
     "！": set("啊呀啦喔耶哇唷囉呦"),
@@ -97,6 +100,7 @@ CONTRACTIONS = frozenset({"t", "s", "re", "ve", "ll", "d", "m"})
 class EngineConfig:
     toneless_penalty: float = 2.0  # penalty for each syllable typed without a tone (a value tuned by evaluation)
     raw_cost: float = 25.0  # cost of a raw keystroke edge
+    join_weight: float = 0.5  # a segment that forms a word with the text next to the composition area (see _join_neighbours)
     beam: int = 8  # how many paths to keep at each node
     max_words_per_span: int = 4  # at most how many homophone words for the same keystrokes enter decoding
     # English
@@ -174,6 +178,9 @@ class Engine:
         from .spell import Speller
 
         self.speller = Speller(self.english)  # English spelling correction (candidate list, English mode)
+        from .complete import Phrases
+
+        self.phrases = Phrases.load()  # common short phrases (completion)
         # Cache: when the same keystrokes are decoded again (correction, candidate lookup), the lattice is not rebuilt. Cleared when the keystrokes change;
         # keyed by the user model's version, so it is invalidated automatically after learning
         self._memo_keys: str | None = None
@@ -774,6 +781,40 @@ class Engine:
             return 0.0
         return self.config.punct_final_bonus
 
+    def _join_neighbours(self, outs: list, before: str, after: str, scorer: Scorer | None) -> None:
+        """A word typed in two parts: the part already in the document plus this segment is a known word -> the segment costs
+        join_weight of what one word saves over two. Measured on cut sentences: DESIGN.md, 「接上前後文」."""
+        if not before and not after:
+            return
+        freq = self.dict.word_freq
+        mine = {e.word for es in getattr(scorer, "words", {}).values() for e in es}
+
+        def gain(a: str, b: str) -> float:
+            f = freq.get(a + b)
+            if f is None and a + b in mine:
+                f = scorer.config.phrase_word_freq  # type: ignore[union-attr]
+            if f is None or a not in freq or b not in freq:
+                return 0.0
+            return max(0.0, self.dict.cost(freq[a]) + self.dict.cost(freq[b]) - self.dict.cost(f))
+
+        size = len(outs)
+        for side, text in (("before", before), ("after", after)):
+            if not text:
+                continue
+            parts = [text[-k:] if side == "before" else text[:k] for k in range(1, min(3, len(text)) + 1)]
+            parts = [p for p in parts if _HAN_ONLY.match(p)]
+            memo: dict[str, float] = {}
+            for pos in range(1 if side == "before" else size):
+                for i, s in enumerate(outs[pos] or ()) if parts else ():
+                    if s.kind != "zh" or (side == "after" and s.end != size):
+                        continue
+                    if s.text not in memo:
+                        memo[s.text] = max(gain(p, s.text) if side == "before" else gain(s.text, p) for p in parts)
+                    if memo[s.text]:
+                        if not isinstance(outs[pos], list):
+                            outs[pos] = list(outs[pos])
+                        outs[pos][i] = replace(s, cost=s.cost - self.config.join_weight * memo[s.text])
+
     def convert(
         self,
         keys: str,
@@ -782,10 +823,13 @@ class Engine:
         scorer: Scorer | None = None,
         prev: str | None = None,
         context: str | None = None,
+        before: str = "",
+        after: str = "",
     ) -> list[Candidate]:
         """Return at most n whole-sentence candidates (lowest cost first, no duplicate text).
         constraints: confirmed segments; scorer: user-model and other adjustments; prev: the last word before the composition area (context).
         context: text already committed before the composition area; when there is a reranking model, it reranks the top candidates using this.
+        before / after: the characters directly next to the composition area in the document: a first (last) segment that forms a word with them gets cheaper (改 + ㄨㄢˊ).
         """
         if not keys:
             return [Candidate("", 0.0, [])]
@@ -844,6 +888,8 @@ class Engine:
                        and not any(s.start < c.start < s.end for c in constraints)
                        and not any(s.start < p < s.end for p in cuts)]
             outs[pos] = out
+
+        self._join_neighbours(outs, before, after, scorer)
 
         rr = self.reranker if context is not None else None
         k = max(n, rr.top_k) if rr is not None else n  # type: ignore[attr-defined]

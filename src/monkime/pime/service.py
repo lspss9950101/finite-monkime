@@ -31,6 +31,7 @@ from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render
 from .modes import ModeMemory
 from .settings import Settings
+from .wordask import WordWatch
 from .keys import (
     VK_BACK,
     VK_CAPITAL,
@@ -125,6 +126,8 @@ class MonkimeService:
         self._ask = None
         self._hide_pending = False  # PIME does not apply replies to filterKeyDown: closing a message has to wait for the next reply that will be applied
         self.on_answer: Callable | None = None
+        self.on_english_word: Callable[[str], None] | None = None  # a word finished in English mode
+        self._watch = WordWatch()
         self.on_words: Callable[[list[str]], None] | None = None  # committed English segments (to ask whether to remember a word not seen before)
 
     # ---- PIME protocol ----
@@ -147,6 +150,8 @@ class MonkimeService:
         elif method == "onDeactivate":
             self.ask_done("ignored")
             self._abandon()
+            self._watch.reset()
+            self.s.left_position()
             self._spell_off()
         elif method == "onKeyboardStatusChanged":
             if not msg.get("opened", True):
@@ -154,6 +159,7 @@ class MonkimeService:
         elif method == "onCompositionTerminated":
             # the program ended the composition itself (e.g. clicked elsewhere): the text is already left in the document, not learned
             self.s.reset()
+            self.s.left_position()
             self.page = 0
         elif method == "onCommand":
             # clicked the language-bar Chinese/English icon: PIME has no edit session at this point, so text cannot be committed or messages shown
@@ -295,9 +301,16 @@ class MonkimeService:
             if g == "undo_learn" and self._just_committed:
                 return True
             if self.english or ev.toggled(VK_CAPITAL):
+                self.s.left_position()
                 return self._english_key(ev)
             self._spell_off()
-            return bool(self._input_char(ev))
+            if self._input_char(ev):
+                return True
+            if ev.key_code == VK_BACK and not (ev.ctrl or ev.alt or ev.shift):
+                self.s.deleted_before()
+            elif ev.key_code != VK_MENU:  # arrows, Enter, shortcuts...: the caret may be somewhere else now
+                self.s.left_position()
+            return False
         # composing: Ctrl/Alt combinations are eaten only if they are bound to an action or produce punctuation; others go to the program (Ctrl+C etc.)
         if (ev.ctrl or ev.alt) and not km.match(self._context(), ev) and not self._input_char(ev):
             return False
@@ -306,6 +319,13 @@ class MonkimeService:
     # ---- spelling hints in English mode (see spellhint.py) ----
 
     def _english_key(self, ev: KeyEvent) -> bool:
+        if self.cfg.learn_en_words and self.on_english_word is not None:
+            word = self._watch.feed(ev)
+            if word:
+                self.on_english_word(word)
+        return self._english_spelling(ev)
+
+    def _english_spelling(self, ev: KeyEvent) -> bool:
         """English mode: keys go to the program; this only watches the current word, and when there is a correction it eats Tab (replaced in on_key_down)."""
         if not (self.cfg.spell_tab and self.custom_dll):
             self._spell_off()
@@ -525,7 +545,7 @@ class MonkimeService:
             self._message(f"已加入「{text}」")
         if self.on_commit is not None:
             self.on_commit()
-        if words and self.on_words is not None and self._ask is None:  # already asking about a feeling: do not ask again
+        if words and self.on_words is not None:
             self.on_words(words)
 
     # ---- spelling hints during composition ----
@@ -617,6 +637,7 @@ class MonkimeService:
         if self.composing:
             self._commit()
         self.english = not self.english
+        self._watch.reset()
         self._spell_off()
         if self.modes is not None and self.app_lookup is not None:
             self.modes.set(self.app_lookup(), self.english)

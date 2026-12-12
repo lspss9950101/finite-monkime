@@ -131,7 +131,7 @@ def test_api_stats(tmp_path, engine):
 
     shared = Shared(engine, UserModel(), None)
     shared.typing_log = TypingLog(tmp_path / "t.sqlite", "v1")
-    server = Server(shared, settings=Settings())
+    server = Server(shared, settings=Settings(typing_log_asked=True))
     api = Api(server, tmp_path)
     svc = server._new_service()
     for k in "su3cl3":
@@ -238,7 +238,7 @@ def test_ask_in_service(engine, tmp_path):
 
     shared = Shared(engine, UserModel(), None)
     shared.typing_log = TypingLog(tmp_path / "t.sqlite", "v1")
-    server = Server(shared, settings=Settings())
+    server = Server(shared, settings=Settings(typing_log_asked=True))
     svc = server._new_service()
     svc.app_lookup = lambda: "test.exe"
     # 我 missed ㄛ → deleted and retyped → committed: asks

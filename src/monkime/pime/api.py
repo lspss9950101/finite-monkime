@@ -31,6 +31,7 @@ it is not a defense against malicious programs under the same account (those cou
 | data.import | path | import from an exported JSON or a backup file (keeps a backup first) |
 | data.backups | | list of backups |
 | data.restore | name | restore from a backup (keeps a backup first) |
+| data.learn | result, skip | add an analysis of the user's own text (textlearn.py; made in the settings window, the text itself is not sent); keeps a backup first |
 | data.reset | confirm="reset" | clear learning data (keeps a backup first) |
 | diag | lines? | version, folders, DLL, recent log |
 | stats.summary | days? | typing statistics: per version, per day, the last 7 days and all time (first-candidate commit rate, corrections per sentence, ...) |
@@ -48,6 +49,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .. import __version__
 from ..learning import UserModel, is_english_word
 from ..store import load_file
 from .dll import dll_kinds
@@ -58,7 +60,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("monkime.api")
 
-VERSION = "0.1.0"
+VERSION = __version__
 MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync", "agent.attach"}
 MCP_READ = {"words.list"}
 
@@ -95,6 +97,7 @@ class Api:
             "data.import": self.data_import,
             "data.backups": self.data_backups,
             "data.restore": self.data_restore,
+            "data.learn": self.data_learn,
             "data.reset": self.data_reset,
             "diag": self.diag,
             "stats.summary": self.stats_summary,
@@ -268,14 +271,16 @@ class Api:
 
     def terms_add(self, project: str, terms: list) -> dict:
         u = self.shared.user
-        result: dict[str, list] = {"added": [], "exists": [], "errors": []}
+        result: dict[str, list] = {"added": [], "exists": [], "errors": [], "rejected": []}
         for word, reading, err in self._terms(project, terms):
             if err:
                 result["errors"].append(err)
+                result["rejected"].append(word)
                 continue
             status = u.add_term(project, word, tuple(reading))
             if status == "bad":
                 result["errors"].append(f"「{word}」的讀音無法解析")
+                result["rejected"].append(word)
             else:
                 result[status].append(word)
         self.shared.sync_words()
@@ -425,6 +430,20 @@ class Api:
         self.shared.replace_user(new)
         return {"backup": snap.name}
 
+    def data_learn(self, result: dict, skip: list | None = None) -> dict:
+        from .. import textlearn
+
+        try:
+            rows = textlearn.check(result)
+        except (TypeError, ValueError, KeyError) as e:
+            raise ApiError(f"分析結果的格式不對：{e}") from None
+        snap = self._store().snapshot("learn")
+        out = textlearn.apply(self.shared.user, rows, self.server.word_ask.worth, frozenset(skip or ()))
+        self.shared.sync_words()
+        self.shared.dirty = True
+        self.shared.maybe_save(force=True)
+        return {"backup": snap.name, **out}
+
     def data_reset(self, confirm: str = "") -> dict:
         if confirm != "reset":
             raise ApiError('要清空學習資料，請帶 confirm="reset"')
@@ -436,7 +455,7 @@ class Api:
 
     def stats_summary(self, days: int = 30) -> dict:
         out = self.shared.typing_log.summary(days=max(1, min(int(days), 365)))
-        out["enabled"] = self.settings.typing_log
+        out["enabled"] = self.settings.typing_log_on
         rate = getattr(self.shared.engine, "typo_rate", None)
         out["typo"] = {"scale": self.shared.engine.typo_scale, "rate": rate.rate if rate is not None else None}
         return out
@@ -461,6 +480,8 @@ class Api:
         u = self.shared.user
         return {
             "version": VERSION,
+            "lm": self.shared.engine.lm is not None,
+            "rerank": self.shared.engine.reranker is not None,
             "pid": os.getpid(),
             "python": sys.version.split()[0],
             "data_dir": str(self.data_dir),

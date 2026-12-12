@@ -581,3 +581,131 @@ def test_single_char_typo_candidates(engine):
     s.cursor = 0
     s.open_candidates()
     assert any(_cand_label(c, engine) == "我向（ㄨㄛˇㄒㄧㄤˋ）" for c in s.candidates)
+
+
+# ---- Learning words that are not in the dictionary (改完) ----
+
+KEYS_GAIWAN = "e93j06"  # ㄍㄞˇㄨㄢˊ; the dictionary has 改為 (a correction) and 改元, but not 改完
+
+
+def pick(s: Session, text: str) -> None:
+    s.open_candidates()
+    s.select([c.text for c in s.candidates].index(text))
+
+
+def learned(user, engine) -> bool:
+    return any(c.text == "改完" and c.kind == "zh" for c in engine.span_candidates(KEYS_GAIWAN, 0, 6, scorer=user))
+
+
+def corrected(engine, user) -> Session:
+    """改完, with only 完 picked by hand."""
+    s = typed(engine, KEYS_GAIWAN, user)
+    s.constraints = [Constraint(0, 3, None), Constraint(3, 6, None)]
+    s._changed()
+    s.cursor = 3
+    pick(s, "完")
+    assert s.text == "改完" and s.manual == {(3, 6)}
+    return s
+
+
+def test_wrapping_corrected_characters_keeps_text_and_learns(engine):
+    user = UserModel()
+    s = corrected(engine, user)
+    s.shrink()
+    assert s.selection == (0, 6) and s.text == "改完"  # not switched back to 改為
+    s.open_candidates()
+    assert s.candidates[0].text == "改完"
+    s.close_candidates()
+    s.commit()
+    assert learned(user, engine)
+    s.undo_commit()
+    assert not learned(user, engine)
+
+
+def test_wrapping_untouched_characters_converts_as_before(engine):
+    user = UserModel()
+    s = typed(engine, KEYS_GAIWAN, user)
+    s.constraints = [Constraint(0, 3, "改"), Constraint(3, 6, "完")]
+    s._changed()
+    s.cursor = 3
+    s.shrink()
+    assert s.selection == (0, 6) and s.text in ("改為", "改元")
+    s.commit()
+    assert not learned(user, engine)
+
+
+def test_wrapping_past_a_word_keeps_its_characters(engine):
+    s = typed(engine, "su3cl3" + KEYS_GAIWAN, UserModel())
+    s.constraints = [Constraint(0, 6, "你好"), Constraint(6, 9, "改"), Constraint(9, 12, "完")]
+    s.manual = {(9, 12)}
+    s._changed()
+    for want in ((6, 12), (3, 12)):
+        s.shrink()
+        assert s.selection == want and s.text == "你好改完"
+
+
+def test_typing_after_wrap_still_learns_but_changing_it_does_not(engine):
+    user = UserModel()
+    s = corrected(engine, user)
+    s.shrink()
+    for k in "xk7":
+        s.type(k)
+    s.commit()
+    assert learned(user, engine)
+    user = UserModel()
+    s = corrected(engine, user)
+    s.shrink()
+    s.backspace()
+    for k in "j06":
+        s.type(k)
+    s.commit()
+    assert not learned(user, engine)
+
+
+def test_composed_candidate_is_listed_and_learned_at_once(engine):
+    user = UserModel()
+    s = typed(engine, KEYS_GAIWAN, user)
+    s.constraints = [Constraint(0, 6, "改為")]
+    s._changed()
+    s.open_candidates()
+    assert s.candidates[0].text == "改為"
+    assert "改完" in [c.text for c in s.candidates[:PAGE_SIZE]]
+    pick(s, "改完")
+    s.commit()
+    assert learned(user, engine)
+
+
+def test_one_picked_character_needs_three_times(engine):
+    user = UserModel()
+    for n in range(3):
+        assert not learned(user, engine)
+        corrected(engine, user).commit()
+    assert learned(user, engine)
+    u = UserModel()
+    segs = [Segment(0, 3, "的", "zh", ("ㄉㄜ˙",)), Segment(3, 6, "完", "zh", ("ㄨㄢˊ",))]
+    for _ in range(5):
+        u.observe_commit(segs, {1})
+    assert not u.words
+
+
+def test_current_text_is_always_the_first_candidate(engine):
+    s = typed(engine, KEYS_JIADIAN)
+    s.caret_left()
+    s.open_candidates()
+    other = next(c.text for c in s.candidates[1:] if c.kind == "zh" and len(c.text) == 2)
+    s.constraints = [Constraint(3, 11, other)]  # the sentence conversion chose a word that is not the best one by itself
+    s._changed()
+    s.open_candidates()
+    texts = [c.text for c in s.candidates]
+    assert s.text == f"這{other}的" and texts[0] == other and texts.count(other) == 1
+
+
+def test_number_key_on_first_item_is_a_pick(engine):
+    s = typed(engine, KEYS_JIADIAN)
+    s.pick_begin()
+    s.pick_commit()
+    assert not s.manual  # released without moving: cancelled
+    s.pick_begin()
+    s.pick_to(0)
+    s.pick_commit()
+    assert s.manual

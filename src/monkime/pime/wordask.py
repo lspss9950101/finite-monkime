@@ -6,6 +6,12 @@ and it becomes a target for spelling correction (monkmie → monkime). A project
 What counts as an unseen word: English segments committed in Chinese mode (kind "en"), starting with an English letter, 3-24 alphanumerics long, and
 not in the frequency list, the spelling dictionary, or the currently valid user / project English words, and the spell checker does not think it is a typo (typos go to the spelling hint).
 The first time only counts occurrences (one-off words are not bothered); it is asked on the second. A word the user said no to is never asked again.
+Whether or not the question was answered, a word typed AUTO_AFTER times is learned (setting learn_en_words), unless the user said no to it.
+Longer words from the word lists (claude, kubectl) are learned the same way but never asked about: completion only offers the user's own words.
+
+English mode: the keys go to the program, so WordWatch only watches which words are finished. Something typed there may be a password (a terminal
+does not tell), so only plain letters count, a word ended by Enter or Tab does not, and the counts stay in memory until the word is learned.
+
 Frequency: at least GAP seconds between two questions, at most DAILY_MAX per day; the state is stored in the user model (word_ask) and is backed up together with the learning data.
 """
 
@@ -17,13 +23,16 @@ import time
 
 from ..learning import UserModel
 from .askrate import Question
+from .keys import VK_BACK, KeyEvent
 
+AUTO_AFTER = 3  # typed this many times: learned without asking (unless the user said no)
+KNOWN_MIN = 6  # words already in the word lists are only worth remembering (for completion) from this length on
 ASK_AFTER = 2  # which commit number to ask at
 DAILY_MAX = 8
 GAP = 30.0
 SEEN_LIMIT = 500  # only the counts of this many most recent words are kept
 _WORD = re.compile(r"^[A-Za-z][A-Za-z0-9]{2,23}$")
-REPLIES = {"bad": "記住了", "ok": "好，不記", "mute": "好，以後不問英文字"}  # F1／F2／F3（ANSWER_KEYS 的名稱）
+REPLIES = {"bad": "記住了", "ok": "好，不記", "mute": "好，以後不問英文字"}  # F1 / F2 / F3 (names in ANSWER_KEYS)
 
 
 class WordAsk:
@@ -31,6 +40,9 @@ class WordAsk:
         self.user = user
         self.engine = engine
         self.clock = clock
+        self.auto = True  # setting learn_en_words
+        self.ask = True  # setting ask_words
+        self._watched: dict[str, int] = {}  # English mode: counts, memory only
 
     @property
     def state(self) -> dict:
@@ -53,25 +65,55 @@ class WordAsk:
             return False
         return e.speller.correction(word) is None
 
+    def worth(self, word: str) -> bool:
+        """Worth learning without asking: an unseen word, or a longer one from the word lists that completion does not offer yet."""
+        if self.unknown(word):
+            return True
+        return (len(word) >= KNOWN_MIN and bool(_WORD.match(word)) and word.lower() not in self.user.active_en_words()
+                and self.engine.speller.correction(word) is None)
+
+    def _learn(self, word: str) -> None:
+        self.user.add_en_word(word)
+        self.user.claim(word)
+
+    def typed(self, word: str) -> bool:
+        """A word finished in English mode; returns whether it was learned now."""
+        w = word.lower()
+        if not self.auto or not word.isalpha() or w in self.state["declined"] or not self.worth(word):
+            return False
+        self._watched[w] = self._watched.pop(w, 0) + 1  # moved to the end: the oldest are dropped first
+        if self._watched[w] < AUTO_AFTER:
+            if len(self._watched) > SEEN_LIMIT:
+                del self._watched[next(iter(self._watched))]
+            return False
+        del self._watched[w]
+        self.state["seen"].pop(w, None)
+        self._learn(word)
+        return True
+
     def consider(self, words: list[str]) -> Question | None:
         """English segments of this commit; returns the question if one should be asked (at most one word per commit)."""
         st = self.state
-        if st["muted"]:
-            return None
+        self.learned = False
         seen, declined = st["seen"], set(st["declined"])
         ask = None
         for word in dict.fromkeys(words):
             w = word.lower()
-            if w in declined or not self.unknown(word):
+            unknown = self.unknown(word)
+            if w in declined or not (unknown or (self.auto and self.worth(word))):
                 continue
             seen[w] = seen.get(w, 0) + 1
-            if ask is None and seen[w] >= ASK_AFTER:
+            if self.auto and seen[w] >= AUTO_AFTER:
+                del seen[w]
+                self._learn(word)
+                self.learned = True
+            elif ask is None and unknown and seen[w] >= ASK_AFTER:
                 ask = word
         if len(seen) > SEEN_LIMIT:  # keep only the ones with many counts
             for w in sorted(seen, key=seen.get)[: len(seen) - SEEN_LIMIT]:
                 del seen[w]
         now = self.clock()
-        if ask is None or st["n_today"] >= DAILY_MAX or now - st["last"] < GAP:
+        if not self.ask or st["muted"] or ask is None or st["n_today"] >= DAILY_MAX or now - st["last"] < GAP:
             return None
         st["last"] = now
         st["n_today"] += 1
@@ -91,3 +133,27 @@ class WordAsk:
             st["seen"].pop(w, None)
         elif answer == "mute":
             st["muted"] = True
+
+
+class WordWatch:
+    """English mode: which word has just been finished. Only plain typing counts; anything that may have moved the caret starts over."""
+
+    def __init__(self) -> None:
+        self.word = ""
+
+    def reset(self) -> None:
+        self.word = ""
+
+    def feed(self, ev: KeyEvent) -> str | None:
+        ch = ev.char
+        if ev.ctrl or ev.alt:
+            self.word = ""
+        elif ev.key_code == VK_BACK:
+            self.word = self.word[:-1]
+        elif ch and ch.isascii() and ch.isprintable() and ch not in " .,;:!?)\"":
+            self.word += ch  # digits and symbols stay in: they make the whole thing not a word
+        else:
+            done, self.word = self.word, ""
+            if ch and ch.isprintable() and done.isascii() and done.isalpha():  # ended by a space or punctuation, not by Enter or Tab
+                return done
+        return None

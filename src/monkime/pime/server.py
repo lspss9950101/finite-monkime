@@ -33,10 +33,11 @@ from ..session import Session
 from ..store import UserStore, open_user_model
 from . import winctx
 from .agents import AgentRegistry
+from .askrate import CONSENT
 from .althook import VK_F24, AltHook
 from .service import MonkimeService
 from .modes import ModeMemory
-from .settings import Settings, SettingsFile
+from .settings import Settings, SettingsFile, update_file
 
 log = logging.getLogger("monkime.pime")
 SAVE_INTERVAL = 10.0
@@ -109,9 +110,16 @@ class Shared:
                 log.exception("Failed to load the reranking model; reranking is disabled")
                 return None
 
+        def load_lm():
+            try:
+                return BigramLM.load()
+            except Exception:
+                log.exception("Failed to load the language model; context is disabled")
+                return None
+
         # no typing until loading finishes: the language model and the reranking model (Rust, onnxruntime; these release the GIL) load in parallel with the dictionary
         with ThreadPoolExecutor(2) as pool:
-            lm_job, rr_job = pool.submit(BigramLM.load), pool.submit(load_reranker)
+            lm_job, rr_job = pool.submit(load_lm), pool.submit(load_reranker)
             d = Dictionary.load()
             lm, reranker = lm_job.result(), rr_job.result()
         engine = Engine(d, EnglishLexicon.load(), lm=lm, reranker=reranker)
@@ -157,9 +165,11 @@ class Server:
         self.focus: MonkimeService | None = None  # the last client that handled a keystroke
         self.hook: AltHook | None = None
         self.settings_file: SettingsFile | None = None
+        self._owed: dict[str, dict] = {}  # reply to onActivate for clients that connected while loading (see adopt)
         self.modes = ModeMemory()  # main() replaces it with one that saves
         self.focus_hwnd = 0  # the foreground window at that time
         self.pipe = None  # local API (monkime.pipe.PipeServer)
+        self._consent = None  # askrate.Consent
         self.custom_dll = True  # main() replaces it with the actual detection result (dll.custom_dll)
         self.agents = AgentRegistry()  # which windows have an agent (MCP registration); main() replaces it with one that saves
 
@@ -178,6 +188,7 @@ class Server:
         svc.s.report_sink = lambda rep: self._report(rep, svc)
         svc.on_answer = self._answer
         svc.on_words = lambda words: self._new_words(words, svc)
+        svc.on_english_word = self._english_word
         return svc
 
     def current_projects(self) -> frozenset[str]:
@@ -192,9 +203,11 @@ class Server:
 
     def _report(self, rep, svc=None) -> None:
         """Typing log for Session commit and abandon; not recorded when the setting is off. When a problem is serious and the feeling about it is still unclear, ask automatically."""
-        if not self.settings.typing_log:
-            return
         sh = self.shared
+        if not self.settings.typing_log_on:
+            if svc is not None and rep.committed and self.settings.typing_log and not self.settings.typing_log_asked:
+                self._ask_consent(svc)
+            return
         sh.typing_log.add(rep)
         if svc is None or not self.settings.ask_rating:
             return
@@ -206,9 +219,34 @@ class Server:
         if q is not None:
             svc.ask(q)
 
+    def _ask_consent(self, svc) -> None:
+        from .askrate import Consent
+
+        try:
+            log_ = self.shared.typing_log
+            if self._consent is None or self._consent.log is not log_:
+                self._consent = Consent(log_)
+            q = self._consent.consider()
+        except Exception:
+            log.exception("Asking about the typing log failed")
+            return
+        if q is not None:
+            svc.ask(q)
+
+    def _set_typing_log(self, on: bool) -> None:
+        """The consent question was answered: stored in the settings file, like the switch in the settings window."""
+        sf = self.settings_file
+        if sf is not None:
+            update_file(sf.path, {"typing_log": on})
+            sf.refresh(force=True)
+        self.settings.typing_log, self.settings.typing_log_asked = on, True
+
     def _answer(self, q, answer: str) -> None:
         try:
-            if q.kind == "learn_word":
+            if q.kind == CONSENT:
+                if answer != "ignored":
+                    self._set_typing_log(answer == "bad")
+            elif q.kind == "learn_word":
                 self.word_ask.answer(q, answer)
                 if answer == "bad":
                     self.shared.sync_words()
@@ -227,12 +265,28 @@ class Server:
             self._word_ask = WordAsk(sh.user, sh.engine)
         return self._word_ask
 
+    def _english_word(self, word: str) -> None:
+        """A word finished in English mode."""
+        asker = self.word_ask
+        asker.auto = self.settings.learn_en_words
+        try:
+            if asker.typed(word):
+                self.shared.sync_words()
+                self.shared.mark_dirty()
+        except Exception:
+            log.exception("Learning an English word failed")
+
     def _new_words(self, words: list[str], svc) -> None:
         """Committed English segments: when a word not seen before appears a second time, ask whether to remember it (setting ask_words)."""
-        if not self.settings.ask_words:
+        if not self.settings.ask_words and not self.settings.learn_en_words:
             return
+        asker = self.word_ask
+        asker.auto = self.settings.learn_en_words
+        asker.ask = self.settings.ask_words and svc._ask is None  # already asking something: do not ask twice
         try:
-            q = self.word_ask.consider(words)
+            q = asker.consider(words)
+            if asker.learned:
+                self.shared.sync_words()
         except Exception:
             log.exception("Asking about an English word failed")
             return
@@ -262,26 +316,33 @@ class Server:
             return None
         client_id, sep, text = line.partition("|")
         if not sep:
-            log.error("Malformed request: %r", line[:200])
+            log.error("Malformed request (%d characters)", len(line))
             return None
         msg: dict = {}
         try:
             msg = json.loads(text)
             method = msg.get("method")
             if method == "close":
+                self._owed.pop(client_id, None)
                 if self.focus is self.clients.pop(client_id, None):
                     self.focus = None
                 self.shared.maybe_save(force=True)
                 reply = {"success": True}
             elif client_id not in self.clients or self.clients[client_id] is None:
                 if method == "init":
+                    if msg.get("reconnectReason"):  # set by the DLL when it had to rebuild the connection
+                        log.warning("Client %s reconnected: %s", client_id, str(msg["reconnectReason"])[:80])
                     self.clients[client_id] = self._new_service()
                     reply = {"success": True}
                 else:
                     reply = {"success": False}
             else:
                 svc = self.clients[client_id]
+                if method == "onKeyboardStatusChanged" and not msg.get("opened", True):
+                    log.info("Client %s: the keyboard was closed (keys go to the program)", client_id)
                 reply = svc.handle(msg)  # type: ignore[union-attr]
+                if client_id in self._owed and not str(method).startswith("filter"):  # PIME ignores the rest of a filter reply
+                    reply = {**self._owed.pop(client_id), **reply}
                 if method in ("onKeyDown", "onKeyUp"):
                     self.focus = svc
                     self.focus_hwnd = winctx.foreground_window()
@@ -291,7 +352,8 @@ class Server:
                     self.settings_file.refresh()  # look at the file at most every 2 seconds to see whether it changed
                     self.sync_engine()
         except Exception:
-            log.error("Request handling failed: %s\n%s", line[:500], traceback.format_exc())
+            # only the method: the request holds the keys the user typed
+            log.error("Request handling failed: %s\n%s", msg.get("method"), traceback.format_exc())
             # on error, clear this client's composition state and hand the keys back to the program, so nothing gets stuck
             svc = self.clients.get(client_id)
             if svc is not None:
@@ -304,15 +366,74 @@ class Server:
             reply["seqNum"] = msg["seqNum"]
         return "PIME_MSG|" + client_id + "|" + json.dumps(reply, ensure_ascii=False)
 
+    def adopt(self, client_id: str) -> None:
+        """A client whose init and onActivate were answered by Starter while the engine was loading."""
+        svc = self.clients[client_id] = self._new_service()
+        self._owed[client_id] = {k: v for k, v in svc.handle({"method": "onActivate"}).items() if k not in ("success", "return")}
+
+
+class Starter:
+    """Reads requests from the first moment while the engine loads in another thread. The launcher kills a backend that leaves a
+    request unanswered for 15 seconds, so on a slow computer (cold disk after sign-in) it would be restarted over and over.
+    Requests wait for the engine until HOLD seconds after the start; after that they are answered at once: keys go to the program."""
+
+    HOLD = 10.0
+
+    def __init__(self, build, on_error=None):
+        self.server: Server | None = None
+        self._build = build
+        self._on_error = on_error or (lambda: os._exit(1))  # the launcher starts a new backend
+        self._ready = threading.Event()
+        self._deadline = time.monotonic() + self.HOLD
+        self._waiting: set[str] = set()
+        threading.Thread(target=self._load, name="load", daemon=True).start()
+
+    def _load(self) -> None:
+        try:
+            self.server = self._build()
+        except BaseException:
+            log.critical("Backend could not start:\n%s", traceback.format_exc())
+            logging.shutdown()
+            self._on_error()
+            return
+        self._ready.set()
+
+    def handle_line(self, line: str) -> str | None:
+        client_id, _, text = line.strip().partition("|")
+        if not self._ready.wait(max(0.0, self._deadline - time.monotonic())):
+            return self._busy(client_id, text)
+        server = self.server
+        with server.shared.lock:
+            if client_id in self._waiting:
+                self._waiting.discard(client_id)
+                server.adopt(client_id)
+            return server.handle_line(line)
+
+    def _busy(self, client_id: str, text: str) -> str | None:
+        try:
+            msg = json.loads(text)
+            method = msg.get("method")
+        except (ValueError, AttributeError):
+            return None
+        if method == "init":
+            log.warning("Still loading after %.0f s: client %s gets no conversion yet", self.HOLD, client_id)
+            self._waiting.add(client_id)
+        elif method == "close":
+            self._waiting.discard(client_id)
+        reply = {"success": True, "return": False}
+        if "seqNum" in msg:
+            reply["seqNum"] = msg["seqNum"]
+        return "PIME_MSG|" + client_id + "|" + json.dumps(reply)
+
     def run(self, stdin, stdout) -> None:
         for line in stdin:
-            with self.shared.lock:
-                out = self.handle_line(line)
+            out = self.handle_line(line)
             if out is not None:
                 stdout.write(out + "\n")
                 stdout.flush()
-        with self.shared.lock:
-            self.shared.maybe_save(force=True)
+        if self._ready.is_set():
+            with self.server.shared.lock:
+                self.server.shared.maybe_save(force=True)
 
 
 def start_api(server: Server) -> None:
@@ -340,7 +461,8 @@ def main() -> None:
     stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)
     sys.stdout = sys.stderr
     icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # the working directory is PIME\monkime
-    try:
+
+    def build() -> Server:
         shared = Shared.load(data_dir() / "user_model.sqlite", legacy_json=data_dir() / "user_model.json")
         from ..symbols import SymbolTable
 
@@ -372,7 +494,10 @@ def main() -> None:
             server.custom_dll = custom_dll()
             if not server.custom_dll:
                 log.info("PIME is the official DLL: appearance settings and Tab replacement in English mode will not take effect")
-        server.run(stdin, stdout)
+        return server
+
+    try:
+        Starter(build).run(stdin, stdout)
     except Exception:
         log.critical("Backend exited:\n%s", traceback.format_exc())
         raise

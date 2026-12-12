@@ -107,7 +107,7 @@ def main() -> None:
         return {"user": u, "chunks": len(user_chunks[u]), "boards": sorted(user_boards[u])}
 
     manifest = {
-        "note": "巴哈姆特哈啦區，僅供評測與調參數，不進產品；使用者為匿名代號",
+        "note": "巴哈姆特哈啦區，原文僅供評測與調參數，不進產品；產品只用從其他人的文章統計出的詞與次數（scripts/build_forum_words.py）；使用者為匿名代號",
         "posts": len(seen),
         "authors": len(posts_by_user),
         "chunks_total": total,

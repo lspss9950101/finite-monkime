@@ -29,6 +29,7 @@ def test_ask_on_second_time_and_answers(engine):
     t = [1000.0]
     u = UserModel()
     wa = WordAsk(u, engine, clock=lambda: t[0])
+    wa.auto = False
     assert wa.consider(["Zorbex"]) is None  # the first time only counts occurrences
     q = wa.consider(["Zorbex", "the"])
     assert q is not None and q.sig == "Zorbex" and "F1 記住" in q.text
@@ -91,3 +92,71 @@ def test_ask_word_in_service(engine):
         _, r = press(svc, ev(VK_RETURN))
     assert "showMessage" not in r
     engine.set_project_words(())
+
+
+def _service(engine, **settings):
+    from monkime.pime.server import Server, Shared
+    from monkime.pime.settings import Settings
+
+    shared = Shared(engine, UserModel(), None)
+    srv = Server(shared, settings=Settings(**settings))
+    svc = srv._new_service()
+    svc.app_lookup = lambda: "x.exe"
+    return svc, shared.user
+
+
+def _english(svc, text: str):
+    from test_pime import char_ev
+
+    from monkime.pime.keys import KeyEvent
+
+    for c in text:
+        svc._english_key(KeyEvent.from_msg(char_ev(c)))
+
+
+def test_learned_without_asking_in_chinese_mode(engine):
+    u = UserModel()
+    wa = WordAsk(u, engine)
+    wa.ask = False
+    for _ in range(3):
+        assert wa.consider(["Zorbex", "kubectl", "the"]) is None
+    assert {"zorbex", "kubectl"} <= u.en_words and "the" not in u.en_words
+
+
+def test_declined_word_is_not_learned(engine):
+    u = UserModel()
+    wa = WordAsk(u, engine)
+    wa.consider(["Zorbex"])
+    wa.answer(wa.consider(["Zorbex"]), "ok")
+    for _ in range(5):
+        wa.consider(["Zorbex"])
+        wa.typed("Zorbex")
+    assert "zorbex" not in u.en_words
+
+
+def test_english_mode_learns(engine):
+    svc, user = _service(engine)
+    _english(svc, "zorbex zorbex, ")
+    assert "zorbex" not in user.en_words
+    assert "zorbex" not in str(user.word_ask)  # counts of English mode stay in memory
+    _english(svc, "zorbex. ")
+    assert "zorbex" in user.en_words
+
+
+def test_english_mode_skips_possible_passwords(engine):
+    from test_pime import ev
+
+    from monkime.pime.keys import VK_RETURN, KeyEvent
+
+    svc, user = _service(engine)
+    for _ in range(5):
+        _english(svc, "hunterzq")
+        svc._english_key(KeyEvent.from_msg(ev(VK_RETURN)))
+        _english(svc, "zorb3xq ")
+    assert not user.en_words
+
+
+def test_english_mode_setting_off(engine):
+    svc, user = _service(engine, learn_en_words=False)
+    _english(svc, "zorbex " * 5)
+    assert not user.en_words

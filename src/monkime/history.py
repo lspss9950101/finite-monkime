@@ -27,7 +27,7 @@ def entry_from_journal(m: UserModel, journal: list[tuple], promoted: list[str]) 
     for table, key, scope, amount, clock in journal:
         name = names.get(id(table))
         keep = (
-            (name in ("uni", "bi") and amount >= manual)  # picked by the user (direct accepts are not recorded)
+            (name in ("uni", "bi", "tri") and amount >= manual)  # picked by the user (direct accepts are not recorded)
             or name in ("neg_uni", "neg_bi")
             or name in _TYPO_TABLES
         )

@@ -68,6 +68,32 @@ def edits_of(rep: Report) -> int:
     return rep.picks + rep.resizes + rep.retypes + rep.mid_deletes + rep.toggles
 
 
+CONSENT = "typing_log"  # kind of the consent question
+CONSENT_TEXT = "要記錄打字狀況嗎？只記次數與出問題的那一小段，只存在這台電腦。　F1 記錄　F2 不要"
+CONSENT_REPLIES = {"bad": "好，開始記錄（設定視窗可以關掉）", "ok": "好，不記錄", "mute": "好，不記錄"}  # F1 / F2 / F3
+CONSENT_AFTER = 3  # ask after this many commits, not on the very first one
+CONSENT_GAP = 24 * 3600.0
+CONSENT_MAX = 3  # unanswered this many times: stop asking (nothing is recorded; the settings window can still turn it on)
+
+
+class Consent:
+    """Asks once whether typing may be logged. Until it is answered nothing is recorded, only how often it was asked."""
+
+    def __init__(self, log: TypingLog, clock=time.time):
+        self.log = log
+        self.clock = clock
+        self.commits = 0
+
+    def consider(self) -> Question | None:
+        self.commits += 1
+        st = self.log.get_state("consent")
+        now = self.clock()
+        if self.commits < CONSENT_AFTER or st.get("n", 0) >= CONSENT_MAX or now - st.get("last", 0.0) < CONSENT_GAP:
+            return None
+        self.log.set_state("consent", {"n": st.get("n", 0) + 1, "last": now})
+        return Question(CONSENT, "", CONSENT_TEXT, now, CONSENT_REPLIES)
+
+
 class AskPolicy:
     def __init__(self, log: TypingLog, rng: random.Random | None = None, clock=time.time):
         self.log = log

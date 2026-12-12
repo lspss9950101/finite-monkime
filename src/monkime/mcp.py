@@ -30,7 +30,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import pipe
+from . import __version__, pipe
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 TERMS_FILE = Path(".monkime") / "terms.txt"
@@ -202,7 +202,7 @@ class Bridge:
         except Exception as e:
             written = append_terms(self.terms_path, clean)
             return (f"已寫進 {TERMS_FILE.as_posix()}（{len(written)} 個新詞），但沒有送到輸入法：{describe_error(e)}", True)
-        bad = {e.split("」")[0].lstrip("「") for e in r["errors"]}
+        bad = set(r.get("rejected", ()))
         written = append_terms(self.terms_path, [t for t in clean if t["word"] not in bad])
         msg = [f"輸入法新學 {len(r['added'])} 個詞" + (f"：{'、'.join(r['added'])}" if r["added"] else "")]
         if r["exists"]:
@@ -237,7 +237,7 @@ class Bridge:
                 result = {
                     "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "finite-monkime", "version": "0.1.0"},
+                    "serverInfo": {"name": "finite-monkime", "version": __version__},
                     "instructions": (
                         "The user types Chinese with the finite-monkime Bopomofo input method. When this project "
                         "uses terms a general dictionary may lack (mostly Chinese), teach them with add_terms."

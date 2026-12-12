@@ -117,13 +117,11 @@
         </div>
       </div>
       <details class="adv" id="adv">
-        <summary>進階外觀<span>間距、反白、組字區的線與每種顏色</span></summary>
-        <div class="adv-grid">
-          <div class="group"><h3>候選視窗</h3><div id="adv-num"></div></div>
-          <div class="group"><h3>反白與線</h3><div id="adv-flags"></div></div>
-          <div class="group"><h3>淺色的顏色</h3><div id="adv-light"></div></div>
-          <div class="group"><h3>深色的顏色</h3><div id="adv-dark"></div></div>
-        </div>
+        <summary>進階外觀<span>候選視窗的間距、選到的候選、打字中的底色與底線、每種顏色</span></summary>
+        <div class="adv-bar"><span>顏色分淺色、深色兩套，現在改的是</span>
+          <div class="seg" id="adv-theme"><button data-v="light">淺色</button><button data-v="dark">深色</button></div>
+          <button class="btn ghost small" id="adv-reset">進階恢復預設</button></div>
+        <div class="adv-grid" id="adv-groups"></div>
       </details>
     </section>
 
@@ -160,12 +158,16 @@
           <label class="switch"><input type="checkbox" id="complete-en"><i></i></label>
         </div>
         <div class="row">
-          <div><b>中文詞組補完</b><span>你自己打過 3 次以上、而且幾乎每次都這樣接的（天賦 → 天賦樹），游標旁提示，按 <kbd>Tab</kbd> 補完。很保守，不常出現</span></div>
+          <div><b>中文詞組補完</b><span>你自己打過 3 次以上、而且幾乎每次都這樣接的，或大家都這樣接的常用短句（天賦 → 天賦樹），游標旁提示，按 <kbd>Tab</kbd> 補完。很保守，不常出現</span></div>
           <label class="switch"><input type="checkbox" id="complete-zh"><i></i></label>
         </div>
         <div class="row">
           <div><b>說明候選為什麼排在這裡</b><span>選字時在候選視窗旁的小視窗說明反白的候選：你打過幾次、前面的詞後面常接、多半在哪個程式打、你常犯的打錯。只用你的學習資料，沒學過的候選不說明。需要 finite-monkime 版 DLL</span></div>
           <label class="switch"><input type="checkbox" id="explain-candidates"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>自動學習常打的英文字</b><span>同一個英文字打過 3 次就記住，中文模式和英數模式都算：之後中文模式認得它，也能用 <kbd>Tab</kbd> 補完。英數模式只看純字母的字，按 <kbd>Enter</kbd> 或 <kbd>Tab</kbd> 結束的不算（可能是密碼），還沒記住的字不會存檔</span></div>
+          <label class="switch"><input type="checkbox" id="learn-en-words"><i></i></label>
         </div>
         <div class="row">
           <div><b>問我要不要記住沒見過的英文字</b><span>中文模式第二次打到同一個不認得的英文字（例如專案名稱）時問：<kbd>F1</kbd> 記住、<kbd>F2</kbd> 不用、<kbd>F3</kbd> 不要再問。記住的字到處都認得，也會修正打錯的寫法</span></div>
@@ -222,7 +224,7 @@
           <label class="switch"><input type="checkbox" id="mcp-enabled"><i></i></label>
         </div>
         <div class="row sub" id="mcp-read-row">
-          <div><b>也允許讀取學到的詞</b><span>這是你的打字習慣，屬於隱私</span></div>
+          <div><b>也允許讀取學到的詞</b><span>這是你的打字習慣，屬於隱私。這個開關管的是 MCP 工具；在這台電腦上能執行程式的 agent 有辦法繞過</span></div>
           <label class="switch"><input type="checkbox" id="mcp-read"><i></i></label>
         </div>
       </div>
@@ -249,6 +251,10 @@
           <div><b>出問題時問我感覺</b><span>刪掉重打、改分段之後，在游標旁問「影響大嗎？」：<kbd>F1</kbd> 很卡、<kbd>F2</kbd> 還好、<kbd>F3</kbd> 這類別再問。繼續打字就消失；回答或忽略越多，問得越少</span></div>
           <label class="switch"><input type="checkbox" id="ask-rating"><i></i></label>
         </div>
+      </div>
+      <div class="ask-box" id="typing-ask" hidden>
+        <div><b>要記錄打字狀況嗎？</b><span>還沒決定，所以目前什麼都沒有記。只記次數與出問題的那一小段，只存在這台電腦。</span></div>
+        <div class="actions"><button class="btn primary" data-v="yes">記錄</button><button class="btn ghost" data-v="no">不要</button></div>
       </div>
       <div class="stat-cards" id="stat-cards"></div>
       <p class="hint" id="stat-typo"></p>
@@ -280,6 +286,15 @@
     <section class="page" id="page-data">
       <header class="head"><div><h1>資料</h1><p class="lead">學習資料只存在這台電腦。匯入、還原、重設之前都會自動留一份備份。</p></div>
         <div class="actions"><button class="btn ghost" id="open-folder">開啟資料夾</button><button class="btn ghost" id="export">匯出…</button><button class="btn ghost" id="import">匯入…</button></div></header>
+      <h3 class="sec">從你的文字學習<span>剛開始用的時候，先讓輸入法認識你的用詞</span></h3>
+      <div class="learn" id="learn">
+        <div id="learn-start">
+          <p class="note">選幾個你自己寫的文字檔（筆記、文章、LINE 匯出的聊天記錄），或直接貼上。輸入法會學你常用的詞、詞的搭配，以及詞庫沒有的詞。文字只在這台電腦上分析，原文不會存下來；數字、網址和電子郵件不會學。</p>
+          <textarea id="learn-text" rows="4" placeholder="貼上文字…" spellcheck="false"></textarea>
+          <div class="actions"><button class="btn ghost" id="learn-files">選檔案…</button><button class="btn primary" id="learn-go" disabled>分析</button></div>
+        </div>
+        <div id="learn-step" hidden></div>
+      </div>
       <h3 class="sec">備份<span>每天一份保留 7 天，更早的每週一份保留 4 週</span></h3>
       <div class="table" id="backups"></div>
       <div class="danger">
@@ -290,8 +305,9 @@
 
     <!-- Diagnostics -->
     <section class="page" id="page-diag">
-      <header class="head"><div><h1>診斷</h1><p class="lead">回報問題時可以附上這些資料。</p></div>
-        <div class="actions"><button class="btn ghost" id="diag-refresh">重新整理</button><button class="btn ghost" id="diag-copy">複製</button></div></header>
+      <header class="head"><div><h1>診斷</h1><p class="lead">回報問題時，附上匯出的診斷檔（不含打過的字）。</p></div>
+        <div class="actions"><button class="btn ghost" id="diag-refresh">重新整理</button><button class="btn ghost" id="diag-copy">複製</button><button class="btn primary" id="diag-export">匯出診斷檔…</button></div></header>
+      <div class="diag-box" id="diag-box" hidden></div>
       <dl class="kv" id="diag-kv"></dl>
       <h3 class="sec">最近的記錄</h3>
       <pre class="log" id="diag-log"></pre>

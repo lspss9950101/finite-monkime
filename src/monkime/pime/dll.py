@@ -1,7 +1,6 @@
 """Whether the installed PIME DLL is the official one or the finite-monkime one (install_pime.py --dll swaps in our DLL and keeps the official one as .orig).
 
 The official DLL does not recognize candStyle, spellHint or replaceBeforeCaret: the appearance settings have no effect, and Tab replacement in English mode does not work either (the backend must not swallow Tab, or Tab would do nothing).
-Tab replacement in English mode also does not work (the backend must not swallow Tab, or Tab would do nothing).
 """
 
 from __future__ import annotations
@@ -15,7 +14,10 @@ from pathlib import Path
 def bundle_dir() -> Path | None:
     """Version installed by the installer (scripts/build_installer.py): <install folder>\\monkime\\python\\python.exe,
     the install folder has its own PIMELauncher and finite-monkime DLL. Returns None in the development environment (.venv)."""
-    root = Path(sys.executable).resolve().parents[2]
+    parents = Path(sys.executable).resolve().parents
+    if len(parents) < 3:
+        return None
+    root = parents[2]
     return root if (root / "PIMELauncher.exe").exists() and (root / "monkime" / "app").is_dir() else None
 
 

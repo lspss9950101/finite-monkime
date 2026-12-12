@@ -350,6 +350,7 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
             units = [(t, k[:-1]) if _is_toned(t, k) and drop.random() < opts.tone_drop else (t, k) for t, k in units]
         if model is not None:
             model.set_scope(board, thread if opts.context else "")
+        session.left_position()  # the corpus is cut at punctuation: the last line does not directly precede this one
         r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone)
         totals.add(r)
         seq.append(r.first_correct)

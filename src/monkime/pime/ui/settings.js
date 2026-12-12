@@ -54,6 +54,7 @@ async function refreshStyle() {
   document.documentElement.style.setProperty("--accent", S.values.accent_color);
   renderPreview(); renderLookControls();
 }
+function setTypingLog(on) { S.values.typing_log_asked = true; setValue("typing_log", on); $("#typing-ask").hidden = true; }
 function setStyle(path, value) {
   const over = structuredClone(S.values.style || {});
   let node = over;
@@ -105,7 +106,8 @@ function drawPreview(el, dark) {
   const typing = v.show_reading
     ? scene("打字中", seg("有限猴子", "comp") + seg("輸入法", "comp"), win(row(`<span style="color:${pal.text}">ㄕㄨ ㄖㄨˋ ㄈㄚˇ</span>`)), readingH)
     : scene("打字中（不顯示原始輸入）", seg("有限猴子", "comp") + seg("輸入法", "comp"), "", 18);
-  el.innerHTML = typing + scene("選字", seg("有限猴子", "comp") + seg("輸入法", "target"), win(rows), 0);
+  const note = `<div class="msg-demo" style="${font};padding:${px(st.msgPadY)} ${px(st.msgPadX)};background:${pal.bg};color:${pal.text};border:1px solid ${pal.border};border-radius:${corner}px">中文</div>`;
+  el.innerHTML = typing.replace(/<\/div>$/, note + "</div>") + scene("選字", seg("有限猴子", "comp") + seg("輸入法", "target"), win(rows), 0);
 }
 
 const PRESETS = ["#279165", "#0f6cbd", "#038387", "#5c2e91", "#c239b3", "#d13438", "#ca5010", "#986f0b", "#4c5a63"];
@@ -119,29 +121,56 @@ function renderLookControls() {
   renderAdvanced();
 }
 
-const NUMS = [["margin","視窗內距",0,20],["padX","候選左右留白",0,30],["padY","候選上下留白",0,20],["rowSpacing","列距",0,20],
-  ["selKeyGap","選字鍵與字的距離",0,30],["radius","反白圓角",0,20],["barWidth","反白細條寬",1,10],["barHeightPct","反白細條高（%）",10,100],
-  ["windowGap","視窗與文字的距離",0,30],["msgPadX","訊息左右留白",0,30],["msgPadY","訊息上下留白",0,20]];
-const FLAGS = [["hiliteFill","反白填底色"],["hiliteBar","反白左側細條"],["compLineBold","還沒確認的字：粗線"],["targetLineBold","目前分段：粗線"]];
-const CHOICES = [["corner","視窗圓角",["系統預設","直角","圓角","小圓角"]],["compLineStyle","還沒確認的字：線",["無","實線","點線","虛線","波浪"]],
-  ["targetLineStyle","目前分段：線",["無","實線","點線","虛線","波浪"]]];
-const COLORS = [["bg","背景"],["border","邊框"],["text","文字"],["subtext","選字鍵"],["hilite","反白底色"],["accent","反白細條"],
-  ["compBg","還沒確認的字：底色",1],["compText","還沒確認的字：文字",1],["compLine","還沒確認的字：線",1],
-  ["targetBg","目前分段：底色",1],["targetText","目前分段：文字",1],["targetLine","目前分段：線",1]];
-function renderAdvanced() {
+// Advanced appearance: grouped by what the user sees. Row: [type, key, name, what it does, ...details]
+//   num: min, max, unit; flag; choice: options; color: whether "the program's own color" is possible
+const LINES = ["無", "實線", "點線", "虛線", "波浪"];
+const ADV = [
+  {title: "候選視窗", note: "選字時跳出來的清單", rows: [
+    ["num", "windowGap", "離文字多遠", "視窗與正在打的字之間的距離", 0, 30],
+    ["num", "margin", "外框留白", "邊框與候選之間的空白", 0, 20],
+    ["num", "padX", "每列左右留白", "", 0, 30],
+    ["num", "padY", "每列上下留白", "越大，每列越高", 0, 20],
+    ["num", "rowSpacing", "列與列的間隔", "", 0, 20],
+    ["num", "selKeyGap", "編號與字的距離", "", 0, 30],
+    ["choice", "corner", "視窗的角", "Windows 11 才有圓角", ["系統預設", "直角", "圓角", "小圓角"]],
+    ["color", "bg", "背景", ""], ["color", "border", "邊框", ""],
+    ["color", "text", "候選字", ""], ["color", "subtext", "編號", ""]]},
+  {title: "選到的候選", note: "清單裡目前選到的那一列", rows: [
+    ["flag", "hiliteFill", "整列加底色", ""], ["color", "hilite", "底色", ""],
+    ["num", "radius", "底色的圓角", "0 是直角", 0, 20],
+    ["flag", "hiliteBar", "左邊加細條", ""], ["color", "accent", "細條顏色", ""],
+    ["num", "barWidth", "細條寬度", "", 1, 10],
+    ["num", "barHeightPct", "細條高度", "佔整列高度的百分比", 10, 100]]},
+  {title: "正在改的詞", note: "還沒送出時，游標所在的那個詞", rows: [
+    ["color", "targetBg", "底色", "Chrome 等程式不畫底色，只有底線", 1], ["color", "targetText", "文字", "", 1],
+    ["choice", "targetLineStyle", "底線", "", LINES], ["flag", "targetLineBold", "底線加粗", ""], ["color", "targetLine", "底線顏色", "", 1]]},
+  {title: "其他還沒送出的字", note: "同一句裡，游標不在上面的部分", rows: [
+    ["color", "compBg", "底色", "", 1], ["color", "compText", "文字", "", 1],
+    ["choice", "compLineStyle", "底線", "", LINES], ["flag", "compLineBold", "底線加粗", ""], ["color", "compLine", "底線顏色", "", 1]]},
+  {title: "提示訊息", note: "切換中英、詢問時跳出的小視窗", rows: [
+    ["num", "msgPadX", "左右留白", "", 0, 30], ["num", "msgPadY", "上下留白", "", 0, 20]]},
+];
+let advTheme = null;  // which set of colors is being edited
+function advControl([type, k, name, , a, b]) {
   const st = S.style;
-  if (!$("#adv").open) return;
-  const active = document.activeElement?.id;
-  $("#adv-num").innerHTML = NUMS.map(([k, l, lo, hi]) => `<div class="kvrow"><label for="n-${k}">${l}</label><input class="num" type="number" id="n-${k}" data-k="${k}" min="${lo}" max="${hi}" value="${st[k]}"></div>`).join("");
-  $("#adv-flags").innerHTML = FLAGS.map(([k, l]) => `<div class="kvrow"><span>${l}</span><label class="switch"><input type="checkbox" id="f-${k}" data-k="${k}"${st[k] ? " checked" : ""}><i></i></label></div>`).join("") +
-    CHOICES.map(([k, l, opts]) => `<div class="kvrow"><label for="c-${k}">${l}</label><select class="sel" id="c-${k}" data-k="${k}">${opts.map((o, i) => `<option value="${i}"${i === st[k] ? " selected" : ""}>${o}</option>`).join("")}</select></div>`).join("");
-  for (const theme of ["light", "dark"]) {
-    $("#adv-" + theme).innerHTML = COLORS.map(([k, l, nullable]) => {
-      const c = st[theme][k];
-      const app = nullable ? `<label class="appc"><input type="checkbox" data-none="${theme}.${k}"${c === null ? " checked" : ""}>程式的顏色</label>` : "";
-      return `<div class="kvrow"><span>${l}</span><span class="color"><span class="chipc${c === null ? " none" : ""}" style="background:${c || "transparent"}"><input type="color" data-color="${theme}.${k}" value="${c || "#000000"}" aria-label="${l}"></span><code>${c || "—"}</code>${app}</span></div>`;
-    }).join("");
+  switch (type) {
+    case "num": return `<input class="num" type="number" id="a-${k}" data-k="${k}" min="${a}" max="${b}" value="${esc(st[k])}" aria-label="${name}">`;
+    case "flag": return `<label class="switch"><input type="checkbox" id="a-${k}" data-k="${k}"${st[k] ? " checked" : ""} aria-label="${name}"><i></i></label>`;
+    case "choice": return `<select class="sel" id="a-${k}" data-k="${k}" aria-label="${name}">${a.map((o, i) => `<option value="${i}"${i === st[k] ? " selected" : ""}>${o}</option>`).join("")}</select>`;
   }
+  const c = st[advTheme][k], key = `${advTheme}.${k}`;
+  const app = a ? `<label class="appc"><input type="checkbox" id="a-none-${k}" data-none="${key}"${c === null ? " checked" : ""}>用程式的顏色</label>` : "";
+  return `<span class="color">${app}<code>${c ? esc(c) : "—"}</code><span class="chipc${c === null ? " none" : ""}" style="background:${c ? esc(c) : "transparent"}"><input type="color" id="a-${k}" data-color="${key}" value="${esc(c || "#000000")}" aria-label="${name}"></span></span>`;
+}
+function renderAdvanced() {
+  const open = $("#adv").open;
+  $("#page-look .preview").classList.toggle("compact", open);
+  if (!open) return;
+  advTheme = advTheme || (S.values.theme === "dark" || (S.values.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
+  const active = document.activeElement?.id;
+  document.querySelectorAll("#adv-theme button").forEach(b => b.classList.toggle("on", b.dataset.v === advTheme));
+  $("#adv-groups").innerHTML = ADV.map(g => `<div class="group"><h3>${g.title}<span>${g.note}</span></h3>${g.rows.map(r =>
+    `<div class="kvrow"><div><span>${r[2]}</span>${r[3] ? `<small>${r[3]}</small>` : ""}</div>${advControl(r)}</div>`).join("")}</div>`).join("");
   if (active) document.getElementById(active)?.focus();
 }
 
@@ -270,7 +299,7 @@ let setupStep = 0, setupAns = {};
 function startSetup() {
   setupStep = 0;
   setupAns = {sel: S.values.sel_keys === "asdfghjkl" ? "asdfghjkl" : "123456789",
-    log: !S.values.typing_log ? "no" : S.values.ask_rating ? "ask" : "log"};
+    log: !S.values.typing_log_asked ? null : !S.values.typing_log ? "no" : S.values.ask_rating ? "ask" : "log"};
   renderSetup();
 }
 function setupPlan() {
@@ -288,7 +317,7 @@ function setupPlan() {
   if (a.emoji === "some") v.symbols = true;
   if (a.emoji === "never") v.symbols = false;
   if (a.log) { v.typing_log = a.log !== "no"; v.ask_rating = a.log === "ask"; }
-  return Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(S.values[k])));
+  return Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(S.values[k]) || (k === "typing_log" && !S.values.typing_log_asked)));
 }
 // what happens after a change (consequences the user can understand)
 function effectOf(k, x) {
@@ -308,7 +337,7 @@ function effectOf(k, x) {
 function changesHtml(plan, keys) {
   const ks = keys.filter(k => k in plan);
   return ks.length ? `<ul class="changes">${ks.map(k => `<li><div><b>${esc(SETUP_NAMES[k] || k)}</b><div class="meta">${esc(effectOf(k, plan[k]))}</div></div>
-      <span class="meta">${esc(fmtSetting(k, S.values[k]))} → <b>${esc(fmtSetting(k, plan[k]))}</b></span></li>`).join("")}</ul>` : "";
+      <span class="meta">${esc(k === "typing_log" && !S.values.typing_log_asked ? "還沒決定" : fmtSetting(k, S.values[k]))} → <b>${esc(fmtSetting(k, plan[k]))}</b></span></li>`).join("")}</ul>` : "";
 }
 function fmtSetting(k, x) {
   if (typeof x === "boolean") return x ? "開" : "關";
@@ -341,7 +370,7 @@ function renderSetup() {
   $("#setup-next").textContent = q.multi && !cur.size ? "跳過這題" : "下一題";
 }
 function setupFinish(apply) {
-  if (apply) for (const [k, x] of Object.entries(setupPlan())) setValue(k, x);
+  if (apply) for (const [k, x] of Object.entries(setupPlan())) k === "typing_log" ? setTypingLog(x) : setValue(k, x);
   setValue("setup_done", true);
   fillForm();
   toast(apply ? "已套用設定" : "之後可以從「快速設定」重做");
@@ -380,6 +409,7 @@ function problemText(p) {
   }
 }
 async function loadStats() {
+  $("#typing-ask").hidden = !!S.values.typing_log_asked;
   const cards = $("#stat-cards"), vers = $("#stat-versions"), probs = $("#stat-problems");
   if (!S.online) {
     cards.innerHTML = ""; $("#stat-typo").textContent = "";
@@ -452,6 +482,7 @@ async function loadDiag() {
   const d = lastDiag = r.result;
   const dll = Object.entries(d.dll).map(([a, x]) => `${a}：${x.kind === "official" ? "官方版" : "finite-monkime 版"}（${x.modified}）`).join("　") || "找不到 PIME";
   const rows = [["版本", d.version], ["Python", d.python], ["行程", d.pid], ["連線中的程式", d.clients], ["資料夾", d.data_dir], ["PIME DLL", dll],
+    ["模型", `語言模型${d.lm ? "已載入" : "沒載入"}、重排模型${d.rerank ? "已載入" : "沒載入"}`],
     ["學習資料", `${d.user_model.keys} 筆計數、${d.user_model.user_words} 個使用者詞`]];
   $("#diag-kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
   const log = $("#diag-log"); log.textContent = d.log.join("\n"); log.scrollTop = log.scrollHeight;
@@ -566,6 +597,8 @@ function bind() {
   $("#font-size").addEventListener("input", e => { $("#font-size-out").textContent = e.target.value; setValue("font_size", +e.target.value); });
   $("#look-reset").addEventListener("click", () => { for (const k of ["font", "font_size", "accent_color", "theme", "style"]) setValue(k, null); toast("外觀已恢復預設"); });
   $("#adv").addEventListener("toggle", renderAdvanced);
+  $("#adv-theme").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { advTheme = b.dataset.v; renderAdvanced(); } });
+  $("#adv-reset").addEventListener("click", () => { setValue("style", null); toast("進階外觀已恢復預設"); });
   $("#adv").addEventListener("change", e => {
     const t = e.target, k = t.dataset.k;
     if (t.classList.contains("num")) { const v = Math.max(+t.min, Math.min(+t.max, Math.round(+t.value || 0))); setStyle([k], v); }
@@ -596,6 +629,7 @@ function bind() {
     loadHistory();
   });
   $("#history-clear").addEventListener("click", async () => { await api.call("history.clear"); loadHistory(); });
+  $("#learn-en-words").addEventListener("change", e => setValue("learn_en_words", e.target.checked));
   $("#ask-words").addEventListener("change", e => setValue("ask_words", e.target.checked));
   $("#symbol-cats").addEventListener("click", e => {
     const b = e.target.closest("[data-cat]"); if (!b) return;
@@ -647,6 +681,43 @@ function bind() {
     const r = await api.call("terms.remove_project", {project: p});
     if (r.error) toast(r.error, true); else { toast(`已移除 ${r.result.removed.length} 個詞`); loadProjects(); }
   });
+  // learning from the user's own text
+  const learnShow = html => { $("#learn-start").hidden = !!html; $("#learn-step").hidden = !html; $("#learn-step").innerHTML = html || ""; };
+  const learnStop = () => { learnShow(""); api.learn_cancel(); };
+  async function learnRun(speaker) {
+    learnShow(`<p class="busy">分析中…文字很多的時候要幾十秒。</p>`);
+    const r = await api.learn_analyse(speaker || "");
+    if (r.error) { toast("分析失敗：" + r.error, true); return learnStop(); }
+    if (!r.chars) { toast("裡面沒有中文可以學", true); return learnStop(); }
+    const words = r.words.map(([w, n]) => `<button class="lw" data-w="${esc(w)}" aria-pressed="true" title="出現 ${n} 次">${esc(w)}</button>`).join("");
+    learnShow(`<p><b>${r.chars.toLocaleString()} 個中文字</b>，用了 ${r.kinds.toLocaleString()} 個不同的詞、${r.pairs.toLocaleString()} 組常用搭配。${r.cut ? "文字太長，只分析了前面的部分。" : ""}</p>
+      ${words ? `<p class="note">詞庫沒有的新詞 ${r.words.length} 個。看起來切錯的點一下就不學：</p><div class="lws">${words}</div>` : `<p class="note">沒有找到詞庫缺的新詞。</p>`}
+      ${r.english.length ? `<p class="note">英文字：${esc(r.english.slice(0, 40).join("、"))}${r.english.length > 40 ? ` 等 ${r.english.length} 個` : ""}（已經認得的不會重複加）</p>` : ""}
+      <div class="actions"><button class="btn primary" id="learn-apply">學起來</button><button class="btn ghost" id="learn-cancel">取消</button></div>`);
+  }
+  function learnGot(r) {
+    if (!r) return;
+    if (r.error) return toast(r.error, true);
+    if (!r.speakers.length) return learnRun("");
+    learnShow(`<p>這是聊天記錄。哪一個是你？只會學你說的話。</p><div class="lws">${r.speakers.map(([n, c]) => `<button class="btn ghost" data-who="${esc(n)}">${esc(n)}（${c} 則）</button>`).join("")}</div>
+      <div class="actions"><button class="btn ghost" id="learn-cancel">取消</button></div>`);
+  }
+  $("#learn-text").addEventListener("input", e => { $("#learn-go").disabled = !e.target.value.trim(); });
+  $("#learn-files").addEventListener("click", async () => learnGot(await api.learn_files()));
+  $("#learn-go").addEventListener("click", async () => learnGot(await api.learn_paste($("#learn-text").value)));
+  $("#learn-step").addEventListener("click", async e => {
+    const t = e.target;
+    if (t.id === "learn-cancel") return learnStop();
+    if (t.dataset.who !== undefined) return learnRun(t.dataset.who);
+    if (t.classList.contains("lw")) return t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") !== "true");
+    if (t.id !== "learn-apply") return;
+    t.disabled = true;
+    const r = await api.learn_apply([...document.querySelectorAll('.lw[aria-pressed="false"]')].map(b => b.dataset.w));
+    if (r.error) { t.disabled = false; return toast(r.error, true); }
+    learnShow(""); $("#learn-text").value = ""; $("#learn-go").disabled = true;
+    toast(`學好了：新詞 ${r.result.words} 個、英文字 ${r.result.english} 個。不滿意可以從下面的備份還原`);
+    loadBackups();
+  });
   // data
   $("#open-folder").addEventListener("click", () => api.open_folder());
   $("#export").addEventListener("click", async () => { const p = await api.pick_file(true); if (p) dataCall("data.export", {path: p}, () => "已匯出到 " + p); });
@@ -684,7 +755,11 @@ function bind() {
   $("#setup-skip").addEventListener("click", () => setupFinish(false));
   // typing status
   $("#stats-refresh").addEventListener("click", loadStats);
-  $("#typing-log").addEventListener("change", e => setValue("typing_log", e.target.checked));
+  $("#typing-log").addEventListener("change", e => { setTypingLog(e.target.checked); });
+  $("#typing-ask").addEventListener("click", e => {
+    const v = e.target.dataset.v; if (!v) return;
+    setTypingLog(v === "yes"); $("#typing-log").checked = v === "yes";
+  });
   $("#ask-rating").addEventListener("change", e => setValue("ask_rating", e.target.checked));
   $("#stats-clear-box").addEventListener("click", async e => {
     const box = $("#stats-clear-box"), idle = `<button class="btn danger-btn" id="stats-clear">清除…</button>`;
@@ -698,6 +773,23 @@ function bind() {
   });
   // diagnostics
   $("#diag-refresh").addEventListener("click", loadDiag);
+  $("#diag-export").addEventListener("click", async () => {
+    const box = $("#diag-box");
+    if (!box.hidden) { box.hidden = true; return; }
+    const c = await api.diag_contents(), list = xs => `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    box.innerHTML = `<div class="can"><div><h3>會包含</h3>${list(c.included)}</div><div><h3>不會包含</h3>${list(c.excluded)}</div></div>
+      <p class="note">存成桌面上的一個 zip 檔，不會自動傳送。傳給別人之前可以先打開看內容。</p>
+      <div class="actions"><button class="btn primary" id="diag-save">存到桌面</button><button class="btn ghost" id="diag-cancel">取消</button></div>`;
+    box.hidden = false;
+  });
+  $("#diag-box").addEventListener("click", async e => {
+    if (e.target.id === "diag-cancel") $("#diag-box").hidden = true;
+    if (e.target.id !== "diag-save") return;
+    e.target.disabled = true;
+    const r = await api.export_diag();
+    e.target.disabled = false;
+    if (r.error) toast("匯出失敗：" + r.error, true); else { $("#diag-box").hidden = true; toast("已存到 " + r.path); }
+  });
   $("#diag-copy").addEventListener("click", () => { if (lastDiag) navigator.clipboard.writeText(JSON.stringify(lastDiag, null, 2)).then(() => toast("已複製")); });
   // tutorial
   $("#levels").addEventListener("click", e => { const b = e.target.closest("[data-lv]"); if (b && !b.disabled) { cur = +b.dataset.lv; renderLesson(); $("#practice").focus(); } });
@@ -724,12 +816,13 @@ function fillForm() {
   $("#complete-zh").checked = v.complete_zh;
   $("#explain-candidates").checked = v.explain_candidates;
   $("#learn-history").checked = v.learn_history;
+  $("#learn-en-words").checked = v.learn_en_words;
   $("#ask-words").checked = v.ask_words;
   renderTypoSwitches(); renderDefaultMode();
   renderSymbolCats();
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
-  $("#typing-log").checked = v.typing_log;
+  $("#typing-log").checked = v.typing_log && v.typing_log_asked;
   $("#ask-rating").checked = v.ask_rating;
   $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);
   loadFonts();

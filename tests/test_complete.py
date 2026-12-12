@@ -93,3 +93,38 @@ def test_service_tab_accepts_completion(engine):
         assert svc.spell.shown == ""
     finally:
         engine.set_project_words([])
+
+
+def test_complete_zh_two_words_before():
+    two = {("我", "覺得"): [("應該", 4.0), ("", 0.5)], ("他", "覺得"): [("", 5.0)]}
+    one = {"覺得": [("很好", 5.0)]}
+    f = lambda before: complete_zh("覺得", lambda w: one.get(w, []), before, lambda a, b: two.get((a, b), []))  # noqa: E731
+    assert f("我") == "應該"
+    assert f("他") is None  # usually ends here
+    assert f("你") == "很好"  # nothing known after these two: the last word alone
+
+
+def test_common_phrases_need_everyone_or_the_user():
+    from monkime.complete import Phrases
+
+    p = Phrases([("冷卻", "時間", 0.9), ("想請問", "一下", 0.5)])
+    assert complete_zh("冷卻", lambda w: [], common=p) == "時間"
+    assert complete_zh("請問", lambda w: [], "想", common=p) is None
+    assert complete_zh("請問", lambda w: [("一下", 1.0)], "想", common=p) == "一下"
+
+
+def test_phrase_table_learned_undone_and_forgotten(engine):
+    from monkime.engine import Segment
+
+    def segs(*ws):
+        return [Segment(i, i + 1, w, "zh" if not w.isdigit() else "raw", (), 0.0) for i, w in enumerate(ws)]
+
+    u = UserModel()
+    u.observe_commit(segs("我", "覺得", "應該", "123", "可以", "了"))
+    assert set(u.tri.data) == {("我", "覺得", "應該"), ("覺得", "應該", ""), ("可以", "了", "")}
+    assert u.next_after_two("我", "覺得")[0][0] == "應該"
+    u.undo_last_commit()
+    assert u.next_after_two("我", "覺得") == []
+    u.observe_commit(segs("我", "覺得", "應該"))
+    u.forget("覺得")
+    assert not any(u.tri.data.values())

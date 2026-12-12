@@ -40,6 +40,7 @@ DLL_DIR = ROOT / "build" / "pime-dll"
 ISS = ROOT / "frontend" / "installer" / "monkime.iss"
 DATA_FILES = [  # data needed at runtime (not the evaluation and training material)
     "data/chewing", "data/chinese/bigram.tsv", "data/chinese/char_freq.tsv", "data/chinese/wiki_words.tsv",
+    "data/chinese/forum_words.tsv", "data/chinese/phrases.tsv",
     "data/chinese/README.md", "data/english", "train/out_pt_s13",
 ]
 

@@ -270,5 +270,10 @@ def version_tag(root: Path | None = None, lm: bool = False, rerank: bool = False
             commit = head
     except OSError:
         pass
-    tag = commit[:7] or "dev"
+    if not commit:  # installed builds have no .git
+        from . import __version__
+
+        commit = "v" + __version__
+        return commit + ("+lm" if lm else "") + ("+rr" if rerank else "")
+    tag = commit[:7]
     return tag + ("+lm" if lm else "") + ("+rr" if rerank else "")

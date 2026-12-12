@@ -25,6 +25,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .learning import TABLE_NAMES, Decayed, Entry, LearnConfig, UserModel, _dec, _enc
+from .wordscore import WordScore
 
 log = logging.getLogger("monkime.store")
 
@@ -103,8 +104,7 @@ class UserStore:
             m.words[tuple(bases)].append(Entry(word, tuple(tones), freq))
             for i in range(1, len(bases) + 1):
                 m.prefixes.add(tuple(bases[:i]))
-        for w, r, c in meta.get("candidate_words", []):
-            m._candidate_words[(w, tuple(r))] = c
+        m.fragments = WordScore.from_dump(meta.get("fragments", []))
         m.auto_words = set(meta.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in meta.get("term_sources", {}).items()}
         m.term_owned = set(meta.get("term_owned", []))
@@ -142,7 +142,7 @@ class UserStore:
                 "clock": m.clock,
                 "config": asdict(m.config),
                 "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in m.words.items() for e in es],
-                "candidate_words": [[w, list(r), c] for (w, r), c in m._candidate_words.items()],
+                "fragments": m.fragments.dump(),
                 "auto_words": sorted(m.auto_words),
                 "term_sources": {w: sorted(p) for w, p in m.term_sources.items()},
                 "term_owned": sorted(m.term_owned),

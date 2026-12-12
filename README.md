@@ -11,7 +11,9 @@
 - **快捷鍵操作**：分段移動、修正斷詞、中英切換、撤銷學習，手不離鍵盤
 - **學你的習慣**：記住你常用的詞、你的口頭禪、你在不同程式裡的用字
 
-目前狀態：第 1 階段（詞庫 + unigram 整句轉換 + 評測），設計詳見 [DESIGN.md](DESIGN.md)。
+- **用你的文字起步**：在設定視窗「資料」頁選自己的筆記、文章或 LINE 匯出的聊天記錄，先學會你的用詞；只在本機分析，原文不存
+
+設計與評測紀錄見 [DESIGN.md](DESIGN.md)。
 
 ## 安裝
 下載 `finite-monkime-setup-<版本>.exe` 執行即可（Windows 10/11 x64）。安裝檔內含精簡版 PIME、Python 與所有模型，
@@ -49,6 +51,7 @@ uv run pytest                                        # 單元測試
 | 符號表 `src/monkime/symbols_unicode.txt` | Unicode License v3、gemoji MIT | 見 [symbols_unicode.LICENSE](src/monkime/symbols_unicode.LICENSE) |
 | 重排模型 `train/out_pt_s13/` | CC BY-SA 4.0 | 以中文維基百科訓練，見 [train/out_pt_s13/LICENSE.md](train/out_pt_s13/LICENSE.md) |
 | 詞頻、bigram、新詞表（不在版控，自行產生） | CC BY-SA 4.0 | 由 wordfreq、中文維基百科產生，見 `data/english/`、`data/chinese/` 的 README |
+| 口語詞與短結構 `data/chinese/forum_words.tsv`、`phrases.tsv` | GPL-3.0-or-later | 從論壇文字統計的詞與次數，不含原文，見 [data/chinese/README.md](data/chinese/README.md) |
 
 CC BY-SA 4.0 單向相容於 GPLv3，可以與程式一起散布；這些資料都是可選用的，沒有時輸入法照常運作。
 

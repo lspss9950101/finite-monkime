@@ -20,9 +20,11 @@ from pathlib import Path
 from .dictionary import Entry
 from .engine import Segment
 from .spacing import SpacingPolicy, find_boundaries
+from .wordscore import WordScore
 
 # segment kinds that are not learned
 _SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # code snippets and special symbols are not learned as words
+
 
 
 def is_punct(seg: Segment) -> bool:
@@ -73,7 +75,7 @@ class LearnConfig:
     neg_uni_scale: float = 0.8  # regardless of preceding text; weaker
     ctx_weight: float = 1.0  # how many more times the counts in the same context (window title) count
     spec_evidence: float = 5.0  # amount of evidence needed to decide a program-specific habit (larger = more conservative)
-    new_word_min: int = 2  # how many times a consecutively hand-picked character combination must appear before it is promoted to a new word
+    new_word_min: int = 2  # no longer used (wordscore.py decides); kept so that saved settings still load
     # Automatically promoted new words start with a low frequency (like rare words). Hand-picked evidence is recorded as usage counts, which then add a bonus according to actual use and decay if unused
     # (matching the calibration of Wikipedia new-word frequencies). If an auto-conversion was changed more often than it was accepted -> removed automatically (matching the filtering)
     new_word_freq: int = 10
@@ -97,7 +99,7 @@ Scope = tuple[str, str]  # (program, context)
 
 # Attribute names of all Decayed count tables in UserModel (for saving)
 TABLE_NAMES = (
-    "uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word", "punct",
+    "uni", "bi", "tri", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word", "punct",
 )
 
 
@@ -107,17 +109,27 @@ class Decayed:
     def __init__(self) -> None:
         self.data: dict[object, dict[Scope, list[float]]] = defaultdict(dict)
         self.dirty: set[object] = set()  # keys changed since the last save (store.py writes only these)
+        self._after: dict[tuple, set] | None = None  # for tuple keys: everything but the last part -> keys (built on first use; may keep deleted keys)
 
     def add(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> None:
         self.dirty.add(key)
         cell = self.data[key].get(scope)
         if cell is None:
             self.data[key][scope] = [amount, clock]
+            if self._after is not None:
+                self._after.setdefault(key[:-1], set()).add(key)  # type: ignore[index]
         else:
             cell[0] = cell[0] * decay ** (clock - cell[1]) + amount
             cell[1] = clock
             if cell[0] <= 1e-6:
                 del self.data[key][scope]
+
+    def after(self, before: tuple) -> set:
+        if self._after is None:
+            self._after = {}
+            for key in self.data:
+                self._after.setdefault(key[:-1], set()).add(key)  # type: ignore[index]
+        return self._after.get(before, set())
 
     def by_app(self, key: object, clock: float, decay: float) -> tuple[dict[str, float], dict[Scope, float]]:
         apps: dict[str, float] = defaultdict(float)
@@ -162,6 +174,7 @@ class UserModel:
         self.decay = 0.5 ** (1.0 / self.config.half_life)
         self.uni = Decayed()
         self.bi = Decayed()
+        self.tri = Decayed()  # (word, word, what came next; "" = the end): the user's short phrases, used for completion only
         self.neg_uni = Decayed()
         self.neg_bi = Decayed()
         self.volume = Decayed()  # key = "", scope -> typing volume
@@ -179,7 +192,7 @@ class UserModel:
         # user new words: bases -> [Entry]; prefixes are for engine pruning
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
-        self._candidate_words: dict[tuple[str, tuple[str, ...]], int] = defaultdict(int)
+        self.fragments = WordScore()  # guesses about which corrected characters form a word
         self.auto_words: set[str] = set()  # new words auto-promoted (not via Ctrl+Enter)
         # project words (MCP): word -> which projects added it; term_owned means the word was added only because of a project (removed together with that project)
         self.term_sources: dict[str, set[str]] = {}
@@ -358,13 +371,15 @@ class UserModel:
 
     def next_words(self, prev: str, n: int = 10) -> list[tuple[str, float]]:
         """Words the user has typed after prev, sorted by their effective (layered, decayed) counts."""
-        out = []
-        for key in self.bi.data:
-            if key[0] == prev:  # type: ignore[index]
-                c = self._effective(self.bi, key)
-                if c > 0:
-                    out.append((key[1], c))  # type: ignore[index]
-        out.sort(key=lambda x: -x[1])
+        return self._after(self.bi, (prev,), n)
+
+    def next_after_two(self, first: str, second: str) -> list[tuple[str, float]]:
+        """The same after two words; the word "" is the end of what was typed."""
+        return self._after(self.tri, (first, second), 1000)
+
+    def _after(self, table: Decayed, before: tuple, n: int) -> list[tuple[str, float]]:
+        out = [(key[-1], c) for key in table.after(before) if (c := self._effective(table, key)) > 0]
+        out.sort(key=lambda x: (-x[1], x[0]))
         return out[:n]
 
     def spacing_policy(self) -> SpacingPolicy:
@@ -393,11 +408,13 @@ class UserModel:
         prev: str | None = None,
         keys: str | None = None,
         retyped: list[Segment] = (),  # type: ignore[assignment]
+        confirmed: list[tuple[str, tuple[str, ...]]] = (),  # type: ignore[assignment]
     ) -> None:
         """One commit. manual: indices of the segments the user picked themselves; rejected: the (preceding text, automatic segmentation) pairs that were changed.
 
         keys, if given, is also used to learn the space habit from free Chinese-English boundaries.
         retyped: segments typed wrongly before a backspace-and-retype (text is the word finally committed, typo is the error made), used to learn typo habits.
+        confirmed: (word, reading) the user confirmed as a whole (wrapped with Shift, or picked as a whole): learned at once.
         """
         cfg = self.config
         self.clock += 1
@@ -407,6 +424,7 @@ class UserModel:
         self._promoted = []
         self._learn_punct(segments, manual, prev)
         chars = 0
+        self._learn_phrases(segments, manual)
         for i, seg in enumerate(segments):
             if seg.kind in _SKIP_KINDS:
                 if seg.kind == "sym":
@@ -445,6 +463,8 @@ class UserModel:
             for b in find_boundaries(segments, keys):
                 if not b.required:
                     self._add(self.spacing, "spaced" if b.space is not None else "tight", 1.0)
+        for word, reading in confirmed:
+            self._promote(word, reading, 1)
         self._learn_new_words(segments, manual)
         self._drop_rejected_words(rejected)
         if self.config.prune_every and int(self.clock) % self.config.prune_every == 0:
@@ -457,24 +477,34 @@ class UserModel:
                 self.history_new.append(entry)
         self._last_journal, self._journal = self._journal, None
 
-    def _learn_new_words(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
-        """Segments made of consecutively hand-picked single characters (Chinese) become user words once they have appeared new_word_min times."""
-        run: list[Segment] = []
-        for i, seg in enumerate([*segments, None]):  # type: ignore[list-item]
-            if seg is not None and i in manual and seg.kind == "zh" and len(seg.text) == 1:
-                run.append(seg)
+    def _learn_phrases(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
+        """Three Chinese words in a row (numbers, English and links never get in)."""
+        cfg = self.config
+        run: list[tuple[str, float]] = []
+        for i, seg in enumerate([*segments, None]):
+            if seg is not None and seg.kind == "zh":
+                run.append((seg.text, cfg.manual_weight if i in manual else cfg.accept_weight))
+                if len(run) < 3:
+                    continue
+            elif len(run) >= 2:
+                run.append(("", cfg.accept_weight))
+            else:
+                run = []
                 continue
-            if len(run) >= 2:
-                word = "".join(s.text for s in run)
-                reading = tuple(r for s in run for r in s.reading)
-                self._candidate_words[(word, reading)] += 1
-                n = self._candidate_words[(word, reading)]
-                if n >= self.config.new_word_min and not self._has_word(word):
-                    self.add_word(word, reading, explicit=False)
-                    self._promoted.append(word)
-                    # hand-picked evidence is recorded as this word's usage count (it decays as usual afterward)
-                    self._add(self.uni, word, self.config.manual_weight * n)
-            run = []
+            self._add(self.tri, tuple(w for w, _ in run[-3:]), run[-1][1])
+            if seg is None or seg.kind != "zh":
+                run = []
+
+    def _learn_new_words(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
+        """Fragments around corrected characters whose score says they are words (wordscore.py) become user words."""
+        for word, reading in self.fragments.observe(segments, manual, self.clock):
+            self._promote(word, reading, 1)
+
+    def _promote(self, word: str, reading: tuple[str, ...], n: int) -> None:
+        """Add an automatic new word; the n times of hand-picked evidence are recorded as its usage count (it decays as usual afterward)."""
+        if not self._has_word(word) and self.add_word(word, reading, explicit=False):
+            self._promoted.append(word)
+            self._add(self.uni, word, self.config.manual_weight * n)
 
     def _has_word(self, word: str) -> bool:
         return any(e.word == word for es in self.words.values() for e in es)
@@ -593,6 +623,12 @@ class UserModel:
             apps, _ = self.uni.by_app(w, self.clock, self.decay)
             if sum(apps.values()) < self.config.prune_below:
                 self.forget(w)
+        # phrases seen once long ago
+        for k, cells in list(self.tri.data.items()):
+            if sum(v * self.decay ** (self.clock - t) for v, t in cells.values()) < 0.5 * self.config.accept_weight:
+                del self.tri.data[k]
+                self.tri.dirty.add(k)
+        self.version += 1
 
     # ---- Forgetting and undo ----
 
@@ -601,8 +637,10 @@ class UserModel:
         self.version += 1
         self.uni.remove(lambda k: k == word)
         self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
+        self.tri.remove(lambda k: word in k)
         self.typo_word.remove(lambda k: k[0] == word)
         self.auto_words.discard(word)
+        self.fragments.forget(word)
         self.term_sources.pop(word, None)
         self.symbol_picks.pop(word, None)
         self.term_owned.discard(word)
@@ -614,7 +652,7 @@ class UserModel:
         self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
 
     def undo_last_commit(self) -> None:
-        """Undo the last commit's learning (Ctrl+Backspace). Promotion of user new words is not undone."""
+        """Undo the last commit's learning (Ctrl+Backspace); new words it promoted (while still automatic) are removed too."""
         self.version += 1
         for table, key, scope, amount, clock in reversed(self._last_journal):
             table.add(key, scope, -amount * self.decay ** (self.clock - clock), self.clock, self.decay)
@@ -622,6 +660,11 @@ class UserModel:
         for counts, key, w in self._session_journal:
             counts[key] = max(0.0, counts.get(key, 0.0) - w)
         self._session_journal = []
+        self.fragments.undo()
+        for w in self._promoted:
+            if w in self.auto_words:
+                self.forget(w)
+        self._promoted = []
 
     def undo_items(self, items: list, words: list[str] = ()) -> None:  # type: ignore[assignment]
         """Undo one learning record (the items in history.py): subtract back according to time decay; new words promoted by that commit (while still automatic new words) are removed too."""
@@ -646,7 +689,7 @@ class UserModel:
             "clock": self.clock,
             "tables": {n: dump(getattr(self, n)) for n in TABLE_NAMES},
             "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
-            "candidate_words": [[w, list(r), c] for (w, r), c in self._candidate_words.items()],
+            "fragments": self.fragments.dump(),
             "auto_words": sorted(self.auto_words),
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
@@ -670,8 +713,7 @@ class UserModel:
             m.words[tuple(bases)].append(Entry(word, tuple(tones), freq))
             for i in range(1, len(bases) + 1):
                 m.prefixes.add(tuple(bases[:i]))
-        for w, r, c in data["candidate_words"]:
-            m._candidate_words[(w, tuple(r))] = c
+        m.fragments = WordScore.from_dump(data.get("fragments", []))
         m.auto_words = set(data.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
         m.term_owned = set(data.get("term_owned", []))

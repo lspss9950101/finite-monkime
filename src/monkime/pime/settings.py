@@ -24,6 +24,7 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | learn_history | false | learning history: each thing learned on commit (characters you picked, things you changed, typing habits, new words; whole sentences are not stored) is recorded, and the settings window can undo them one by one; kept for 30 days |
 | explain_candidates | false | while picking, explain next to the candidate window why the highlighted candidate ranks here (how often you typed it, what usually follows the preceding word, typing habits) (needs the finite-monkime DLL) |
 | spell_tab | true | a misspelled English word shows the correction in a small window, and Tab replaces it directly: English mode, and English segments while composing in Chinese mode (needs the finite-monkime DLL) |
+| learn_en_words | true | an English word typed 3 times is learned by itself, in Chinese and English mode (recognized while typing Chinese, offered by completion). In English mode only plain letters count, not words ended by Enter or Tab, and the counts are not written to disk |
 | ask_words | true | an unseen English word, on its second commit, asks next to the cursor whether to remember it (F1 remember, F2 no thanks, F3 do not ask again); remembered words are recognized everywhere, and are also targets for spelling correction |
 | sel_keys | "123456789" | pick keys |
 | style | {} | appearance details (override the defaults): spacing, corner radius, highlight style, various colors. For the full list of keys and their current values, see
@@ -69,11 +70,13 @@ class Settings:
     complete_zh: bool = True  # Chinese: phrases the user often continues this way; Tab completes
     learn_history: bool = False  # learning history (undo one by one; history.py)
     explain_candidates: bool = False  # while picking, explain why the highlighted candidate ranks here
+    learn_en_words: bool = True  # English words typed a few times are learned by themselves (both modes; pime/wordask.py)
     ask_words: bool = True  # an unseen English word, on its second commit, asks whether to remember it
     style: dict = field(default_factory=dict)  # override values for appearance details (see default_style)
     keys: dict = field(default_factory=dict)  # keyboard shortcut overrides (see keymap.py)
     mcp_enabled: bool = False  # allow MCP (agents) to call the local API
     mcp_read: bool = False  # allow MCP to read the user's learning data
+    typing_log_asked: bool = False  # whether the user was asked about the typing log; nothing is recorded before that
     typing_log: bool = True  # typing log: counts and problems worth analyzing (stored only on this computer)
     ask_rating: bool = True  # when a serious problem happens, automatically ask "Does it matter much?" (answer with F1/F2/F3; the typing log must be on)
     typo_off: list = field(default_factory=list)  # typo correction kinds turned off (keys of typo.TYPO_KINDS)
@@ -93,6 +96,11 @@ class Settings:
             cached = ((self.version, id(self.keys)), Keymap(self.keys))
             self.__dict__["_keymap"] = cached
         return cached[1]
+
+    @property
+    def typing_log_on(self) -> bool:
+        """Record typing only when the user has answered the question (askrate.Consent, quick setup or the settings page) with yes."""
+        return self.typing_log and self.typing_log_asked
 
     def full_style(self) -> dict:
         """Default appearance (derived from the theme color), with the user's style applied on top."""
@@ -162,10 +170,36 @@ def merge(base: dict, over: dict) -> dict:
 
 USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "explain_candidates", "sel_keys", "style",
-    "keys", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words",
+    "keys", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words",
     "typo_off", "fuzzy_off", "default_mode", "setup_done",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def bad_style(style: dict) -> list[str]:
+    """Known appearance keys with a wrong value (unknown keys are ignored: nothing reads them). Values end up in the page's CSS and in the DLL."""
+    bad = []
+    for k, d in default_style("#279165").items():
+        if k not in style:
+            continue
+        v = style[k]
+        if isinstance(d, dict):
+            if not isinstance(v, dict):
+                bad.append(k)
+                continue
+            for c in d.keys() & v.keys():
+                nullable = c.startswith(("comp", "target"))
+                if not (isinstance(v[c], str) and _COLOR.match(v[c])) and not (nullable and v[c] is None):
+                    bad.append(f"{k}.{c}")
+        elif k == "theme":
+            if v not in ("system", "light", "dark"):
+                bad.append(k)
+        elif isinstance(d, bool):
+            if not isinstance(v, bool):
+                bad.append(k)
+        elif not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 200:
+            bad.append(k)
+    return bad
 
 
 def _valid(key: str, value: object) -> bool:
@@ -177,7 +211,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "ask_rating", "ask_words", "setup_done"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words", "setup_done"):
         return isinstance(value, bool)
     if key == "typo_off":
         from ..typo import TYPO_KINDS
@@ -194,7 +228,7 @@ def _valid(key: str, value: object) -> bool:
 
         return isinstance(value, list) and all(v in CATEGORIES for v in value)
     if key == "style":
-        return isinstance(value, dict)
+        return isinstance(value, dict) and not bad_style(value)
     if key == "keys":
         from .keymap import validate
 
@@ -274,6 +308,8 @@ def update_file(path: Path, values: dict) -> list[str]:
 
     Shared by the backend's local API and the settings window (when the backend is not running). If the file is broken, it is rewritten with these values.
     """
+    if isinstance(values.get("typing_log"), bool):  # switched by the user: the question is answered
+        values = {**values, "typing_log_asked": True}
     bad = [k for k, v in values.items() if k not in USER_KEYS or (v is not None and not _valid(k, v))]
     if bad:
         return bad

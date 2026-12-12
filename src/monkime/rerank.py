@@ -10,7 +10,10 @@ The input encoding must match build_packed in train/student.py: the candidates a
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
+
+log = logging.getLogger("monkime.pime")
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_pt_s13")
@@ -41,10 +44,12 @@ class Reranker:
     ) -> Reranker | None:
         model, vocab = Path(model), Path(vocab)
         if not model.exists() or not vocab.exists():
+            log.warning("Reranking is off: the model files are missing (%s)", model.name)
             return None
         try:
             import onnxruntime as ort
-        except ImportError:
+        except ImportError as e:  # not installed, or a DLL it needs (msvcp140.dll) is missing
+            log.warning("Reranking is off: onnxruntime cannot be loaded: %s", e)
             return None
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1  # inside the input method: single thread, low latency

@@ -126,6 +126,9 @@ class JsApi:
         self._backend = backend  # leading underscore: pywebview does not expose it to JS
         self._progress_path = progress_path
         self._window = None
+        self._texts: list[str] = []  # texts to learn from; only here, until the page is left
+        self._analysis: dict | None = None
+        self._dict = None
 
     def _err(self, e: Exception) -> dict:
         return {"error": str(e)}
@@ -147,7 +150,7 @@ class JsApi:
         """Full appearance for preview (same as the backend: theme color gives the defaults, with the user's style applied on top)."""
         accent = values.get("accent_color") if _valid("accent_color", values.get("accent_color")) else Settings().accent_color
         theme = values.get("theme") if _valid("theme", values.get("theme")) else "system"
-        style = values.get("style") if isinstance(values.get("style"), dict) else {}
+        style = values.get("style") if _valid("style", values.get("style")) else {}
         return merge(default_style(accent, theme), style)
 
     def composition(self) -> dict | None:
@@ -226,6 +229,77 @@ class JsApi:
             return None
         return os.path.abspath(got if isinstance(got, str) else got[0])
 
+    # ---- Learning from the user's own text (textlearn.py) ----
+
+    def learn_files(self) -> dict | None:
+        """Choose text files; returns what they contain (None: cancelled)."""
+        import webview
+
+        if self._window is None:
+            return None
+        got = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
+                                              file_types=("文字檔 (*.txt;*.md;*.csv;*.log)", "所有檔案 (*.*)"))
+        if not got:
+            return None
+        from ..textlearn import decode
+
+        texts = []
+        for p in [got] if isinstance(got, str) else got:
+            path = Path(p)
+            try:
+                if path.stat().st_size > 50_000_000:
+                    return {"error": f"{path.name} 太大（上限 50 MB）"}
+                data = path.read_bytes()
+            except OSError as e:
+                return self._err(e)
+            if b"\0" in data[:4096] and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+                return {"error": f"{path.name} 不是純文字檔。Word 或 PDF 請先複製內容再貼上"}
+            texts.append(decode(data))
+        return self._learn_texts(texts)
+
+    def learn_paste(self, text: str) -> dict:
+        return self._learn_texts([str(text)])
+
+    def _learn_texts(self, texts: list[str]) -> dict:
+        from ..textlearn import speakers
+
+        self._texts, self._analysis = texts, None
+        who: dict[str, int] = {}
+        for t in texts:
+            for name, n in speakers(t):
+                who[name] = who.get(name, 0) + n
+        return {"speakers": sorted(who.items(), key=lambda x: -x[1])}
+
+    def learn_analyse(self, speaker: str = "") -> dict:
+        """Analyse the chosen texts (speaker: only this person's messages of a chat export); returns the preview."""
+        from ..dictionary import Dictionary
+        from ..textlearn import MAX_CHARS, analyse, messages_of, speakers
+
+        try:
+            if self._dict is None:
+                self._dict = Dictionary.load()
+            text = "\n".join(messages_of(t, speaker) if speaker and speakers(t) else t for t in self._texts)
+            r = analyse(text, self._dict)
+        except Exception as e:
+            log.exception("Analysing text failed")
+            return self._err(e)
+        self._analysis = r
+        return {"chars": r["chars"], "cut": len(text) > MAX_CHARS, "kinds": len(r["uni"]), "pairs": len(r["bi"]),
+                "words": [[w, n] for w, _, n in r["words"]], "english": [w for w, _ in r["english"]]}
+
+    def learn_apply(self, skip: list[str]) -> dict:
+        if self._analysis is None:
+            return {"error": "還沒有分析"}
+        try:
+            result = self._backend.call("data.learn", result=self._analysis, skip=skip)
+        except Exception as e:
+            return self._err(e)
+        self.learn_cancel()
+        return {"result": result}
+
+    def learn_cancel(self) -> None:
+        self._texts, self._analysis = [], None
+
     # ---- Window (borderless: the title bar and buttons are drawn by the page itself) ----
 
     def win_minimize(self) -> None:
@@ -248,6 +322,21 @@ class JsApi:
         if ht is None or self._window is None or getattr(self, "_maximized", False):
             return
         start_native_resize(self._window, ht)
+
+    def diag_contents(self) -> dict:
+        from .diagexport import EXCLUDED, INCLUDED
+
+        return {"included": INCLUDED, "excluded": EXCLUDED}
+
+    def export_diag(self) -> dict:
+        from .diagexport import export, show_in_folder
+
+        try:
+            path = export()
+        except Exception as e:
+            return self._err(e)
+        show_in_folder(path)
+        return {"path": str(path)}
 
     def open_folder(self) -> None:
         if sys.platform == "win32":

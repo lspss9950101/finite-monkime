@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from pathlib import Path
 
 MIN_PREFIX = 3  # minimum number of letters typed before English completion is offered
 MIN_EXTRA = 2  # minimum number of letters to add (adding just one is not worth a Tab)
@@ -22,6 +23,8 @@ MIN_PREV = 2  # Chinese: the previous word must be at least this many characters
 MIN_ZH_EXTRA = 2  # Chinese: complete at least this many characters (adding one character saves nothing: 選 -> 字)
 MAX_WORDS = 3  # Chinese: at most this many words chained
 MAX_CHARS = 8
+COMMON_SHARE = 0.8  # phrases everyone uses: how predictable the rest must be
+DEFAULT_PHRASES = Path(__file__).resolve().parents[2] / "data" / "chinese" / "phrases.tsv"
 
 _TOKEN = re.compile(r"[A-Za-z0-9_.\-]+$")  # the last segment of a code snippet (eng in src/monkime/eng)
 _HAN = re.compile(r"^[一-鿿]+$")
@@ -75,16 +78,17 @@ def prefer_completion(typed: str, completed: str | None, fixed: str | None) -> b
     return edit_distance(typed, completed) <= edit_distance(typed, fixed)
 
 
-def complete_zh(prev: str, next_words) -> str | None:
-    """What follows prev (the text of the current segment): next_words(word) -> [(next word, count)], sorted by count."""
-    if len(prev) < MIN_PREV:
-        return None
-    out = ""
-    cur = prev
+def complete_zh(prev: str, next_words, before: str = "", after_two=None, common=None) -> str | None:
+    """What follows prev (the text of the current segment); before is the word in front of it.
+    next_words(word), after_two(word, word) -> [(next word, count)], sorted by count; a next word "" is the end.
+    After two words the next one is far better known than after one, so that is tried first. common: see Phrases."""
+    out, first, cur = "", before, prev
     for _ in range(MAX_WORDS):
         if not _HAN.match(cur):
             break
-        nxt = next_words(cur)
+        nxt = after_two(first, cur) if first and after_two is not None else []
+        if sum(c for _, c in nxt) < MIN_COUNT:
+            nxt = next_words(cur) if out or len(cur) >= MIN_PREV else []
         if not nxt:
             break
         word, c = nxt[0]
@@ -92,5 +96,31 @@ def complete_zh(prev: str, next_words) -> str | None:
         if c < MIN_COUNT or c < MIN_SHARE * total or not _HAN.match(word) or len(out) + len(word) > MAX_CHARS:
             break
         out += word
-        cur = word
-    return out if len(out) >= MIN_ZH_EXTRA else None
+        first, cur = cur, word
+    if len(out) >= MIN_ZH_EXTRA:
+        return out
+    return common(before, prev, next_words) if common is not None else None
+
+
+class Phrases:
+    """Short phrases common in forum posts (data/chinese/phrases.tsv): for what the user has not typed often enough themselves.
+    Shown when nearly everyone continues this way (COMMON_SHARE), or when the user has continued this way at least once."""
+
+    def __init__(self, rows: Iterable[tuple[str, str, float]]):
+        self.rest: dict[str, tuple[str, float]] = {}
+        for head, rest, share in rows:
+            if head not in self.rest or share > self.rest[head][1]:
+                self.rest[head] = (rest, share)
+
+    @classmethod
+    def load(cls, path: Path = DEFAULT_PHRASES) -> Phrases:
+        if not path.exists():
+            return cls(())
+        rows = (line.split("\t") for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
+        return cls((r[0], r[1], float(r[2])) for r in rows)
+
+    def __call__(self, before: str, prev: str, next_words) -> str | None:
+        rest, share = self.rest.get(before + prev) or self.rest.get(prev) or ("", 0.0)
+        if rest and (share >= COMMON_SHARE or any(w and rest.startswith(w) for w, _ in next_words(prev))):
+            return rest
+        return None

@@ -79,6 +79,7 @@ class Session:
     picking: bool = False
     prev_context: str | None = None  # last word before the composition area (the end of the last commit, or the text before the cursor)
     context_text: str = ""  # text already committed before the composition area (last 64 characters); the reranking model uses it as context
+    adjacent: bool = False  # context_text directly precedes the insertion point (no key that moves the caret since the last commit)
     last_commit: Committed | None = None
     _best: Candidate | None = None
     # typing log (typinglog.py): edit counts during composition and problems worth analyzing; handed to report_sink on commit or abandon
@@ -88,6 +89,9 @@ class Session:
     _resize_span: tuple[int, int] | None = None
     _n_reverted: int = 0  # corrections in this sentence that were replaced (for engine.typo_rate)
     _sel: _Selection | None = None  # Shift+arrow selection (see _select_move)
+    # ranges wrapped with Shift that contain hand-picked characters, or picked as a whole: (start, end, text); learned as words on commit
+    wrapped: list[tuple[int, int, str]] = field(default_factory=list)
+    _pick_explicit: bool = False  # while holding to pick: a number key was pressed (so item 1 is also a pick, not a cancel)
     _phrase_parts: dict[str, list[Segment]] = field(default_factory=dict)  # segments of a whole-range candidate (whole-range conversion)
     # number of this session (for the session layer of punctuation habits in the user model)
     session_id: int = field(default_factory=lambda: next(_SESSION_IDS))
@@ -99,7 +103,7 @@ class Session:
         if self._best is None:
             self._best = self.engine.convert(
                 self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context,
-                context=self.context_text,
+                context=self.context_text, before=self.context_text[-3:] if self.adjacent else "",
             )[0]
         return self._best
 
@@ -205,6 +209,7 @@ class Session:
             for c in self.constraints if keep(c.start, c.end)
         ]
         self.manual = {move(a, b) for a, b in self.manual if keep(a, b)}
+        self.wrapped = [(*move(a, b), t) for a, b, t in self.wrapped if keep(a, b)]
 
     def backspace(self) -> None:
         """At the end: delete the previous character. A syllable whose tone has been typed is deleted whole (like ordinary Bopomofo); a syllable still being typed (no tone key yet) is deleted keystroke by keystroke.
@@ -402,6 +407,8 @@ class Session:
 
     def _apply_selection(self, sel: _Selection) -> None:
         lo, hi = sel.units[sel.lo], sel.units[sel.hi]
+        if self._keep_wrapped(lo, hi):
+            return
         # If a word exactly covers the range, make it one segment (as the segment length used to be adjusted); otherwise fix only both ends and leave the inside to the lattice
         whole = any(s.kind != "raw" for s in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user))
         self._rep.resizes += 1
@@ -415,6 +422,55 @@ class Session:
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi}
         self.cursor = lo
         self._changed()
+
+    def _keep_wrapped(self, lo: int, hi: int) -> bool:
+        """The range contains characters the user picked: keep the text exactly as it is (only the selection changes), and remember
+        the range as a word the user confirmed. Returns False when nothing was picked inside (the engine converts the range as usual)."""
+        if not any(a >= lo and b <= hi for a, b in self.manual):
+            return False
+        text, fixed = self.text, []
+        for seg in self.segments():
+            if seg.end <= lo or seg.start >= hi or seg.kind == "space":
+                continue
+            cuts = [seg.start, *(p for p in (lo, hi) if seg.start < p < seg.end), seg.end]
+            if len(cuts) == 2:
+                fixed.append(Constraint(seg.start, seg.end, seg.text))
+                continue
+            if seg.kind != "zh" or (seg.start, seg.end) in self.manual:
+                return False
+            units = self.units()
+            done = 0
+            for a, b in zip(cuts, cuts[1:]):  # an edge of the range cuts this word: fix the characters on both sides
+                n = sum(1 for u in units if a < u <= b)
+                fixed.append(Constraint(a, b, seg.text[done : done + n]))
+                done += n
+        before = self.constraints
+        self.constraints = [c for c in before if not any(c.end > f.start and c.start < f.end for f in fixed)] + fixed
+        self.cursor = lo
+        self._changed()
+        if self.text != text:  # the pieces cannot be fixed separately (e.g. a corrected syllable): convert as usual
+            self.constraints = before
+            self._changed()
+            return False
+        self._add_wrapped(lo, hi, "".join(s.text for s in self.segments() if s.start >= lo and s.end <= hi))
+        return True
+
+    def _add_wrapped(self, lo: int, hi: int, text: str) -> None:
+        self.wrapped = [w for w in self.wrapped if w[1] <= lo or w[0] >= hi] + [(lo, hi, text)]
+
+    def _confirmed_words(self, segs: list[Segment]) -> list[tuple[str, tuple[str, ...]]]:
+        """Wrapped ranges that are still unchanged at commit, 2 to 4 Chinese characters, and not yet a word: (word, reading)."""
+        out = []
+        for lo, hi, text in self.wrapped:
+            inside = [s for s in segs if s.end > lo and s.start < hi]
+            if len(inside) < 2 or inside[0].start != lo or inside[-1].end != hi or any(s.kind != "zh" for s in inside):
+                continue
+            reading = tuple(r for s in inside for r in (self.engine.true_reading(s) if s.typo else s.reading))
+            if "".join(s.text for s in inside) != text or not 2 <= len(text) <= 4 or len(reading) != len(text):
+                continue
+            if text not in self.engine.dict.word_freq:
+                out.append((text, reading))
+        return out
 
     def _end_selection(self) -> None:
         self._sel = None
@@ -470,6 +526,9 @@ class Session:
         if raw.strip() and all(c.text != raw for c in cands):
             cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
         chinese = bool(cands) and cands[0].kind in ("zh", "abbrev")
+        self._phrase_parts = {}
+        if seg.kind == "zh" and 2 <= len(seg.reading) <= 4:
+            self._add_composed(cands, seg)
         if chinese and len(seg.reading) == 1 and seg.kind == "zh":
             # A single character may have been typed as another valid syllable (ㄨˇ, which should really be ㄨㄛˇ 「我」) or with the wrong tone: put it after the first 5 homophones
             have = {c.text for c in cands}
@@ -486,13 +545,39 @@ class Session:
                 (i for i in range(PAGE_SIZE, len(cands)) if all(c.kind == "sym" for c in cands[i:])), len(cands)
             )
             cands.insert(tail, Segment(seg.start, seg.end, zhuyin, "zhuyin"))
-        if seg.kind in ("zhuyin", "sym", "raw") and cands and cands[0].text != seg.text:
-            # When it has been converted to Bopomofo, the typed keys or symbols: put the current text first (as with normal segments, "first = the current one";
+        if cands and cands[0].text != seg.text:
+            # The current text always comes first (the sentence conversion uses context and reranking, so the list order can differ from it;
             # otherwise holding Alt while picking, a highlight that stops on the first item looks like nothing changed, and the original Chinese cannot be picked back)
             cur = next((i for i, c in enumerate(cands) if c.text == seg.text), None)
             cands.insert(0, cands.pop(cur) if cur is not None else seg)
         self.candidates = cands
         self.highlight = 0
+
+    COMPOSED = 3  # how many composed conversions to list for a multi-character segment
+
+    def _add_composed(self, cands: list[Segment], seg: Segment) -> None:
+        """A word that is not in the dictionary (改完) cannot appear among the words covering the segment: also list the best
+        conversions made of shorter words (kind="phrase"; when picked, it is learned as a word), after the first words and on the first page."""
+        have = {c.text for c in cands}
+        n_words = sum(1 for c in cands if c.kind == "zh")
+        limit = self.COMPOSED if n_words < 4 else self.COMPOSED - 1
+        found = []
+        results = self.engine.convert(self.keys[seg.start : seg.end], n=12, scorer=self.user, prev=self._prev_of(seg))
+        guesses = self.user.fragments.suggestions(seg.reading, self.user.clock) if self.user is not None else []
+        results.sort(key=lambda r: guesses.index(r.text) if r.text in guesses else len(guesses))  # stable: the rest keep their order
+        for r in results:
+            if len(found) >= limit:
+                break
+            if len(r.segments) < 2 or r.text in have or len(r.text) != len(seg.reading):
+                continue
+            if any(s.kind != "zh" or s.typo for s in r.segments):
+                continue
+            have.add(r.text)
+            parts = [replace(s, start=s.start + seg.start, end=s.end + seg.start) for s in r.segments]
+            self._phrase_parts[r.text] = parts
+            found.append(Segment(seg.start, seg.end, r.text, "phrase", tuple(x for s in parts for x in s.reading)))
+        at = min(5, n_words)
+        cands[at:at] = found
 
     show_spelling = True  # set by spell_candidates (changed by the frontend)
 
@@ -533,8 +618,10 @@ class Session:
             # Learning counts are weighted (an accept counts accept_weight once; in the same context it counts ctx_weight times more): changed back to "typed N times"
             cfg = self.user.config
             once = cfg.accept_weight * (1.0 + cfg.ctx_weight)
+            user, before = self.user, segs[-2].text if len(segs) > 1 and segs[-2].kind == "zh" else ""
             return complete.complete_zh(
-                seg.text, lambda w: [(x, c / once) for x, c in self.user.next_words(w, n=1000)]
+                seg.text, lambda w: [(x, c / once) for x, c in user.next_words(w, n=1000)], before,
+                lambda a, b: [(x, c / once) for x, c in user.next_after_two(a, b)], self.engine.phrases,
             )
         return None
 
@@ -693,6 +780,7 @@ class Session:
             Constraint(p.start, p.end, p.text) for p in parts
         ]
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(p.start, p.end) for p in parts}
+        self._add_wrapped(lo, hi, chosen.text)
         self.cursor = lo
         if self.caret is not None:
             self._set_caret(hi)
@@ -753,6 +841,7 @@ class Session:
     def pick_begin(self) -> None:
         self.open_candidates()
         self.picking = self.candidates is not None
+        self._pick_explicit = False
 
     def pick_move(self, delta: int) -> None:
         if self.picking and self.candidates:
@@ -761,12 +850,13 @@ class Session:
     def pick_to(self, index: int) -> None:
         if self.picking and self.candidates and 0 <= index < len(self.candidates):
             self.highlight = index
+            self._pick_explicit = True
 
     def pick_commit(self) -> None:
-        """On release: if the highlight did not move, it is the same as cancelling."""
+        """On release: if the highlight did not move (and no number key was pressed), it is the same as cancelling."""
         if not self.picking:
             return
-        if self.highlight == 0:
+        if self.highlight == 0 and not self._pick_explicit:
             self.pick_cancel()
         else:
             self.select(self.highlight)
@@ -794,7 +884,7 @@ class Session:
             self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
             self.user.observe_commit(
                 segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
-                retyped=self._retyped_typos(segs),
+                retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs),
             )
             if learn_phrase:
                 zh = [s for s in segs if s.kind == "zh"]
@@ -805,7 +895,20 @@ class Session:
         self.reset()
         self.prev_context = last_word
         self.context_text = (self.context_text + record.text)[-64:]
+        self.adjacent = True
         return record.text
+
+    def left_position(self) -> None:
+        """A key went to the program that may have moved the caret: the committed text is no longer directly before it."""
+        self.adjacent = False
+
+    def deleted_before(self) -> None:
+        """Backspace in the document after a commit: the last committed character is gone."""
+        if not self.adjacent or not self.context_text:
+            return
+        self.context_text = self.context_text[:-1]
+        self.prev_context = (self.prev_context or "")[:-1] or self.context_text[-1:] or None
+        self.adjacent = bool(self.context_text)
 
     def predict_next(self, n: int = 5) -> list[str]:
         """Next-word prediction (shown after a commit, before typing): the user's own collocations first, then the general language model."""
@@ -927,6 +1030,7 @@ class Session:
         self.keys = ""
         self.constraints = []
         self.manual = set()
+        self.wrapped = []
         self.rejected = []
         self.cursor = 0
         self.caret = None
@@ -965,6 +1069,8 @@ class Session:
             self.user.undo_last_commit()
         text = self.last_commit.text
         self.prev_context = self.last_commit.prev
+        if self.context_text.endswith(text):
+            self.context_text = self.context_text[: -len(text)]
         if self.report_sink is not None:
             self.report_sink(Report(committed=False, undo=True))
         self.last_commit = None
