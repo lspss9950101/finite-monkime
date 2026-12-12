@@ -1,12 +1,12 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index acdc04f..3ee5ee4 100644
+index acdc04f..5c6d70f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -8,6 +8,11 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
  
  project(PIME)
  
-+# finite-monkime：原始碼是 UTF-8（有中文註解），MSVC 預設照系統字碼頁讀
++# finite-monkime: the sources are UTF-8; MSVC would otherwise read them in the system code page
 +if(MSVC)
 +    add_compile_options(/utf-8)
 +endif()
@@ -19,7 +19,7 @@ index acdc04f..3ee5ee4 100644
  
  # only build the following components for 32-bit x86 platform
 -if("${CMAKE_SIZEOF_VOID_P}" EQUAL "4")
-+option(PIME_DLL_ONLY "只編 PIMETextService.dll（不編 Rust 的啟動器）" OFF)
++option(PIME_DLL_ONLY "Build only PIMETextService.dll, not the Rust launcher" OFF)
 +if("${CMAKE_SIZEOF_VOID_P}" EQUAL "4" AND NOT PIME_DLL_ONLY)
      include(FetchContent)
  
@@ -33,11 +33,100 @@ index acdc04f..3ee5ee4 100644
  
  include(CTest)
  
+diff --git a/PIMELauncher/src/backend_manager.rs b/PIMELauncher/src/backend_manager.rs
+index 7303610..dc758a4 100644
+--- a/PIMELauncher/src/backend_manager.rs
++++ b/PIMELauncher/src/backend_manager.rs
+@@ -421,7 +421,7 @@ impl BackendManager {
+                             entry.last_seq_num = seq_num;
+                         }
+                     }
+-                    info!("Backend {} received request from channel. Data len: {}.", backend_name, data.len());
++                    debug!("Backend {} received request from channel. Data len: {}.", backend_name, data.len());
+                     tracing::debug!("Backend Input Raw: {:?}", data);
+ 
+                     match tokio::time::timeout(protocol::BACKEND_WRITE_TIMEOUT, stdin_writer.send(data)).await {
 diff --git a/PIMELauncher/src/main.rs b/PIMELauncher/src/main.rs
-index 887bab4..2e30cf8 100644
+index 887bab4..cfcf3de 100644
 --- a/PIMELauncher/src/main.rs
 +++ b/PIMELauncher/src/main.rs
-@@ -330,7 +330,13 @@ async fn run_worker() {
+@@ -185,10 +185,45 @@ fn open_log_file(path_str: &str) -> Option<std::fs::File> {
+     }
+ }
+ 
++/// finite-monkime: the log that is always written, %LOCALAPPDATA%\\finite-monkime\\launcher.log. Only INFO and above
++/// (DEBUG holds the typed keys). Starts over when it gets larger than MAX.
++struct CappedLog {
++    file: std::fs::File,
++    written: u64,
++}
++
++impl CappedLog {
++    const MAX: u64 = 1_000_000;
++
++    fn open() -> Option<Self> {
++        let path = std::path::Path::new(&std::env::var_os("LOCALAPPDATA")?).join("finite-monkime").join("launcher.log");
++        let file = open_log_file(path.to_str()?)?;
++        let written = file.metadata().map(|m| m.len()).unwrap_or(0);
++        Some(Self { file, written })
++    }
++}
++
++impl std::io::Write for CappedLog {
++    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
++        if self.written > Self::MAX {
++            let _ = self.file.set_len(0);
++            self.written = 0;
++        }
++        let n = self.file.write(buf)?;
++        self.written += n as u64;
++        Ok(n)
++    }
++
++    fn flush(&mut self) -> std::io::Result<()> {
++        self.file.flush()
++    }
++}
++
+ fn setup_logging(args: &LauncherArgs) {
+     use tracing_subscriber::filter::LevelFilter;
+     use tracing_subscriber::layer::SubscriberExt;
+     use tracing_subscriber::util::SubscriberInitExt;
++    use tracing_subscriber::Layer;
+ 
+     let console_layer = args.show_console.then(|| {
+         tracing_subscriber::fmt::layer()
+@@ -205,16 +240,28 @@ fn setup_logging(args: &LauncherArgs) {
+         None => None,
+     };
+ 
++    let default_layer = if args.log_file.is_none() {
++        CappedLog::open().map(|log| {
++            tracing_subscriber::fmt::layer()
++                .with_ansi(false)
++                .with_writer(std::sync::Mutex::new(log))
++                .with_filter(LevelFilter::INFO)
++        })
++    } else {
++        None
++    };
++
+     let level = if console_layer.is_some() || file_layer.is_some() {
+         LevelFilter::DEBUG
+     } else {
+-        LevelFilter::WARN
++        LevelFilter::INFO
+     };
+ 
+     tracing_subscriber::registry()
+         .with(level)
+         .with(console_layer)
+         .with(file_layer)
++        .with(default_layer)
+         .init();
+ }
+ 
+@@ -330,7 +377,13 @@ async fn run_worker() {
      let registry = BackendRegistry::load(&pime_root);
      print_diagnostics(&registry);
  
@@ -52,7 +141,7 @@ index 887bab4..2e30cf8 100644
      server.run().await;
  }
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..89015c4 100644
+index 8b4e4a7..3af922b 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,6 +25,9 @@
@@ -69,7 +158,7 @@ index 8b4e4a7..89015c4 100644
  	bool success = jsonValueOr<bool>(msg, "success", false);
  	if (success) {
  		updateStatus(msg, session);
-+		// finite-monkime：英數模式的拼字提示（按鍵交給程式時也會送，這時沒有工作階段）
++		// finite-monkime: spelling hint of English mode (also sent when the key goes to the program; there is no edit session then)
 +		const auto& hint = msg["spellHint"];
 +		if (hint.is_string()) {
 +			textService_->showSpellHint(utf8ToUtf16(hint.get<std::string>().c_str()));
@@ -81,7 +170,7 @@ index 8b4e4a7..89015c4 100644
  			textService_->setCandUseCursor(value.get<bool>());
  		}
  	}
-+	// finite-monkime：外觀參數（見 DrawUtils.h 的 ImeStyle；後端 settings.py 產生）
++	// finite-monkime: appearance (ImeStyle in DrawUtils.h; produced by the backend's settings.py)
 +	auto styleIt = data.find("candStyle");
 +	if (styleIt != data.end() && styleIt->is_object()) {
 +		applyStyle(*styleIt);
@@ -183,7 +272,7 @@ index 8b4e4a7..89015c4 100644
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
-+	// finite-monkime：選字中的範圍 [start, end)（字元位置，同 compositionCursor）
++	// finite-monkime: the segment being picked, [start, end) (character positions, as compositionCursor)
 +	auto& highlightVal = msg["compositionHighlight"];
 +	if (!emptyComposition && highlightVal.is_array() && highlightVal.size() == 2
 +		&& highlightVal[0].is_number_integer() && highlightVal[1].is_number_integer()
@@ -202,7 +291,7 @@ index 8b4e4a7..89015c4 100644
  	// show message
  	bool endComposition = false;
 -	updateMessageWindow(msg, session, endComposition);
-+	// finite-monkime：沒有編輯工作階段（例如點語言列按鈕）時不能開始組字，原本會用空指標而讓程式當掉
++	// finite-monkime: without an edit session (e.g. a language bar click) no composition can start; this used to crash on a null pointer
 +	if (session != nullptr) {
 +		updateMessageWindow(msg, session, endComposition);
 +	}
@@ -216,7 +305,7 @@ index 8b4e4a7..89015c4 100644
  	}
  
  	if (session != nullptr) { // if an edit session is available
-+		// finite-monkime：Tab 換掉打錯的英文字（先確認游標前面的字對得上）
++		// finite-monkime: Tab replaces a misspelled English word (only if the text before the caret matches)
 +		const auto& replace = msg["replaceBeforeCaret"];
 +		if (replace.is_object() && replace["expect"].is_string() && replace["text"].is_string()) {
 +			textService_->replaceBeforeCaret(session,
@@ -226,20 +315,95 @@ index 8b4e4a7..89015c4 100644
  		updateCandidateList(msg, session);
  
  		updateCommitString(msg, session);
+@@ -397,6 +524,12 @@ bool Client::ensureConnected() {
+ 	if (state_ == State::Disconnected && isActivated_) {
+ 		startAsyncConnect();
+ 	}
++	else if (state_ == State::Connecting && isActivated_
++		&& ::GetTickCount64() - connectStarted_ > kConnectStuckMs) {
++		// finite-monkime: the completion message never arrived; start over instead of waiting forever.
++		connectReason_ = "connecting got stuck";
++		startAsyncConnect();
++	}
+ 	return false;
+ }
+ 
+@@ -458,6 +591,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+ 
+ 	json req = createRpcRequest("onKeyDown");
+ 	addKeyEventToRpcRequest(req, keyEvent);
++	// finite-monkime: a composition is about to start: the text around it, to continue words already in the document
++	if (session != nullptr && !textService_->isComposing()) {
++		std::wstring before, after;
++		if (textService_->textAroundCaret(session, before, after)) {
++			req["textBefore"] = utf16ToUtf8(before.c_str());
++			req["textAfter"] = utf16ToUtf8(after.c_str());
++		}
++	}
+ 
+ 	json ret;
+ 	callRpcMethod(req, ret);
+@@ -697,8 +838,12 @@ void Client::startAsyncConnect() {
+ 	}
+ 
+ 	state_ = State::Connecting;
++	connectStarted_ = ::GetTickCount64();
+ 
+ 	json initReq = createRpcRequest("init");
++	if (!connectReason_.empty()) { // finite-monkime: why this is not a normal activation (for the backend log)
++		initReq["reconnectReason"] = connectReason_;
++	}
+ 	initReq["id"] = guid_.c_str();  // language profile guid
+ 	initReq["isWindows8Above"] = ::IsWindows8OrGreater();
+ 	initReq["isMetroApp"] = textService_->isMetroApp();
+@@ -714,6 +859,7 @@ void Client::startAsyncConnect() {
+ 			// Mark Ready before handling init response so any compartment updates
+ 			// or callbacks check ensureConnected() successfully:
+ 			state_ = State::Ready;
++			connectReason_.clear();
+ 			handleRpcResponse(initResp);
+ 
+ 			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
+@@ -772,6 +918,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
+ 		state_ = State::Disconnected;
+ 		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
+ 		if (methodName != "onDeactivate" && isActivated_) {
++			connectReason_ = "call failed: " + methodName;
+ 			startAsyncConnect();
+ 		}
+ 	}
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
-index feb9813..2579a71 100644
+index feb9813..b6fdd3a 100644
 --- a/PIMETextService/PIMEClient.h
 +++ b/PIMETextService/PIMEClient.h
-@@ -119,6 +119,7 @@ private:
+@@ -65,6 +65,7 @@ public:
+ 
+ 	// handlers for the text service
+ 	void onActivate();
++	void setConnectReason(const char* reason) { connectReason_ = reason; } // finite-monkime
+ 	void onDeactivate();
+ 
+ 	bool filterKeyDown(Ime::KeyEvent& keyEvent);
+@@ -98,6 +99,9 @@ private:
+ 
+ 	static constexpr int kDefaultRpcTimeoutMs = 2000;
+ 	static constexpr int kServerStartupTimeoutMs = 15000;
++	static constexpr ULONGLONG kConnectStuckMs = 20000; // finite-monkime: longer than the init timeout
++	ULONGLONG connectStarted_ = 0;
++	std::string connectReason_;
+ 
+ 	nlohmann::json createRpcRequest(const char* methodName);
+ 	bool callRpcMethod(nlohmann::json& request, nlohmann::json& response, int timeoutMs = kDefaultRpcTimeoutMs);
+@@ -119,6 +123,7 @@ private:
  	void updateKeyboardStatus(nlohmann::json& msg);
  	void updateCandidateList(nlohmann::json& msg, Ime::EditSession* session);
  	void updateUI(nlohmann::json& data);
-+	void applyStyle(const nlohmann::json& obj);  // finite-monkime：customizeUI.candStyle
++	void applyStyle(const nlohmann::json& obj);  // finite-monkime: customizeUI.candStyle
  	void updateStatus(nlohmann::json& msg, Ime::EditSession* session = nullptr);
  
  private:
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..0a5d9da 100644
+index 3e09587..e082028 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -20,6 +20,7 @@
@@ -254,11 +418,11 @@ index 3e09587..0a5d9da 100644
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
-+// finite-monkime：目前分段（主題色底、白字）。底線常被候選視窗蓋住或被程式覆寫，底色最醒目（有些程式會塗滿整個行高）
++// finite-monkime: the current segment (accent background, white text). The underline is often covered by the candidate window or overridden, the background stands out
 +static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
 +
-+// finite-monkime：Chromium 系的程式（Chrome、Edge、WebView2、Electron）不畫組字的底色（一律透明），
-+// 只照輸入法給的字色、底線畫。所以在這些程式裡不給字色（白字在淺色網頁上會看不見），只靠底線
++// finite-monkime: Chromium programs (Chrome, Edge, WebView2, Electron) do not draw the composition background (always transparent),
++// only the text color and underline. So no text color is given there (white text would vanish on a light page), only the underline
 +bool IsChromiumHost() {
 +    static int cached = -1;
 +    if (cached < 0) {
@@ -285,10 +449,10 @@ index 3e09587..0a5d9da 100644
 +
 +} // namespace
 +
-+// finite-monkime：組字區的顯示屬性套用 ImeStyle（目前的深淺色）
++// finite-monkime: apply ImeStyle (current light or dark colors) to the composition's display attributes
 +void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target) {
-+    // 組字區是程式自己畫的、文字顏色也是程式的：底色跟著系統的程式深淺色，不跟候選視窗的 themeMode
-+    // （輸入法設成淺色、系統是深色時，淺色的淡底配上深色程式的淺色字會看不清楚）
++    // The program draws the composition with its own text color: follow the system's app theme, not the candidate window's themeMode
++    // (a light background under a dark program's light text would be unreadable)
 +    const ImeStyle& st = GetImeStyle();
 +    const ImePalette& p = AppsAreDark() ? st.dark : st.light;
 +    const ImeStyle& style = GetImeStyle();
@@ -323,7 +487,7 @@ index 3e09587..0a5d9da 100644
      auto inputAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_inputDisplayAttributeGuid);
 -    inputAttrib->setLineStyle(TF_LS_DOT);
 -	return {std::move(inputAttrib)};
-+    // finite-monkime：顏色、線條由 ApplyCompositionStyle 依 ImeStyle 設定（後端 candStyle 可改）
++    // finite-monkime: colors and lines are set by ApplyCompositionStyle from ImeStyle (the backend's candStyle)
 +    auto targetAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_targetDisplayAttributeGuid);
 +    targetAttrib->setAttrInfo(TF_ATTR_TARGET_CONVERTED);
 +    targetAttrib->setDescription(L"Target");
@@ -346,11 +510,11 @@ index 3e09587..0a5d9da 100644
 -		programDir_ = path;
 -		programDir_ += L"\\PIME";
 +	HRESULT result = E_FAIL;
-+	// finite-monkime：安裝資料夾就是 DLL 所在資料夾（x64、x86）的上一層，可以裝在 PIME 以外的地方
++	// finite-monkime: the program folder is the parent of the DLL's folder (x64, x86), so it need not be PIME's
 +	DWORD len = ::GetModuleFileNameW(module, path, MAX_PATH);
 +	if (len > 0 && len < MAX_PATH) {
 +		std::wstring dir(path, len);
-+		for (int up = 0; up < 2; ++up) {  // 去掉檔名、再去掉 x64／x86
++		for (int up = 0; up < 2; ++up) {  // drop the file name, then x64 / x86
 +			const auto slash = dir.find_last_of(L'\\');
 +			if (slash != std::wstring::npos)
 +				dir.resize(slash);
@@ -360,7 +524,7 @@ index 3e09587..0a5d9da 100644
 +			result = S_OK;
 +		}
 +	}
-+	if (result != S_OK) {  // 找不到就照原本：C:\Program Files (x86)\PIME
++	if (result != S_OK) {  // not found: as before, C:\Program Files (x86)\PIME
 +		result = ::SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILESX86, NULL, 0, path);
 +		if (result != S_OK)
 +			result = ::SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILES, NULL, 0, path);
@@ -374,14 +538,14 @@ index 3e09587..0a5d9da 100644
  		// load backend information
  		std::ifstream fp(programDir_ + L"\\backends.json", std::ifstream::binary);
 diff --git a/PIMETextService/PIMEImeModule.h b/PIMETextService/PIMEImeModule.h
-index 08b07f7..2e7a5c9 100644
+index 08b07f7..c9bd5be 100644
 --- a/PIMETextService/PIMEImeModule.h
 +++ b/PIMETextService/PIMEImeModule.h
 @@ -65,6 +65,9 @@ private:
  	IconCache iconCache_;
  };
  
-+// finite-monkime：組字區的顯示屬性套用目前的 ImeStyle
++// finite-monkime: apply the current ImeStyle to the composition's display attributes
 +void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target);
 +
  }
@@ -408,7 +572,7 @@ index f76ff73..6a4ab55 100644
  	return Ime::LangBarButton::OnClick(click, pt, prcArea);
  }
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..d4a2853 100644
+index 4ac7637..f82b4c6 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -17,7 +17,9 @@
@@ -421,7 +585,17 @@ index 4ac7637..d4a2853 100644
  #include <assert.h>
  #include <string>
  #include <libIME2/src/ComPtr.h>
-@@ -76,6 +78,7 @@ void TextService::onActivate() {
+@@ -32,6 +34,9 @@ using namespace std;
+ 
+ namespace PIME {
+ 
++// finite-monkime: marks the keystrokes typed by typeOver, so they do not come back as the user's
++static const ULONG_PTR kInjectedTag = 0x4D4B494D; // "MKIM"
++
+ TextService::TextService(ImeModule* module):
+ 	Ime::TextService(module),
+ 	client_(nullptr),
+@@ -76,6 +81,7 @@ void TextService::onActivate() {
  
  // virtual
  void TextService::onDeactivate() {
@@ -429,13 +603,49 @@ index 4ac7637..d4a2853 100644
  	if(client_) {
  		closeClient();
  	}
-@@ -279,8 +282,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -89,7 +95,9 @@ void TextService::onFocus() {
+ bool TextService::filterKeyDown(Ime::KeyEvent& keyEvent) {
+ 	// if (keyEvent.isKeyToggled(VK_CAPITAL))
+ 	//	return true;
+-	if(!client_)
++	if(::GetMessageExtraInfo() == (LPARAM)kInjectedTag) // finite-monkime: typed by typeOver
++		return false;
++	if(!client_ && !restoreClient())
+ 		return false;
+ 	return client_->filterKeyDown(keyEvent);
+ }
+@@ -213,6 +221,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
+ 	client_->onActivate();
+ }
+ 
++// finite-monkime: TSF only sends keys to the active text service. If keys arrive while there is no
++// client (the "deactivated" notification came after the "activated" one, or the latter never came),
++// every key would pass through as English until the user switched input methods, so connect again.
++bool TextService::restoreClient() {
++	Ime::ComPtr<ITfInputProcessorProfileMgr> mgr;
++	if (::CoCreateInstance(CLSID_TF_InputProcessorProfiles, NULL, CLSCTX_INPROC_SERVER,
++		IID_ITfInputProcessorProfileMgr, (void**)&mgr) != S_OK)
++		return false;
++	TF_INPUTPROCESSORPROFILE profile = {};
++	if (mgr->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD, &profile) != S_OK
++		|| profile.clsid != imeModule()->textServiceClsid())
++		return false;
++	client_ = std::make_unique<Client>(this, profile.guidProfile);
++	client_->setConnectReason("keys arrived without a client");
++	client_->onActivate();
++	return true;
++}
++
+ void TextService::onLangProfileDeactivated(REFIID lang) {
+ 	closeClient();
+ }
+@@ -279,8 +305,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
 -            // FIXME: where should we put the candidate window?
 -            candidateWindow_->move(textRect.left, textRect.bottom);
-+            // finite-monkime：和文字之間留一點間距，不要壓到組字的底線
++            // finite-monkime: leave a gap so the window does not cover the composition underline
 +            HDC dc = ::GetDC(NULL);
 +            const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
 +            ::ReleaseDC(NULL, dc);
@@ -443,12 +653,12 @@ index 4ac7637..d4a2853 100644
          }
      }
  }
-@@ -327,6 +333,134 @@ void TextService::hideCandidates() {
+@@ -327,6 +356,184 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
-+// finite-monkime：英數模式的拼字提示
-+// 按鍵直接交給程式時沒有編輯工作階段，也沒有組字：自己向目前的文件要一個唯讀的工作階段，取游標位置
++// finite-monkime: spelling hint of English mode.
++// While keys go straight to the program there is no edit session: ask the focused document for a read-only one to find the caret
 +void TextService::showSpellHint(const std::wstring& text) {
 +	if (text.empty()) {
 +		hideSpellHint();
@@ -492,7 +702,7 @@ index 4ac7637..d4a2853 100644
 +			HDC dc = ::GetDC(NULL);
 +			const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
 +			::ReleaseDC(NULL, dc);
-+			// 選字中（候選說明）：放在候選視窗右邊，不要蓋住候選
++			// picking (candidate explanation): to the right of the candidate window, not over it
 +			RECT cand;
 +			if (self->showingCandidates_ && self->candidateWindow_ && self->candidateWindow_->hwnd()
 +				&& ::GetWindowRect(self->candidateWindow_->hwnd(), &cand))
@@ -512,8 +722,31 @@ index 4ac7637..d4a2853 100644
 +	}
 +}
 +
-+// 讀不到游標前文字的程式（Windows Terminal 等主控台）：模擬按鍵，先退格掉 expect 和 text 不同的部分，再打出剩下的字
++// Programs with a terminal. Elsewhere unreadable text means we do not know what precedes the caret,
++// and blind backspaces could delete the user's text.
++static bool isTerminalProgram() {
++	static const bool result = [] {
++		wchar_t path[MAX_PATH] = {};
++		const DWORD len = ::GetModuleFileNameW(NULL, path, MAX_PATH);
++		if (len == 0 || len >= MAX_PATH)
++			return false;
++		const wchar_t* slash = wcsrchr(path, L'\\');
++		const wchar_t* name = slash ? slash + 1 : path;
++		for (const wchar_t* known : { L"WindowsTerminal.exe", L"conhost.exe", L"OpenConsole.exe", L"cmd.exe", L"powershell.exe",
++			L"pwsh.exe", L"mintty.exe", L"alacritty.exe", L"wezterm-gui.exe", L"Code.exe", L"Cursor.exe", L"Windsurf.exe" }) {
++			if (_wcsicmp(name, known) == 0)
++				return true;
++		}
++		return false;
++	}();
++	return result;
++}
++
++// Programs that do not let us read the text before the caret (terminals): type it, i.e. backspace over the part
++// of expect that differs from text, then the rest of text. Relies on the keys the backend has seen.
 +static bool typeOver(const std::wstring& expect, const std::wstring& text) {
++	if (!isTerminalProgram())
++		return false;
 +	size_t same = 0;
 +	while (same < expect.size() && same < text.size() && expect[same] == text[same])
 +		++same;
@@ -524,6 +757,7 @@ index 4ac7637..d4a2853 100644
 +		in.ki.wVk = vk;
 +		in.ki.wScan = scan;
 +		in.ki.dwFlags = flags;
++		in.ki.dwExtraInfo = kInjectedTag;
 +		inputs.push_back(in);
 +	};
 +	for (size_t i = same; i < expect.size(); ++i) {
@@ -547,15 +781,15 @@ index 4ac7637..d4a2853 100644
 +	TF_SELECTION selection;
 +	ULONG count = 0;
 +	if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1)
-+		return typeOver(expect, text);  // 連游標位置都拿不到（主控台）
-+	auto range = Ime::ComPtr<ITfRange>::takeover(std::move(selection.range));  // GetSelection 已經 AddRef
++		return typeOver(expect, text);  // not even the caret position (console)
++	auto range = Ime::ComPtr<ITfRange>::takeover(std::move(selection.range));  // GetSelection already did AddRef
 +	BOOL empty = FALSE;
 +	if (range->IsEmpty(cookie, &empty) != S_OK || !empty)
-+		return false;  // 有選取文字：不動
++		return false;  // text is selected: leave it alone
 +	const LONG n = static_cast<LONG>(expect.size());
 +	LONG moved = 0;
 +	if (range->ShiftStart(cookie, -n, &moved, nullptr) != S_OK || moved == 0)
-+		return typeOver(expect, text);  // 程式不給讀游標前的文字（主控台）：只能相信後端看到的按鍵
++		return typeOver(expect, text);  // the program does not show the text before the caret (console)
 +	if (moved != -n)
 +		return false;
 +	std::wstring before(expect.size(), L'\0');
@@ -563,7 +797,7 @@ index 4ac7637..d4a2853 100644
 +	if (range->GetText(cookie, 0, &before[0], static_cast<ULONG>(n), &got) != S_OK || got == 0)
 +		return typeOver(expect, text);
 +	if (got != static_cast<ULONG>(n) || before != expect)
-+		return false;  // 游標前面不是打的那個字（點到別處、文字被改過）：什麼都不做
++		return false;  // something else precedes the caret (clicked elsewhere, text changed): do nothing
 +	if (range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size())) != S_OK)
 +		return false;
 +	range->Collapse(cookie, TF_ANCHOR_END);
@@ -575,31 +809,67 @@ index 4ac7637..d4a2853 100644
 +	return true;
 +}
 +
++bool TextService::textAroundCaret(Ime::EditSession* session, std::wstring& before, std::wstring& after) {
++	const LONG kBefore = 32, kAfter = 4;
++	const TfEditCookie cookie = session->editCookie();
++	ITfContext* context = session->context();
++	TF_SELECTION selection;
++	ULONG count = 0;
++	if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1)
++		return false;
++	auto range = Ime::ComPtr<ITfRange>::takeover(std::move(selection.range));
++	auto read = [&](bool left, LONG n, std::wstring& out) {
++		Ime::ComPtr<ITfRange> part;
++		if (range->Clone(&part) != S_OK || part->Collapse(cookie, left ? TF_ANCHOR_START : TF_ANCHOR_END) != S_OK)
++			return false;
++		LONG moved = 0;
++		if ((left ? part->ShiftStart(cookie, -n, &moved, nullptr) : part->ShiftEnd(cookie, n, &moved, nullptr)) != S_OK)
++			return false;
++		wchar_t buf[64] = {};
++		ULONG got = 0;
++		if (moved != 0 && part->GetText(cookie, 0, buf, 63, &got) != S_OK)
++			return false;
++		out.assign(buf, got);
++		return true;
++	};
++	return read(true, kBefore, before) && read(false, kAfter, after);
++}
++
  // message window
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..aae12e1 100644
+index 557efba..54fcd37 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
-@@ -139,6 +139,12 @@ public:
+@@ -139,6 +139,14 @@ public:
      void updateMessageWindow(Ime::EditSession* session);
  	void hideMessage();
  
-+	// finite-monkime：英數模式的拼字提示（按鍵直接交給程式、沒有組字時，在游標旁邊顯示修正）
++	// finite-monkime: spelling hint of English mode (shown next to the caret while keys go straight to the program)
 +	void showSpellHint(const std::wstring& text);
 +	void hideSpellHint();
-+	// finite-monkime：游標前面的文字剛好是 expect 才換成 text（Tab 換掉打錯的字）；回傳有沒有換
++	// finite-monkime: replaces expect by text, only if exactly expect precedes the caret; returns whether it did
 +	bool replaceBeforeCaret(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text);
++	// finite-monkime: a few characters on both sides of the caret (or selection); false if the program does not tell
++	bool textAroundCaret(Ime::EditSession* session, std::wstring& before, std::wstring& after);
 +
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,6 +163,7 @@ private:
+@@ -157,6 +165,7 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
-+	Ime::ComPtr<Ime::CandidateWindow> spellWindow_; // finite-monkime：拼字提示
++	Ime::ComPtr<Ime::CandidateWindow> spellWindow_; // finite-monkime: spelling hint
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
+@@ -170,6 +179,7 @@ private:
+ 
+ 	HMENU popupMenu_{nullptr};
+ 
++	bool restoreClient(); // finite-monkime
+ 	std::unique_ptr<Client> client_; // connection client
+ 	GUID currentLangProfile_{GUID_NULL};
+ };

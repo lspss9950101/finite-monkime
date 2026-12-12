@@ -44,7 +44,7 @@ impl Bigram {
     pub fn log_ratio(&self, prev: Option<&str>, word: &str, beta: f64, floor: f64, ceil: f64) -> f64 {
         let Some(&wi) = self.ids.get(word) else { return 0.0 };
         let cw = self.uni[wi as usize];
-        if cw == 0 {
+        if cw == 0 || self.total == 0 {
             return 0.0;
         }
         let p = Self::context(prev);

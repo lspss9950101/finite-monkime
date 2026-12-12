@@ -52,7 +52,7 @@ impl Hyps {
     /// the first k after a stable sort by cost
     fn best(&self, k: usize) -> Vec<usize> {
         let mut ids: Vec<usize> = (0..self.order.len()).collect();
-        ids.sort_by(|&a, &b| self.order[a].1.partial_cmp(&self.order[b].1).unwrap());
+        ids.sort_by(|&a, &b| self.order[a].1.total_cmp(&self.order[b].1));
         ids.truncate(k);
         ids
     }

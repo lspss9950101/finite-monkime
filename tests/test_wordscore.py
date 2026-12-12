@@ -139,3 +139,33 @@ def test_keys_passed_to_the_program_end_adjacency(engine):
     assert svc.s.adjacent
     assert press(svc, ev(VK_RETURN))[0] is False
     assert not svc.s.adjacent
+
+
+def test_surroundings_from_the_program(engine):
+    s = Session(engine, UserModel())
+    s.set_surroundings("我的電", "")
+    assert s.adjacent and s.prev_context == "電"
+    for k in "sl3":
+        s.type(k)
+    assert s.text == "腦"
+    s.commit()
+    s.set_surroundings("", "")  # a terminal: nothing to read, what was committed still counts
+    assert s.adjacent and s.context_text.endswith("腦")
+    s.left_position()
+    s.set_surroundings("第一行\n", "腦")
+    assert s.after_text == "腦" and s.prev_context is None
+    for k in "2u04":
+        s.type(k)
+    assert s.text == "電"
+
+
+def test_service_reads_surroundings_only_at_the_start(engine):
+    from test_pime import char_ev
+
+    from monkime.pime.service import MonkimeService
+
+    svc = MonkimeService(Session(engine, UserModel()))
+    for n, c in enumerate("2u04"):
+        svc.handle({"method": "filterKeyDown", **char_ev(c)})
+        svc.handle({"method": "onKeyDown", **char_ev(c), "textBefore": "", "textAfter": "腦" if n == 0 else "不會讀"})
+    assert svc.s.after_text == "腦" and svc.s.text == "電"

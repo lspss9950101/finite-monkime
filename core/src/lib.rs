@@ -397,7 +397,7 @@ fn words_from_impl<'py, 'a>(
     let tone_s = PyString::new(py, "tone");
     let mut out = Vec::new();
     for (_, mut idxs) in groups {
-        idxs.sort_by(|&a, &b| found[a].cost.partial_cmp(&found[b].cost).unwrap());
+        idxs.sort_by(|&a, &b| found[a].cost.total_cmp(&found[b].cost));
         let mut keep: Vec<usize> = Vec::new();
         match cap {
             Some(c) if idxs.len() > c => {

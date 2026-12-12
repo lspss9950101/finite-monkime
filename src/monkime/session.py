@@ -79,6 +79,7 @@ class Session:
     picking: bool = False
     prev_context: str | None = None  # last word before the composition area (the end of the last commit, or the text before the cursor)
     context_text: str = ""  # text already committed before the composition area (last 64 characters); the reranking model uses it as context
+    after_text: str = ""  # a few characters of the document right after the composition area (only if the program tells)
     adjacent: bool = False  # context_text directly precedes the insertion point (no key that moves the caret since the last commit)
     last_commit: Committed | None = None
     _best: Candidate | None = None
@@ -104,6 +105,7 @@ class Session:
             self._best = self.engine.convert(
                 self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context,
                 context=self.context_text, before=self.context_text[-3:] if self.adjacent else "",
+                after=self.after_text,
             )[0]
         return self._best
 
@@ -901,6 +903,20 @@ class Session:
     def left_position(self) -> None:
         """A key went to the program that may have moved the caret: the committed text is no longer directly before it."""
         self.adjacent = False
+        self.after_text = ""
+
+    def set_surroundings(self, before: str, after: str) -> None:
+        """The document's text around the place where a composition is about to start. Programs that cannot tell often say it is empty:
+        then what was committed before still counts."""
+        self.after_text = after
+        if not before:
+            return
+        self.adjacent = True
+        if not self.context_text.endswith(before[-3:]):  # the caret was moved, or something else was typed there
+            self.context_text = before
+            freq = self.engine.dict.word_freq
+            tail = next((before[-n:] for n in (4, 3, 2, 1) if len(before) >= n and before[-n:] in freq), None)
+            self.prev_context = tail
 
     def deleted_before(self) -> None:
         """Backspace in the document after a commit: the last committed character is gone."""

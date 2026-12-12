@@ -20,6 +20,7 @@ Installed folder (default C:\\Program Files\\finite-monkime):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+from importlib.metadata import distributions
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,7 +39,12 @@ STAGE = OUT / "stage"
 CACHE = OUT / "cache"
 PIME_SRC = ROOT / "build" / "pime-src"
 DLL_DIR = ROOT / "build" / "pime-dll"
+REPO_URL = "https://github.com/lspss9950101/finite-monkime"
 ISS = ROOT / "frontend" / "installer" / "monkime.iss"
+# sha256 of the python.org embeddable zip (checked on every build). A new Python version: compute it from a download checked against python.org
+PYTHON_SHA256 = {
+    "3.14.6": "df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c",
+}
 DATA_FILES = [  # data needed at runtime (not the evaluation and training material)
     "data/chewing", "data/chinese/bigram.tsv", "data/chinese/char_freq.tsv", "data/chinese/wiki_words.tsv",
     "data/chinese/forum_words.tsv", "data/chinese/phrases.tsv",
@@ -88,12 +95,82 @@ def embedded_python(dest: Path) -> None:
         with urllib.request.urlopen(url) as r, open(zpath.with_suffix(".part"), "wb") as f:
             shutil.copyfileobj(r, f)
         zpath.with_suffix(".part").replace(zpath)
+    digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
+    if digest != PYTHON_SHA256.get(ver):
+        sys.exit(f"{zpath}: sha256 {digest} is not the one in PYTHON_SHA256 for {ver}")
     with zipfile.ZipFile(zpath) as z:
         z.extractall(dest)
     # ._pth: embedded Python ignores environment variables and site-packages; all paths are written here (relative to the python folder)
     pth = next(dest.glob("python*._pth"))
     zipname = next(dest.glob("python*.zip")).name
     pth.write_text(f"{zipname}\n.\nLib\\site-packages\n..\\app\\src\nimport site\n", encoding="utf-8")
+
+
+def vc_runtime(python: Path) -> None:
+    """The C++ runtime onnxruntime needs: not part of Windows, and the embedded Python only brings vcruntime140. Next to python.exe it is found first."""
+    vswhere = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
+    vs = subprocess.run([vswhere, "-latest", "-products", "*", "-property", "installationPath"], capture_output=True, text=True).stdout.strip()
+    found = sorted(Path(vs).glob("VC/Redist/MSVC/14.*/x64/Microsoft.VC*.CRT"))
+    if not vs or not found:
+        sys.exit("The Visual C++ redistributable files (VC/Redist/MSVC) were not found: install Visual Studio Build Tools (C++)")
+    for name in ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        shutil.copy2(found[-1] / name, python / name)
+
+
+def check_runtime(python: Path) -> None:
+    """The staged Python must be able to load everything, with only the files that are installed (PATH reduced to Windows)."""
+    env = {"SystemRoot": os.environ["SystemRoot"], "PATH": os.environ["SystemRoot"] + r"\System32", "TEMP": tempfile.gettempdir(),
+           "APPDATA": tempfile.gettempdir(), "LOCALAPPDATA": tempfile.gettempdir(), "USERPROFILE": tempfile.gettempdir()}
+    code = (
+        "import sys, ctypes, onnxruntime, numpy, webview, monkime, monkime_core\n"
+        "from pathlib import Path\n"
+        "from monkime.rerank import Reranker\n"
+        "from monkime import Dictionary, Engine, EnglishLexicon\n"
+        "assert Reranker.load() is not None, 'reranker'\n"
+        "assert Engine(Dictionary.load(), EnglishLexicon.load()).convert('su3cl3', n=1)[0].text == '你好'\n"
+        "buf = ctypes.create_unicode_buffer(260)\n"
+        "h = ctypes.windll.kernel32.GetModuleHandleW; h.restype = ctypes.c_void_p\n"
+        "ctypes.windll.kernel32.GetModuleFileNameW(ctypes.c_void_p(h('msvcp140.dll')), buf, 260)\n"
+        "assert Path(buf.value).parent == Path(sys.executable).parent, 'msvcp140.dll comes from ' + buf.value\n"
+    )
+    run([python / "python.exe", "-X", "utf8", "-c", code], env=env, cwd=python.parent)
+
+
+def versions_agree(ver: str) -> None:
+    init = (ROOT / "src" / "monkime" / "__init__.py").read_text(encoding="utf-8")
+    if f'__version__ = "{ver}"' not in init:
+        sys.exit(f"pyproject.toml says {ver}, src/monkime/__init__.py does not")
+
+
+def licenses(dest: Path, site: Path) -> None:
+    copy(ROOT / "LICENSE", dest / "finite-monkime-GPL-3.0.txt")
+    copy(PIME_SRC / "LICENSE.txt", dest / "PIME-LICENSE.txt")
+    copy(PIME_SRC / "LGPL-2.0.txt", dest / "PIME-LGPL-2.1.txt")  # PIME's file name says 2.0, the text is version 2.1
+    copy(ROOT / "frontend" / "pime" / "patches", dest / "pime-patches")
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from build_pime_dll import PIME_REPO, PIME_TAG
+
+    lines = [
+        "有限猴子輸入法 包含的其他軟體", "",
+        "原始碼", f"- 有限猴子輸入法：{REPO_URL}（GPL-3.0-or-later）",
+        f"- PIME 與 libIME2：{PIME_REPO}，版本 {PIME_TAG}（LGPL-2.1）。",
+        "  我們的修改在同資料夾的 pime-patches，套用後以 scripts/build_pime_dll.py 就能重新編譯並替換 PIMETextService.dll。", "",
+        "Python 與套件（各套件的授權全文在 monkime\\python\\Lib\\site-packages 的 *.dist-info）",
+        f"- Python {sys.version.split()[0]}：PSF License（monkime\\python\\LICENSE.txt）",
+        "- Microsoft Visual C++ Runtime：依 Microsoft Visual Studio 的可散布元件條款",
+    ]
+    for d in distributions(path=[str(site)]):
+        m = d.metadata
+        kind = m.get("License-Expression") or next((c.split("::")[-1].strip() for c in m.get_all("Classifier") or () if c.startswith("License")), None)
+        lines.append(f"- {m['Name']} {d.version}：{kind or (m.get('License') or '見套件').splitlines()[0]}")
+    lines += ["", "Rust 套件（編進 PIMELauncher.exe 與 monkime_core）"]
+    crates = set()
+    for manifest in (PIME_SRC / "PIMELauncher", ROOT / "core"):
+        meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"],
+                                         cwd=manifest, capture_output=True, check=True, text=True, encoding="utf-8").stdout)
+        crates |= {(p["name"], p["version"], p.get("license") or "?") for p in meta["packages"] if p["source"]}
+    lines += [f"- {n} {v}：{k}" for n, v, k in sorted(crates)]
+    (dest / "THIRD-PARTY.txt").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
 
 
 def packages(site: Path) -> None:
@@ -139,6 +216,7 @@ def stage(skip_dll: bool) -> None:
 
     print("embedded Python and packages")
     embedded_python(mk / "python")
+    vc_runtime(mk / "python")
     packages(mk / "python" / "Lib" / "site-packages")
 
     print("program and data")
@@ -149,16 +227,13 @@ def stage(skip_dll: bool) -> None:
         if not src.exists():
             sys.exit(f"missing {rel}: see the 「資料」 generation steps in the README")
         copy(src, app / rel)
+    check_runtime(mk / "python")
     # precompile .pyc: Program Files is not writable, otherwise every start would recompile
     run([sys.executable, "-m", "compileall", "-q", "-j", "0", app / "src", mk / "python" / "Lib" / "site-packages"],
         stdout=subprocess.DEVNULL)
 
     print("license")
-    lic = STAGE / "licenses"
-    copy(ROOT / "LICENSE", lic / "finite-monkime-GPL-3.0.txt")
-    for name in ("LICENSE.txt", "LGPL-2.0.txt"):
-        if (PIME_SRC / name).exists():
-            copy(PIME_SRC / name, lic / f"PIME-{name}")
+    licenses(STAGE / "licenses", mk / "python" / "Lib" / "site-packages")
     copy(ROOT / "README.md", STAGE / "README.md")
 
 
@@ -169,6 +244,7 @@ def main() -> None:
     if sys.platform != "win32":
         sys.exit("can only build on Windows")
     ver = version()
+    versions_agree(ver)
     stage(args.skip_dll)
     print("installer")
     run([find_iscc(), f"/DAppVersion={ver}", f"/DStageDir={STAGE}", f"/DOutputDir={OUT}",

@@ -140,6 +140,8 @@ class MonkimeService:
         if method == "filterKeyDown":
             ret = self.filter_key_down(KeyEvent.from_msg(msg))
         elif method == "onKeyDown":
+            if not self.composing and isinstance(msg.get("textBefore"), str) and isinstance(msg.get("textAfter"), str):
+                self.s.set_surroundings(msg["textBefore"], msg["textAfter"])
             ret = self.on_key_down(KeyEvent.from_msg(msg))
         elif method == "filterKeyUp":
             ret = self.filter_key_up(KeyEvent.from_msg(msg))

@@ -17,8 +17,9 @@ AppPublisher=tragicDilemma
 AppPublisherURL=https://github.com/lspss9950101/finite-monkime
 DefaultDirName={autopf}\finite-monkime
 DisableProgramGroupPage=yes
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+; not x64compatible: ARM64 programs could not load the x64 DLL, so typing would work in some programs only
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0
 PrivilegesRequired=admin
 OutputDir={#OutputDir}
@@ -40,7 +41,11 @@ zh.AddKeyboard=加到「中文（台灣）」的鍵盤清單（Win＋空白鍵�
 zh.OpenSettings=開啟設定（快速設定）
 zh.PimeFound=這台電腦裝了 PIME。有限猴子輸入法已經內建需要的 PIME 元件，兩者不能同時安裝。%n%n要先移除 PIME 再繼續嗎？（PIME 裡的其他輸入法也會一併移除）
 zh.PimeRemoveFailed=PIME 沒有移除完成，請先從「設定 > 應用程式」移除 PIME 後再安裝。
+zh.PimeKept=沒有移除 PIME，所以不能安裝。兩者共用同一個元件，不能同時存在。
+zh.OtherUsers=這台電腦還有其他使用者登入中、正在用有限猴子輸入法。更新會停掉他們的輸入法，要重新登入才會恢復。%n%n要繼續嗎？
+zh.OtherUsersKept=已取消。請等其他使用者登出後再安裝。
 zh.SettingsShortcut=有限猴子輸入法 設定
+zh.DiagShortcut=有限猴子輸入法 匯出診斷檔
 
 [Tasks]
 Name: "addkeyboard"; Description: "{cm:AddKeyboard}"
@@ -57,6 +62,7 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Icons]
 Name: "{autoprograms}\{cm:SettingsShortcut}"; Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui"; WorkingDir: "{app}\monkime"; IconFilename: "{app}\monkime\app\src\monkime\pime\ui\icon.ico"
+Name: "{autoprograms}\{cm:DiagShortcut}"; Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.diagexport"; WorkingDir: "{app}\monkime"; IconFilename: "{app}\monkime\app\src\monkime\pime\ui\icon.ico"
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keyboard.ps1"""; Flags: runhidden runasoriginaluser waituntilterminated; Tasks: addkeyboard; StatusMsg: "{cm:AddKeyboard}"
@@ -90,33 +96,40 @@ begin
     Dir := ExtractFileDir(Result);
 end;
 
-function InitializeSetup(): Boolean;
+{ Removes the official PIME after asking (a silent install does not remove it: it stops with a message). Result: '' or why the installation cannot go on }
+function RemoveOfficialPime(): String;
 var
   Uninstaller, Dir: String;
   Code: Integer;
 begin
-  Result := True;
+  Result := '';
   Uninstaller := OfficialPimeUninstaller(Dir);
   if Uninstaller = '' then
     Exit;
-  if SuppressibleMsgBox(CustomMessage('PimeFound'), mbConfirmation, MB_YESNO, IDYES) <> IDYES then begin
-    Result := False;
+  if SuppressibleMsgBox(CustomMessage('PimeFound'), mbConfirmation, MB_YESNO, IDNO) <> IDYES then begin
+    Result := CustomMessage('PimeKept');
     Exit;
   end;
   { NSIS uninstaller: _?= makes it run in place and wait for it to finish }
   Exec(Uninstaller, '/S _?=' + Dir, '', SW_HIDE, ewWaitUntilTerminated, Code);
-  if FileExists(Dir + '\PIMELauncher.exe') then begin
-    DeleteFile(Dir + '\PIMELauncher.exe');
-    DeleteFile(Dir + '\Uninstall.exe');
+  { run in place it does not delete itself: it failed if the registration is still there }
+  if RegKeyExists(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PIME') or
+     RegKeyExists(HKLM32, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PIME') then begin
+    Result := CustomMessage('PimeRemoveFailed');
+    Exit;
   end;
-  if OfficialPimeUninstaller(Dir) <> '' then begin
-    { the uninstaller run in place does not delete itself: failure if the registration is still there }
-    if RegKeyExists(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PIME') or
-       RegKeyExists(HKLM32, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PIME') then begin
-      SuppressibleMsgBox(CustomMessage('PimeRemoveFailed'), mbError, MB_OK, IDOK);
-      Result := False;
-    end;
-  end;
+  DeleteFile(Dir + '\PIMELauncher.exe');
+  DeleteFile(Dir + '\Uninstall.exe');
+end;
+
+{ Launchers of other signed-in users: taskkill stops them too, and they only start again at sign-in }
+function OtherUsersTyping(): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -Command "$me = (Get-Process -Id $PID).SessionId; exit @(Get-Process PIMELauncher -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.SessionId -ne $me -and $_.SessionId -ne 0 }).Count"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code > 0);
 end;
 
 procedure StopRunning();
@@ -152,7 +165,13 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  Result := '';
+  Result := RemoveOfficialPime();
+  if Result <> '' then
+    Exit;
+  if OtherUsersTyping() and (SuppressibleMsgBox(CustomMessage('OtherUsers'), mbConfirmation, MB_YESNO, IDYES) <> IDYES) then begin
+    Result := CustomMessage('OtherUsersKept');
+    Exit;
+  end;
   StopRunning();
   SetAsideDll('x64');
   SetAsideDll('x86');

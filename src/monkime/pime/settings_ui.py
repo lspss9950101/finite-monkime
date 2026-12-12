@@ -470,6 +470,24 @@ def focus_existing() -> bool:
     return False
 
 
+def webview2_missing() -> bool:
+    """The page needs the WebView2 runtime (part of Windows 11; an old or trimmed Windows 10 may lack it: pywebview would fall back to Internet Explorer, where the page stays blank)."""
+    if sys.platform != "win32":
+        return False
+    import winreg
+
+    key = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    for root, base in ((winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\"), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\"),
+                       (winreg.HKEY_CURRENT_USER, "Software\\")):
+        try:
+            with winreg.OpenKey(root, base + key) as k:
+                if winreg.QueryValueEx(k, "pv")[0] not in ("", "0.0.0.0"):
+                    return False
+        except OSError:
+            continue
+    return True
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=TITLE)
     ap.add_argument("--page", default="", help="一開始顯示的頁面（例：教學、外觀）")
@@ -483,6 +501,11 @@ def main(argv: list[str] | None = None) -> None:
         import webview
     except ImportError:
         sys.exit("設定視窗需要 pywebview：在 repo 執行 uv sync --extra ui")
+    if webview2_missing():
+        if ctypes.windll.user32.MessageBoxW(None, "設定視窗需要 Microsoft Edge WebView2 執行階段，這台電腦沒有裝。\n\n要開啟 Microsoft 的下載頁嗎？（輸入法本身不受影響）",
+                                            TITLE, 0x4 | 0x40) == 6:  # MB_YESNO | MB_ICONINFORMATION; IDYES
+            os.startfile("https://go.microsoft.com/fwlink/p/?LinkId=2124703")  # noqa: S606
+        return
     d = data_dir()
     api = JsApi(Backend(d / "settings.json", d / "app_modes.json"), d / "tutorial.json")
     dark = system_is_dark()

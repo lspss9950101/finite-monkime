@@ -16,14 +16,22 @@
 設計與評測紀錄見 [DESIGN.md](DESIGN.md)。
 
 ## 安裝
-下載 `finite-monkime-setup-<版本>.exe` 執行即可（Windows 10/11 x64）。安裝檔內含精簡版 PIME、Python 與所有模型，
+下載 `finite-monkime-setup-<版本>.exe` 執行即可（Windows 10/11 x64；不支援 ARM64，因為 ARM64 程式載入不了 x64 的輸入法元件）。安裝檔內含精簡版 PIME、Python 與所有模型，
 不用另外安裝任何東西；裝好後用 Win＋空白鍵切到「有限猴子輸入法」。
 
-- 已經裝了官方 PIME 的話，安裝時會詢問並先移除（兩者共用同一個 TSF 元件，不能並存）
+- 已經裝了官方 PIME 的話，按下安裝後會先問，同意才移除（兩者共用同一個 TSF 元件，不能並存）；靜默安裝不會自己移除，會停下來
+- 電腦上有其他人登入中的話，更新會停掉他們的輸入法，到他們重新登入為止（安裝時會先問）
 - 使用者資料在 `%APPDATA%\finite-monkime`，解除安裝不會刪除
 
 自己建置安裝檔：`uv run python scripts/build_installer.py`（需要 Visual Studio Build Tools、Rust、
 [Inno Setup 6](https://jrsoftware.org/isinfo.php)，以及下方「資料」產生的檔案），輸出在 `build/installer/`。
+
+### 隱私
+所有資料都只存在這台電腦，輸入法不連網。
+- **學到的詞與習慣**：`%APPDATA%\finite-monkime`，設定視窗可以備份、匯出、重設
+- **打字狀況**（次數與出問題的片段）：第一次使用時會問，同意才記；隨時可以關掉、清除
+- **診斷檔**：設定視窗「診斷」頁或開始功能表「匯出診斷檔」，存成桌面上的 zip，不含打過的字，要不要寄出由你決定
+- **MCP**：預設關閉；讀取學到的詞要另外開啟
 
 ## 開發
 需要 [uv](https://docs.astral.sh/uv/) 與 [Rust](https://rustup.rs/)（引擎熱點在 `core/`，`uv sync` 時自動編譯；

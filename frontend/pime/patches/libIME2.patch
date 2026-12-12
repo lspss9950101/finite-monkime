@@ -1,5 +1,5 @@
 diff --git a/src/CandidateWindow.cpp b/src/CandidateWindow.cpp
-index db2898c..6695a3c 100644
+index db2898c..b37adc8 100644
 --- a/src/CandidateWindow.cpp
 +++ b/src/CandidateWindow.cpp
 @@ -189,119 +189,84 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp , LPARAM lp) {
@@ -8,7 +8,7 @@ index db2898c..6695a3c 100644
  void CandidateWindow::onPaint(WPARAM wp, LPARAM lp) {
 -    // TODO: check isImmersive_, and draw the window differently
 -    // in Windows 8 app immersive mode to follow windows 8 UX guidelines
-+    // finite-monkime：先畫在記憶體裡再一次貼上（不閃），Windows 11 風格
++    // finite-monkime: drawn in memory, then copied at once (no flicker); Windows 11 style
      PAINTSTRUCT ps;
      BeginPaint(hwnd_, &ps);
 -    HDC hDC = ps.hdc;
@@ -87,7 +87,7 @@ index db2898c..6695a3c 100644
      HDC hDC = ::GetWindowDC(hwnd());
 -    int height = 0;
 -    int width = 0;
-+    // 間距跟著螢幕縮放（字型大小已經是）
++    // spacing follows the display scale (the font size already does)
 +    const ImeStyle& style = GetImeStyle();
 +    margin_ = ScaleForDC(hDC, style.margin);
 +    padX_ = ScaleForDC(hDC, style.padX);
@@ -121,7 +121,7 @@ index db2898c..6695a3c 100644
 -        int itemHeight = max(candidateSize.cy, selKeySize.cy);
 -        if(itemHeight > itemHeight_)
 -            itemHeight_ = itemHeight;
-+    // 選字鍵只畫字（不畫「1. 」的點）；全部是空白時（只是顯示文字）不留選字鍵欄
++    // selection keys without the dot of "1. "; if all are blank (only showing text) no column is kept for them
 +    bool hasSelKey = false;
 +    for (size_t i = 0; i < items_.size() && i < selKeys_.size(); ++i) {
 +        if (selKeys_[i] != L' ')
@@ -194,7 +194,7 @@ index db2898c..6695a3c 100644
 -        ::ExtTextOut(hDC, textRect.left, textRect.top, ETO_OPAQUE, &textRect, selKey, 3, NULL);
 -        ::SetTextColor(hDC, oldColor); // restore text color
 -        textRect.left += selKeyWidth_;
-+    // finite-monkime：反白是淡色圓角底加左側強調色細條；選字鍵是灰色的字
++    // finite-monkime: the highlight is a tinted rounded background with an accent bar on the left; selection keys are gray
 +    ImeTheme theme = CurrentImeTheme();
 +    RECT box = { x, y, x + selKeyWidth_ + textWidth_ + padX_ * 2, y + itemHeight_ };
 +    const ImeStyle& style = GetImeStyle();
@@ -249,22 +249,22 @@ index db2898c..6695a3c 100644
  }
  
 diff --git a/src/CandidateWindow.h b/src/CandidateWindow.h
-index 2ea3635..c13b69c 100644
+index 2ea3635..f8a0768 100644
 --- a/src/CandidateWindow.h
 +++ b/src/CandidateWindow.h
 @@ -123,6 +123,10 @@ private:
      int currentSel_;
      bool hasResult_;
      bool useCursor_;
-+    // finite-monkime：Windows 11 風格
-+    int padX_ = 0;  // 每個候選左右的內距
-+    int padY_ = 0;  // 每個候選上下的內距
-+    bool modernFrame_ = false;  // DWM 畫圓角與邊框（Win11）；否則自己畫邊框
++    // finite-monkime: Windows 11 style
++    int padX_ = 0;  // horizontal padding of each candidate
++    int padY_ = 0;  // vertical padding of each candidate
++    bool modernFrame_ = false;  // DWM draws the rounded corners and border (Win11); otherwise we draw the border
  };
  
  }
 diff --git a/src/DrawUtils.cpp b/src/DrawUtils.cpp
-index 44c77b1..7402172 100644
+index 44c77b1..d0d5472 100644
 --- a/src/DrawUtils.cpp
 +++ b/src/DrawUtils.cpp
 @@ -58,4 +58,76 @@ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int s
@@ -275,7 +275,7 @@ index 44c77b1..7402172 100644
 \ No newline at end of file
 +}
 +
-+// ---- finite-monkime：Windows 11 風格 ----
++// ---- finite-monkime: Windows 11 style ----
 +#include <dwmapi.h>
 +#pragma comment(lib, "dwmapi.lib")
 +
@@ -347,25 +347,25 @@ index 44c77b1..7402172 100644
 +    ::DeleteObject(brush);
 +}
 diff --git a/src/DrawUtils.h b/src/DrawUtils.h
-index 703f18f..0723239 100644
+index 703f18f..45962c9 100644
 --- a/src/DrawUtils.h
 +++ b/src/DrawUtils.h
 @@ -27,4 +27,53 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
  void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
  void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
  
-+// finite-monkime：Windows 11 風格的候選／訊息視窗。外觀全部是參數（ImeStyle），由後端的 customizeUI.candStyle 設定，
-+// 改外觀不用重新編譯。這裡的預設值只用在後端送來之前。
-+const long IME_COLOR_NONE = -1;  // 組字區的顏色：不指定（用程式自己的）
++// finite-monkime: Windows 11 style candidate and message windows. The whole look is parameters (ImeStyle) set by the backend's customizeUI.candStyle,
++// so changing it needs no rebuild. The defaults here are only used until the backend has sent its own.
++const long IME_COLOR_NONE = -1;  // composition color: not set (the program's own)
 +
 +struct ImePalette {
 +    COLORREF bg, border, text, subtext, hilite, accent;
-+    // 組字區（程式畫的；IME_COLOR_NONE 表示不指定）：還沒確認的字、目前分段
++    // composition (drawn by the program; IME_COLOR_NONE = not set): unconfirmed text, current segment
 +    long compBg, compText, compLine, targetBg, targetText, targetLine;
 +};
 +
 +struct ImeStyle {
-+    int themeMode = 0;  // 0 跟系統、1 淺色、2 深色
++    int themeMode = 0;  // 0 system, 1 light, 2 dark
 +    ImePalette light = { RGB(249, 249, 249), RGB(220, 220, 220), RGB(26, 26, 26), RGB(128, 128, 128),
 +                         RGB(219, 234, 228), RGB(39, 145, 101),
 +                         (long)RGB(207, 230, 221), IME_COLOR_NONE, IME_COLOR_NONE,
@@ -374,16 +374,16 @@ index 703f18f..0723239 100644
 +                        RGB(42, 68, 57), RGB(82, 167, 131),
 +                        (long)RGB(33, 76, 58), IME_COLOR_NONE, IME_COLOR_NONE,
 +                        (long)RGB(39, 145, 101), (long)RGB(255, 255, 255), IME_COLOR_NONE };
-+    // 候選視窗（96 DPI 的像素，會隨螢幕縮放）
++    // candidate window (pixels at 96 DPI, scaled with the display)
 +    int margin = 4, padX = 10, padY = 4, rowSpacing = 2, colSpacing = 2, selKeyGap = 8;
-+    int radius = 4;  // 反白的圓角
-+    bool hiliteFill = true;  // 反白：淡色底
-+    bool hiliteBar = true;  // 反白：左側主題色細條
++    int radius = 4;  // corner radius of the highlight
++    bool hiliteFill = true;  // highlight: tinted background
++    bool hiliteBar = true;  // highlight: accent bar on the left
 +    int barWidth = 3, barHeightPct = 50;
-+    int corner = 3;  // 視窗圓角（Win11 DWM）：0 系統預設、1 不圓、2 圓、3 小圓
-+    int windowGap = 4;  // 候選視窗和文字的間距
-+    int msgPadX = 10, msgPadY = 5;  // 訊息視窗
-+    // 組字區的線：TF_DA_LINESTYLE（0 無、1 實線、2 點、3 虛線、4 波浪）
++    int corner = 3;  // window corners (Win11 DWM): 0 system default, 1 square, 2 round, 3 small round
++    int windowGap = 4;  // gap between the candidate window and the text
++    int msgPadX = 10, msgPadY = 5;  // message window
++    // composition underline: TF_DA_LINESTYLE (0 none, 1 solid, 2 dotted, 3 dashed, 4 squiggle)
 +    int compLineStyle = 0, targetLineStyle = 0;
 +    bool compLineBold = false, targetLineBold = false;
 +};
@@ -394,26 +394,26 @@ index 703f18f..0723239 100644
 +};
 +
 +ImeStyle& GetImeStyle();
-+bool ImeIsDark();  // 依 themeMode 或系統設定
-+bool AppsAreDark();  // 系統的程式深淺色（組字區畫在程式裡，跟程式的文字顏色配，不跟輸入法的 themeMode）
++bool ImeIsDark();  // by themeMode or the system setting
++bool AppsAreDark();  // the system's app theme (the composition is drawn inside the program, so it has to match its text, not themeMode)
 +const ImePalette& CurrentImePalette();
 +ImeTheme CurrentImeTheme();
-+bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme);  // DWM 圓角與邊框色；不支援（Win10）時回傳 false
-+int ScaleForDC(HDC dc, int value);  // 以 96 DPI 為準換算
++bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme);  // DWM rounded corners and border color; false if not supported (Win10)
++int ScaleForDC(HDC dc, int value);  // scales a value given at 96 DPI
 +void FillRoundRect(HDC dc, const RECT& rc, int radius, COLORREF color);
 +void DrawFlatBorder(HDC dc, const RECT& rc, COLORREF color);
 +
  #endif
 \ No newline at end of file
 diff --git a/src/ImeModule.h b/src/ImeModule.h
-index 51d9f5c..0bc25a1 100644
+index 51d9f5c..2738b23 100644
 --- a/src/ImeModule.h
 +++ b/src/ImeModule.h
 @@ -85,6 +85,11 @@ public:
  
      bool registerDisplayAttributeInfos();
  
-+    // finite-monkime：第二個顯示屬性是選字中的範圍（沒有時為 nullptr）
++    // finite-monkime: the second display attribute marks the segment being picked (nullptr if there is none)
 +    const DisplayAttributeInfo* targetAttrib() const {
 +        return displayAttrInfos_.size() < 2 ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_[1]);
 +    }
@@ -422,14 +422,14 @@ index 51d9f5c..0bc25a1 100644
          return displayAttrInfos_.empty() ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_.front());
      }
 diff --git a/src/MessageWindow.cpp b/src/MessageWindow.cpp
-index 581f89f..911924d 100644
+index 581f89f..8c6fa1a 100644
 --- a/src/MessageWindow.cpp
 +++ b/src/MessageWindow.cpp
 @@ -42,8 +42,12 @@ void MessageWindow::recalculateSize() {
      SelectObject(dc, old_font);
      ReleaseDC(hwnd_, dc);
  
-+    // finite-monkime：內距跟著螢幕縮放
++    // finite-monkime: padding follows the display scale
 +    HDC sdc = GetDC(hwnd_);
 +    const int padX = ScaleForDC(sdc, GetImeStyle().msgPadX), padY = ScaleForDC(sdc, GetImeStyle().msgPadY);
 +    ReleaseDC(hwnd_, sdc);
@@ -459,7 +459,7 @@ index 581f89f..911924d 100644
 -        ::FillSolidRect(hDC, &rc, ::GetSysColor(COLOR_INFOBK));
 -        ::Draw3DBorder(hDC, &rc, GetSysColor(COLOR_3DFACE), 0);
 -    }
-+    // finite-monkime：Windows 11 風格（同候選視窗）
++    // finite-monkime: Windows 11 style (as the candidate window)
 +    ImeTheme theme = CurrentImeTheme();
 +    const bool modern = ApplyModernFrame(hwnd_, theme);
 +    ::FillSolidRect(hDC, &rc, theme.bg);
@@ -470,14 +470,36 @@ index 581f89f..911924d 100644
      SIZE size;
      GetTextExtentPoint32W(hDC, text_.c_str(), len, &size);
 diff --git a/src/TextService.cpp b/src/TextService.cpp
-index f27ba61..67b780b 100644
+index f27ba61..1c83bd4 100644
 --- a/src/TextService.cpp
 +++ b/src/TextService.cpp
-@@ -300,6 +300,31 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
+@@ -134,6 +134,21 @@ bool TextService::isKeyboardOpened() const {
+     return isKeyboardOpened_;
+ }
+ 
++// finite-monkime: Ctrl+Space or the application can close the keyboard; keys then pass through and
++// the text service no longer sees them. Tapping Shift alone opens it again.
++void TextService::trackReopenTap(ITfContext* context, WPARAM key, bool down) {
++    if (isKeyboardOpened() || isKeyboardDisabled(context)) {
++        reopenTap_ = false;
++    }
++    else if (down) {
++        reopenTap_ = key == VK_SHIFT;
++    }
++    else if (key == VK_SHIFT && reopenTap_) {
++        reopenTap_ = false;
++        setKeyboardOpen(true);
++    }
++}
++
+ void TextService::setKeyboardOpen(bool open) {
+     if(open != isKeyboardOpened_) {
+         // The event handler triggered by the compartment value will update isKeyboardOpened_.
+@@ -300,6 +315,31 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
      }
  }
  
-+// finite-monkime：組字字串 [start, end) 套上選字中的顯示屬性（setCompositionString 之後呼叫）
++// finite-monkime: gives [start, end) of the composition the picking display attribute (call after setCompositionString)
 +void TextService::setCompositionHighlight(EditSession* session, int start, int end) const {
 +    const DisplayAttributeInfo* target = module_->targetAttrib();
 +    if (!composition_ || !target || start >= end)
@@ -505,16 +527,57 @@ index f27ba61..67b780b 100644
  // set cursor position in the composition area
  // 0 means the start pos of composition string
  void TextService::setCompositionCursor(EditSession* session, int pos) const {
+@@ -751,6 +791,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL fForeground) {
+ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
+     if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
+         *pfEaten = FALSE;
++        trackReopenTap(pContext, wParam, true);
+     }
+     else {
+         KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
+@@ -764,6 +805,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+     // So we need to test it again here! Windows TSF sucks!
+     if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
+         *pfEaten = FALSE;
++        trackReopenTap(pContext, wParam, true);
+     }
+     else {
+         KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
+@@ -792,6 +834,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+ STDMETHODIMP TextService::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
+     if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
+         *pfEaten = FALSE;
++        trackReopenTap(pContext, wParam, false);
+     }
+     else {
+         KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
+@@ -805,6 +848,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lP
+     // So we need to test it again here! Windows TSF sucks!
+     if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
+         *pfEaten = FALSE;
++        trackReopenTap(pContext, wParam, false);
+     }
+     else {
+         KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
 diff --git a/src/TextService.h b/src/TextService.h
-index 8247817..959e1af 100644
+index 8247817..c2bcd12 100644
 --- a/src/TextService.h
 +++ b/src/TextService.h
 @@ -142,6 +142,8 @@ public:
      std::wstring compositionString(EditSession* session) const;
      void setCompositionString(EditSession* session, const wchar_t* str, int len) const;
      void setCompositionCursor(EditSession* session, int pos) const;
-+    // finite-monkime：組字字串 [start, end)（UTF-16 位置）套上選字中的顯示屬性
++    // finite-monkime: gives [start, end) (UTF-16 positions) of the composition the picking display attribute
 +    void setCompositionHighlight(EditSession* session, int start, int end) const;
  
      // compartment handling
      ComPtr<ITfCompartment> globalCompartment(const GUID& key) const;
+@@ -273,6 +275,8 @@ private:
+     TfClientId clientId_;
+     DWORD activateFlags_;
+     bool isKeyboardOpened_;
++    bool reopenTap_ = false; // finite-monkime
++    void trackReopenTap(ITfContext* context, WPARAM key, bool down);
+ 
+     // event sink cookies
+     SinkAdvice threadMgrEventSink_;
