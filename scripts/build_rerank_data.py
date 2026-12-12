@@ -1,16 +1,16 @@
-"""產生候選重排（第 6 階段）的訓練資料：維基句子 -> 模擬打字 -> 引擎前 K 名候選。
+"""Training data for candidate reranking (stage 6): Wikipedia sentences -> simulated typing -> the engine's top-K candidates.
 
-用法：uv run python scripts/build_rerank_data.py [--examples 2000000] [--jobs 10]
+Usage: uv run python scripts/build_rerank_data.py [--examples 2000000] [--jobs 10]
 
-每句維基依標點切成小段，每段當成一次組字；隨機選打法：
-    完整聲調 60%、省略聲調 25%、完整聲調但 3% 音節打錯 15%
-引擎（含打錯校正、有 bigram 時也用）取前 K 名候選。正解不在前 K 名時換掉最後一名（gold_in_topk = false），
-讓訓練一定看得到正解。只有一個候選的段落跳過。
+Each Wikipedia sentence is split at punctuation into short pieces, and each piece is one composition; the typing style is chosen at random:
+    full tone 60%, tone omitted 25%, full tone but 3% of syllables mistyped 15%
+The engine (including typo correction, and bigram when it is present) takes the top K candidates. When the correct answer is not in the top K, the last candidate is replaced (gold_in_topk = false),
+so training always sees the correct answer. Pieces with only one candidate are skipped.
 
-輸出 user_data/rerank/data-XXXX.jsonl（不進版控；維基內容 CC-BY-SA），每行：
-    {"ctx": 前文（最多 32 字）, "cands": [候選...], "gold": 正解在 cands 的索引,
+Output user_data/rerank/data-XXXX.jsonl (not in version control; Wikipedia content is CC-BY-SA), one line each:
+    {"ctx": preceding text (up to 32 characters), "cands": [candidates...], "gold": index of the correct answer in cands,
      "gold_in_topk": bool, "mode": "tone" | "toneless" | "noise"}
-論壇（巴哈）資料不用在這裡：只用來評測。
+The forum data (Bahamut) is not used here: it is only for evaluation.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def _init() -> None:
 
 
 def pieces(sentence: str) -> list[tuple[int, str]]:
-    """(起點, 片段)：依標點切開，留 2–30 字、至少 2 個漢字的片段。"""
+    """(start, piece): split at punctuation; keep pieces of 2–30 characters with at least 2 Chinese characters."""
     out = []
     for m in _PIECE.finditer(sentence):
         p = m.group().strip()
@@ -103,10 +103,10 @@ def main() -> None:
     ap.add_argument("--examples", type=int, default=2_000_000)
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--jobs", type=int, default=10)
-    ap.add_argument("--batch", type=int, default=2000, help="每批幾行句子（連續的，保留前文）")
-    ap.add_argument("--shard", type=int, default=200_000, help="每個輸出檔幾筆")
-    ap.add_argument("--skip-lines", type=int, default=0, help="跳過前 N 行（和別的資料集錯開）")
-    ap.add_argument("--stride", type=int, default=5, help="每 stride 批只取 1 批，讓資料分散在整份維基")
+    ap.add_argument("--batch", type=int, default=2000, help="lines of sentences per batch (consecutive, keeps the preceding text)")
+    ap.add_argument("--shard", type=int, default=200_000, help="number of records per output file")
+    ap.add_argument("--skip-lines", type=int, default=0, help="skip the first N lines (to keep apart from other datasets)")
+    ap.add_argument("--stride", type=int, default=5, help="take 1 batch out of every stride batches, so the data spreads over the whole Wikipedia dump")
     args = ap.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -145,12 +145,12 @@ def main() -> None:
             if n >= args.examples:
                 pool.shutdown(wait=False, cancel_futures=True)
                 break
-            print(f"{n} 筆，{time.perf_counter() - t0:.0f} 秒", flush=True)
+            print(f"{n} records, {time.perf_counter() - t0:.0f} s", flush=True)
     if shard_f:
         shard_f.close()
     print(
-        f"完成：{n} 筆（{shard_i} 檔）；完整聲調 {stats['tone']}、省略聲調 {stats['toneless']}、打錯 {stats['noise']}；"
-        f"正解在前 K 名 {stats['in_topk'] / max(n, 1):.1%}；{time.perf_counter() - t0:.0f} 秒 -> {args.out_dir}"
+        f"done: {n} records ({shard_i} files); full tone {stats['tone']}, tone omitted {stats['toneless']}, mistyped {stats['noise']}; "
+        f"correct answer in top K {stats['in_topk'] / max(n, 1):.1%}; {time.perf_counter() - t0:.0f} s -> {args.out_dir}"
     )
 
 

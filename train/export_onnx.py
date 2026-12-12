@@ -1,13 +1,13 @@
-"""把學生模型匯出成 ONNX（含 int8 動態量化），給輸入法在 CPU 上用。
+"""Export the student model to ONNX (with int8 dynamic quantization) for the input method to run on the CPU.
 
-用法：uv run python export_onnx.py [--out out]
+Usage: uv run python export_onnx.py [--out out]
 
-輸出 out/reranker.onnx、out/reranker.int8.onnx。同一組候選打包成一條序列（student.build_packed），前文只算一次。
-圖的輸入（batch 維 = 1）：
+Outputs out/reranker.onnx and out/reranker.int8.onnx. The candidates for one case are packed into one sequence (student.build_packed), and the preceding text is computed only once.
+Graph inputs (batch dimension = 1):
     ids (1, T) int64、pos (1, T) int64、attn_bias (1, T, T) float32、
     pred_idx (1, N) int64、tgt (1, N) int64、assign (1, K, N) float32
-輸出：scores (1, K) = 每個候選的字 log 機率總和。
-匯出後用 onnxruntime 跑樣本，和 PyTorch 逐一計算（Student.score）的分數比對，並量 CPU 延遲。
+Output: scores (1, K) = the sum of character log probabilities of each candidate.
+After export, samples are run with onnxruntime and compared with the scores computed one by one in PyTorch (Student.score); CPU latency is also measured.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def feeds(p: Packed) -> dict[str, np.ndarray]:
 
 
 def reference(model: Student, vocab: Vocab, ctx: str, cands: list[str]) -> np.ndarray:
-    """逐一計算（訓練時的算法），作為比對基準。"""
+    """Compute one by one (the training algorithm), as the reference for comparison."""
     seqs = [build_sequence(vocab, ctx, c) for c in cands]
     t = max(len(s) for s, _ in seqs)
     ids = torch.full((len(seqs), t), PAD, dtype=torch.long)
@@ -62,7 +62,7 @@ def reference(model: Student, vocab: Vocab, ctx: str, cands: list[str]) -> np.nd
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=OUT)
-    ap.add_argument("--threads", type=int, default=1, help="量延遲用的 onnxruntime 執行緒數（輸入法裡建議 1）")
+    ap.add_argument("--threads", type=int, default=1, help="number of onnxruntime threads for measuring latency (1 is recommended for the input method)")
     args = ap.parse_args()
 
     import onnxruntime as ort
@@ -73,7 +73,7 @@ def main() -> None:
     ex = build_packed(vocab, *SAMPLES[0])
     fp32 = args.out / "reranker.onnx"
     torch.onnx.export(
-        # 包裝要先切成 eval：export 結束時會把包裝原本的 training 狀態套回所有子模組（含學生）
+        # the wrapper must be set to eval first: at the end of export, the wrapper's original training state is applied back to all submodules (including the student)
         Scorer(model).eval(), tuple(torch.from_numpy(v) for v in feeds(ex).values()), fp32,
         input_names=INPUTS, output_names=["scores"],
         dynamic_axes={"ids": {1: "T"}, "pos": {1: "T"}, "attn_bias": {1: "T", 2: "T"},
@@ -89,7 +89,7 @@ def main() -> None:
     opts.inter_op_num_threads = 1
     for path in (fp32, int8):
         sess = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
-        print(f"{path.name}：{path.stat().st_size / 1e6:.1f} MB（{args.threads} 執行緒）")
+        print(f"{path.name}: {path.stat().st_size / 1e6:.1f} MB ({args.threads} threads)")
         for ctx, cands in SAMPLES:
             f = feeds(build_packed(vocab, ctx, cands))
             got = sess.run(None, f)[0][0]
@@ -100,8 +100,8 @@ def main() -> None:
             for _ in range(100):
                 sess.run(None, f)
             ms = (time.perf_counter() - t0) / 100 * 1000
-            print(f"  {len(cands)} 個候選 {ms:.2f} ms，與 PyTorch 最大誤差 {np.abs(got - ref).max():.4f}，"
-                  f"首選{'一致' if got.argmax() == ref.argmax() else '不一致'}")
+            print(f"  {len(cands)} candidates {ms:.2f} ms, max error vs PyTorch {np.abs(got - ref).max():.4f}, "
+                  f"top choice {'matches' if got.argmax() == ref.argmax() else 'does not match'}")
             for c, sc in sorted(zip(cands, got), key=lambda x: -x[1])[:4]:
                 print(f"    {sc:8.2f}  {c}")
 

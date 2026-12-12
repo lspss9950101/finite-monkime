@@ -2,23 +2,23 @@
 # requires-python = ">=3.13"
 # dependencies = ["opencc==1.4.2", "pyarrow>=17"]
 # ///
-"""中文維基百科 -> 台灣繁體句子（一行一句）。
+"""Chinese Wikipedia -> Taiwanese Traditional sentences (one sentence per line).
 
-兩種來源：
-- hf（預設）：HuggingFace wikimedia/wikipedia 20231101.zh，Wikimedia 官方已清成純文字（parquet，約 1.7 GB），
-  自動下載到 user_data/wiki/hf/
+Two sources:
+- hf (default): HuggingFace wikimedia/wikipedia 20231101.zh; Wikimedia has already cleaned it to plain text (parquet, about 1.7 GB),
+  downloaded automatically to user_data/wiki/hf/
       uv run scripts/build_wiki_corpus.py [--jobs N]
-- dump：官方最新 XML dump（3.5 GB，需自行下載），用本腳本的 regex 去 wiki 語法（會留少量殘渣）
+- dump: the latest official XML dump (3.5 GB, must be downloaded by hand); this script's regex strips the wiki markup (a few leftovers remain)
       curl -L -o user_data/wiki/zhwiki-latest-pages-articles.xml.bz2 \\
           https://dumps.wikimedia.org/zhwiki/latest/zhwiki-latest-pages-articles.xml.bz2
       uv run scripts/build_wiki_corpus.py --source dump [--max-pages N] [--jobs N]
 
-輸出 user_data/wiki/sentences.txt（不進版控）。
-維基內容 CC-BY-SA 4.0：由它統計出的模型資料（bigram 等）散布時同樣要標示來源、以 CC-BY-SA 提供。
+Output user_data/wiki/sentences.txt (not in version control).
+Wikipedia content is CC-BY-SA 4.0: model data computed from it (bigram etc.) must likewise credit the source and be distributed under CC-BY-SA.
 
-處理：只取條目（namespace 0、非重新導向）；粗略去掉 wiki 語法（模板、表格、參考資料、檔案連結）；
-地區轉換語法 -{...}- 取台灣／繁體版本；OpenCC s2twp 轉成台灣繁體用詞（软件 -> 軟體）；
-依句末標點切句，只留 5–200 字、漢字佔一半以上的句子。
+Processing: keep only articles (namespace 0, not redirects); roughly strip wiki markup (templates, tables, references, file links);
+the regional conversion syntax -{...}- takes the Taiwan / Traditional version; OpenCC s2twp converts to Taiwanese Traditional wording (软件 -> 軟體);
+split sentences at the final punctuation, keeping only sentences of 5–200 characters where more than half are Chinese characters.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def clean(text: str) -> str:
     text = _REF.sub("", text)
     text = _BLOCK_TAGS.sub("", text)
     text = _CONV.sub(_pick_variant, text)
-    for _ in range(6):  # 巢狀模板由內而外
+    for _ in range(6):  # nested templates, from the inside out
         text, n = _TEMPLATE.subn("", text)
         if not n:
             break
@@ -116,7 +116,7 @@ def process(texts: list[str], raw_wikitext: bool = True) -> list[str]:
 
 
 def pages(path: Path, max_pages: int):
-    """串流讀 dump，產生條目的 wikitext。"""
+    """Stream the dump and produce the wikitext of each article."""
     n = 0
     with bz2.open(path, "rb") as f:
         ns = title_ns = None
@@ -140,7 +140,7 @@ def pages(path: Path, max_pages: int):
 
 
 def hf_pages(max_pages: int):
-    """HuggingFace parquet：每列一個條目的純文字（必要時先下載）。"""
+    """HuggingFace parquet: plain text of one article per row (downloaded first if needed)."""
     import urllib.request
 
     import pyarrow.parquet as pq
@@ -150,7 +150,7 @@ def hf_pages(max_pages: int):
     for i in range(HF_FILES):
         path = HF_DIR / f"train-{i:05d}-of-00006.parquet"
         if not path.exists():
-            print(f"下載 {path.name}", flush=True)
+            print(f"downloading {path.name}", flush=True)
             tmp = path.with_suffix(".part")
             urllib.request.urlretrieve(HF_URL.format(i), tmp)
             tmp.replace(path)
@@ -168,7 +168,7 @@ def main() -> None:
     ap.add_argument("--source", choices=["hf", "dump"], default="hf")
     ap.add_argument("--dump", type=Path, default=DUMP)
     ap.add_argument("--out", type=Path, default=OUT)
-    ap.add_argument("--max-pages", type=int, default=0, help="只處理前 N 個條目（0 = 全部）")
+    ap.add_argument("--max-pages", type=int, default=0, help="only process the first N articles (0 = all)")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--batch", type=int, default=200)
     args = ap.parse_args()
@@ -198,11 +198,11 @@ def main() -> None:
                 batch = []
                 drain(args.jobs * 4)
                 if n_pages % 20000 == 0:
-                    print(f"{n_pages} 條目，{n_sent} 句，{time.perf_counter() - t0:.0f} 秒", flush=True)
+                    print(f"{n_pages} articles, {n_sent} sentences, {time.perf_counter() - t0:.0f} s", flush=True)
         if batch:
             pending.append(pool.submit(process, batch, raw))
         drain(0)
-    print(f"完成：{n_pages} 條目，{n_sent} 句，{n_chars / 1e6:.0f}M 字，{time.perf_counter() - t0:.0f} 秒 -> {args.out}")
+    print(f"done: {n_pages} articles, {n_sent} sentences, {n_chars / 1e6:.0f}M characters, {time.perf_counter() - t0:.0f} s -> {args.out}")
 
 
 if __name__ == "__main__":

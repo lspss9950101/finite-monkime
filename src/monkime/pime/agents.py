@@ -1,13 +1,13 @@
-"""哪些視窗裡有 agent、在做哪個專案：MCP 橋接程式啟動時報到（agent.attach），輸入法打字時對前景視窗。
+"""Which windows have an agent and which project it is working on: the MCP bridge registers when it starts (agent.attach); the input method checks the foreground window when typing.
 
-- 報到內容：專案、橋接程式自己的行程、往上的行程鏈（claude.exe → shell → WindowsTerminal.exe／Code.exe…）
-- 打字時：前景視窗所屬的行程出現在誰的行程鏈裡，誰的專案就是「目前的專案」（可能好幾個）
-- 橋接程式隨 agent 結束；查的時候發現行程不在了就拿掉（不用另外通知）
-- 存成 agents.json：輸入法重開（PIMELauncher 重啟）後還記得；載入時一樣先拿掉不在的
+- What registration contains: the project, the bridge program's own process, and the chain of parent processes (claude.exe -> shell -> WindowsTerminal.exe / Code.exe ...)
+- When typing: if the process owning the foreground window appears in someone's process chain, that someone's project is the "current project" (there may be several)
+- The bridge program ends with the agent; when a lookup finds that the process is gone, the entry is removed (no separate notification needed)
+- Saved as agents.json, so it is remembered after the input method restarts (PIMELauncher restart); on load, entries whose processes are gone are removed the same way
 
-判斷不到（ssh、WSL 裡的 agent 連不到 named pipe、沒有 MCP 的 agent）就是沒有專案，跟以前一樣。
-限制：輸入法只知道前景「視窗的行程」，看不到分頁；Windows Terminal 好幾個視窗也常是同一個行程，
-所以同一個終端機行程裡所有 agent 的專案會一起算數。
+If it cannot be determined (ssh, an agent inside WSL that cannot reach the named pipe, an agent without MCP), there is simply no project, as before.
+Limitation: the input method only knows the process of the foreground window, not the tabs. Windows Terminal often has several windows in one process,
+so the projects of all agents in the same terminal process count together.
 """
 
 from __future__ import annotations
@@ -20,14 +20,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 log = logging.getLogger("monkime.pime")
-PRUNE_INTERVAL = 5.0  # 最多每幾秒檢查一次橋接程式還在不在
+PRUNE_INTERVAL = 5.0  # check at most every this many seconds whether the bridge program is still running
 
 
 @dataclass
 class Agent:
     project: str
-    pid: int  # 橋接程式
-    chain: list[tuple[int, str]] = field(default_factory=list)  # 往上的行程（含自己）
+    pid: int  # bridge program
+    chain: list[tuple[int, str]] = field(default_factory=list)  # parent processes upward (including itself)
     since: float = 0.0
 
 
@@ -43,13 +43,13 @@ class AgentRegistry:
         self._load()
 
     def attach(self, project: str, pid: int, chain: list) -> bool:
-        """回傳是不是新報到的。"""
+        """Return whether this is a new registration."""
         chain = [(int(p), str(n)) for p, n in chain]
         old = self.agents.get(pid)
         if old is not None and old.project == project and old.chain == chain:
             return False
         self.agents[pid] = Agent(project, pid, chain, time.time())
-        log.info("agent 報到：%s（行程 %d，%s）", project, pid, " ← ".join(n for _, n in chain[1:5]))
+        log.info("agent registered: %s (process %d, %s)", project, pid, " <- ".join(n for _, n in chain[1:5]))
         self._save()
         return True
 
@@ -64,13 +64,13 @@ class AgentRegistry:
         self._pruned = now
         gone = [pid for pid, a in self.agents.items() if not self.alive(pid, a.chain[0][1] if a.chain else "")]
         for pid in gone:
-            log.info("agent 結束：%s（行程 %d）", self.agents[pid].project, pid)
+            log.info("agent ended: %s (process %d)", self.agents[pid].project, pid)
             del self.agents[pid]
         if gone:
             self._save()
 
     def projects_for(self, window_pid: int) -> frozenset[str]:
-        """前景視窗的行程裡有哪些 agent 的專案。"""
+        """The projects of the agents in the foreground window's process."""
         if not window_pid or not self.agents:
             return frozenset()
         self.prune()
@@ -83,7 +83,7 @@ class AgentRegistry:
             for a in self.agents.values()
         ]
 
-    # ---- 存檔 ----
+    # ---- Saving ----
 
     def _load(self) -> None:
         if self.path is None or not self.path.exists():
@@ -93,7 +93,7 @@ class AgentRegistry:
                 a = Agent(d["project"], int(d["pid"]), [(int(p), n) for p, n in d["chain"]], d.get("since", 0.0))
                 self.agents[a.pid] = a
         except Exception:
-            log.exception("agents.json 讀不了，當作沒有 agent")
+            log.exception("Could not read agents.json; treating it as no agents")
             self.agents = {}
         self.prune(force=True)
 
@@ -104,4 +104,4 @@ class AgentRegistry:
             data = [{"project": a.project, "pid": a.pid, "chain": a.chain, "since": a.since} for a in self.agents.values()]
             self.path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         except Exception:
-            log.exception("agents.json 寫不了")
+            log.exception("Could not write agents.json")

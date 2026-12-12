@@ -1,12 +1,12 @@
-"""使用者學習：分層（全域 -> 程式 -> 情境）的 unigram／bigram／負回饋，與使用者新詞。
+"""User learning: layered (global -> program -> context) unigram / bigram / negative feedback, and user new words.
 
-計數都存在最細的一層：(程式, 情境)。全域與程式層是加總，所以一筆觀察只寫一次。
+Counts are all stored at the finest layer: (program, context). The global and program layers are sums, so each observation is written only once.
 
-**一個習慣屬於哪一層**由資料決定：比較「這個詞在各程式的分布」與「使用者在各程式的
-打字量分布」。若某詞集中在程式 B（遠超 B 的打字量比例）且證據夠多，就視為 B 專屬：
-在其他程式時，B 的計數只打折算入。分布與打字量相近 -> 全域習慣，各程式都算。
+**Which layer a habit belongs to** is decided by the data: compare the distribution of a word across programs with the distribution of the user's typing volume across programs.
+If a word is concentrated in program B (far above B's share of typing volume) and there is enough evidence, it is treated as specific to B:
+in other programs only a discounted part of B's counts is used. A distribution close to the typing volume -> a global habit, counted in every program.
 
-時間衰減以「送出次數」當時鐘，半衰期可調；衰減是查詢時才算（lazy），不需要定期掃描。
+Time decay uses the number of commits as the clock, with an adjustable half-life; decay is computed at query time (lazily), so no periodic scan is needed.
 """
 
 from __future__ import annotations
@@ -21,26 +21,26 @@ from .dictionary import Entry
 from .engine import Segment
 from .spacing import SpacingPolicy, find_boundaries
 
-# 不學習的分段種類
-_SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # 程式碼片段、特殊符號不學成詞
+# segment kinds that are not learned
+_SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # code snippets and special symbols are not learned as words
 
 
 def is_punct(seg: Segment) -> bool:
-    """全形標點（原樣輸出的單一非 ASCII 符號）；有半形寫法的（，。；「」、）不算，那些看標點習慣（punct_form）。"""
+    """Full-width punctuation (single non-ASCII symbols output as-is). Punctuation that also has a half-width form (，。；「」、) is not included: those follow the punctuation habit (punct_form)."""
     return (
         seg.kind == "raw" and len(seg.text) == 1 and ord(seg.text) > 127 and not seg.text.isalnum()
         and seg.text not in _FULL_TO_KEY
     )
 
 
-# 標點的全形／半形習慣（聰明標點，engine.FULL_PUNCT）：同一個鍵的兩種寫法
+# Full-width / half-width punctuation habits (smart punctuation, engine.FULL_PUNCT): two forms of the same key
 PUNCT_FORMS = {"[": "「", "]": "」", "'": "、", ",": "，", ".": "。", ";": "；"}
 _FULL_TO_KEY = {v: k for k, v in PUNCT_FORMS.items()}
-SESSION_LIMIT = 64  # 記住幾個 session 的標點習慣（只在記憶體）
+SESSION_LIMIT = 64  # how many sessions' punctuation habits to remember (memory only)
 
 
 def punct_form(seg: Segment) -> tuple[str, str] | None:
-    """(按鍵, "half" | "full")；不是有兩種寫法的標點就 None。"""
+    """(key, "half" | "full"); None if this punctuation has no two forms."""
     if seg.kind != "raw":
         return None
     if seg.text in PUNCT_FORMS:
@@ -50,7 +50,7 @@ def punct_form(seg: Segment) -> tuple[str, str] | None:
 
 
 def punct_context(prev: str | None) -> str:
-    """標點前面接的是什麼："en"（英數字、程式碼）、"zh"、"space"、"start"。"""
+    """What precedes the punctuation: "en" (alphanumerics, code), "zh", "space", or "start"."""
     if not prev:
         return "start"
     ch = prev[-1]
@@ -63,50 +63,50 @@ def punct_context(prev: str | None) -> str:
 
 @dataclass(slots=True)
 class LearnConfig:
-    half_life: float = 3000.0  # 送出次數
-    manual_weight: float = 3.0  # 使用者親自選的
-    accept_weight: float = 0.3  # 自動結果被直接接受
-    reject_weight: float = 2.0  # 自動結果被改掉
-    uni_scale: float = 1.2  # 加分 = scale * log(1 + 有效計數)
+    half_life: float = 3000.0  # in commits
+    manual_weight: float = 3.0  # picked by the user themselves
+    accept_weight: float = 0.3  # an automatic result accepted as-is
+    reject_weight: float = 2.0  # an automatic result that was changed
+    uni_scale: float = 1.2  # bonus = scale * log(1 + effective count)
     bi_scale: float = 2.0
-    neg_bi_scale: float = 2.5  # 在同一個前文下被拒絕
-    neg_uni_scale: float = 0.8  # 不分前文，較弱
-    ctx_weight: float = 1.0  # 同一情境（視窗標題）的計數額外再算幾倍
-    spec_evidence: float = 5.0  # 判斷程式專屬需要的證據量（越大越保守）
-    new_word_min: int = 2  # 連續手選的單字組合出現幾次升級為新詞
-    # 自動升級的新詞：起始頻率低（像罕用詞），手選證據記成使用次數，之後依實際使用加分、不用就衰減
-    # （對應維基新詞的頻率校準）；自動轉換中被改掉多過被接受 -> 自動移除（對應篩選）
+    neg_bi_scale: float = 2.5  # rejected under the same preceding text
+    neg_uni_scale: float = 0.8  # regardless of preceding text; weaker
+    ctx_weight: float = 1.0  # how many more times the counts in the same context (window title) count
+    spec_evidence: float = 5.0  # amount of evidence needed to decide a program-specific habit (larger = more conservative)
+    new_word_min: int = 2  # how many times a consecutively hand-picked character combination must appear before it is promoted to a new word
+    # Automatically promoted new words start with a low frequency (like rare words). Hand-picked evidence is recorded as usage counts, which then add a bonus according to actual use and decay if unused
+    # (matching the calibration of Wikipedia new-word frequencies). If an auto-conversion was changed more often than it was accepted -> removed automatically (matching the filtering)
     new_word_freq: int = 10
-    phrase_word_freq: int = 50  # Ctrl+Enter 明確加入的詞：使用者的意圖，頻率較高、不自動移除
-    prune_every: int = 500  # 每幾次送出清一次長期沒用的自動新詞
-    prune_below: float = 0.05  # 有效使用次數低於這個就清掉
-    # 中英交界的空白習慣（見 spacing.py）
-    spacing_auto_evidence: float = 5.0  # 自動補空白至少要觀察到幾次自由交界
-    spacing_auto_ratio: float = 0.85  # 自由交界有打空白的比例超過這個才自動補
-    # 打錯習慣：被接受的校正降低懲罰（最多抵銷到跟照打一樣）
-    typo_pattern_scale: float = 1.0  # 錯誤模式（例如 ㄣ->ㄥ），所有詞共用
-    typo_word_scale: float = 2.5  # 某個詞的某種錯誤打法
-    typo_neg_scale: float = 2.5  # 校正被拒絕
-    typo_retype_weight: float = 1.0  # 打錯 -> 退格 -> 打對（真實的打錯，不需要校正先猜對）
-    # 標點全形／半形：加分 = scale * (log(1 + 這種寫法) - log(1 + 另一種))；session 的計數另外再算幾倍
+    phrase_word_freq: int = 50  # words explicitly added with Ctrl+Enter: the user's intent, higher frequency, not removed automatically
+    prune_every: int = 500  # clear long-unused automatic new words every this many commits
+    prune_below: float = 0.05  # cleared when the effective usage count falls below this
+    # Spacing habit at Chinese-English boundaries (see spacing.py)
+    spacing_auto_evidence: float = 5.0  # how many free boundaries must be observed before a space is auto-inserted
+    spacing_auto_ratio: float = 0.85  # auto-insert only when the share of free boundaries typed with a space exceeds this
+    # Typo habits: an accepted correction lowers its penalty (it can offset up to the same cost as typing it correctly)
+    typo_pattern_scale: float = 1.0  # error pattern (e.g. ㄣ->ㄥ), shared by all words
+    typo_word_scale: float = 2.5  # one particular typing error of a particular word
+    typo_neg_scale: float = 2.5  # a correction that was rejected
+    typo_retype_weight: float = 1.0  # typo -> backspace -> correct (a real typo; no need for the correction to guess right first)
+    # Punctuation full / half width: bonus = scale * (log(1 + this form) - log(1 + the other form)); the session's counts are multiplied again
     punct_scale: float = 2.0
     punct_session_weight: float = 2.0
 
 
-Scope = tuple[str, str]  # (程式, 情境)
+Scope = tuple[str, str]  # (program, context)
 
-# UserModel 裡所有 Decayed 計數表的屬性名稱（存檔用）
+# Attribute names of all Decayed count tables in UserModel (for saving)
 TABLE_NAMES = (
     "uni", "bi", "neg_uni", "neg_bi", "volume", "spacing", "typo_pat", "typo_word", "neg_typo_word", "punct",
 )
 
 
 class Decayed:
-    """會隨時鐘衰減的計數表：key -> {scope -> (值, 上次更新時鐘)}。"""
+    """A count table that decays with the clock: key -> {scope -> (value, last-update clock)}."""
 
     def __init__(self) -> None:
         self.data: dict[object, dict[Scope, list[float]]] = defaultdict(dict)
-        self.dirty: set[object] = set()  # 上次存檔後改過的鍵（store.py 只寫這些）
+        self.dirty: set[object] = set()  # keys changed since the last save (store.py writes only these)
 
     def add(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> None:
         self.dirty.add(key)
@@ -129,7 +129,7 @@ class Decayed:
         return apps, scopes
 
     def subtract(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> None:
-        """扣掉（撤銷舊的學習）：只扣現有的格子、最多扣到 0（之後忘記或衰減掉的不會變成負的）。"""
+        """Subtract (undo old learning): only subtract from existing cells, down to 0 at most (what was forgotten or decayed away does not go negative)."""
         cell = self.data.get(key, {}).get(scope)
         if cell is None:
             return
@@ -149,12 +149,12 @@ class Decayed:
 
 
 def symbol_class(sym: str) -> str:
-    """emoji 或其他符號（→、°）：兩種習慣分開算。"""
+    """Emoji or other symbols (→, °): the two habits are counted separately."""
     return "emoji" if "\ufe0f" in sym or any(ord(c) >= 0x1F000 for c in sym) else "symbol"
 
 
 class UserModel:
-    """實作 engine.Scorer；另外提供使用者新詞（lexicon）。"""
+    """Implements engine.Scorer; also provides user new words (lexicon)."""
 
     def __init__(self, config: LearnConfig | None = None):
         self.config = config or LearnConfig()
@@ -164,46 +164,46 @@ class UserModel:
         self.bi = Decayed()
         self.neg_uni = Decayed()
         self.neg_bi = Decayed()
-        self.volume = Decayed()  # key = "" ，scope -> 打字量
-        self.spacing = Decayed()  # key = "spaced" | "tight"：自由中英交界有沒有打空白
-        # 打錯習慣：key = 錯誤描述（typo.py）／(詞, 錯誤描述們)
+        self.volume = Decayed()  # key = "", scope -> typing volume
+        self.spacing = Decayed()  # key = "spaced" | "tight": whether free Chinese-English boundaries are typed with a space
+        # typo habits: key = error description (typo.py) / (word, error descriptions)
         self.typo_pat = Decayed()
         self.typo_word = Decayed()
         self.neg_typo_word = Decayed()
-        # 標點習慣：key = (按鍵, 前面接的, "half" | "full")；全域、程式兩層照一般的分層
+        # punctuation habits: key = (key, what precedes it, "half" | "full"); the global and program layers use the normal layering
         self.punct = Decayed()
-        # 這個 session（PIME 的一個 client）的標點習慣：只在記憶體，session -> {key: 次數}
+        # punctuation habits of this session (one PIME client): memory only, session -> {key: count}
         self.session: object | None = None
         self.session_punct: dict[object, dict[tuple, float]] = {}
-        self._session_journal: list[tuple[dict, tuple, float]] = []  # 上一次送出加的（撤銷用）
-        # 使用者新詞：bases -> [Entry]；prefixes 給引擎剪枝
+        self._session_journal: list[tuple[dict, tuple, float]] = []  # what the last commit added (for undo)
+        # user new words: bases -> [Entry]; prefixes are for engine pruning
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
         self._candidate_words: dict[tuple[str, tuple[str, ...]], int] = defaultdict(int)
-        self.auto_words: set[str] = set()  # 自動升級（非 Ctrl+Enter）的新詞
-        # 專案用詞（MCP）：詞 -> 哪些專案加的；term_owned 是因為專案才新增的詞（移除專案時一起拿掉）
+        self.auto_words: set[str] = set()  # new words auto-promoted (not via Ctrl+Enter)
+        # project words (MCP): word -> which projects added it; term_owned means the word was added only because of a project (removed together with that project)
         self.term_sources: dict[str, set[str]] = {}
         self.term_owned: set[str] = set()
-        # 目前打字的視窗裡 agent 在做的專案（pime.agents；只在記憶體）：因專案才加的詞只在這些專案裡有效
+        # projects the agent is working on in the window being typed in (pime.agents; memory only): words added only for a project are valid only in those projects
         self.projects: frozenset[str] = frozenset()
-        # 使用者／專案的英文詞（小寫；詞表沒有也當英文，接著中文打不會被轉成注音）。和中文詞一樣加、忘記、隨專案移除
+        # user / project English words (lowercase; treated as English even if not in the word list, so typing them in Chinese text does not convert them to Bopomofo). Added, forgotten and removed with projects, the same as Chinese words
         self.en_words: set[str] = set()
-        self.symbol_picks: dict[str, int] = {}  # 選過的符號與 emoji：次數（選字清單排序加分）
-        # 符號習慣（emoji、其他符號分開）：[在第一頁出現的次數, 選的次數]，決定第一頁放幾個（symbol_slots）
+        self.symbol_picks: dict[str, int] = {}  # symbols and emoji that were picked: counts (bonus for candidate-list ordering)
+        # symbol habits (emoji and other symbols counted separately): [times shown on the first page, times picked]; decides how many are shown on the first page (symbol_slots)
         self.symbol_stats: dict[str, list[int]] = {}
-        self.spell_ignored: dict[str, int] = {}  # 英數模式拼字提示沒接受的字：次數（連續兩次就不提示）
-        # 問「要不要記住這個英文字」的狀態（pime/wordask.py）：seen 送出次數、declined 說不用的字、muted、每天的次數
+        self.spell_ignored: dict[str, int] = {}  # words whose English-mode spelling hint was not accepted: count (no hint after two in a row)
+        # state for asking "remember this English word?" (pime/wordask.py): seen = commit count, declined = words the user said no to, muted, per-day counts
         self.word_ask: dict = {}
         self.scope: Scope = ("", "")
-        self.version = 0  # 每次學習／遺忘／撤銷都會變；引擎用來讓快取失效
+        self.version = 0  # changes on every learn / forget / undo; the engine uses it to invalidate its caches
         self._journal: list[tuple] | None = None
         self._last_journal: list[tuple] = []
-        # 學習紀錄（設定 learn_history；history.py）：開著時每次送出把「學到的東西」放進 history_new，存檔時寫進資料庫
+        # learning history (setting learn_history; history.py): when on, each commit puts "what was learned" into history_new, which is written to the database on save
         self.history_on = False
         self.history_new: list[dict] = []
-        self._promoted: list[str] = []  # 這次送出升級成新詞的
+        self._promoted: list[str] = []  # words promoted to new words in this commit
 
-    # ---- 情境 ----
+    # ---- Context ----
 
     def set_scope(self, app: str = "", context: str = "") -> None:
         if (app, context) != self.scope:
@@ -217,34 +217,34 @@ class UserModel:
             self.version += 1
 
     def visible(self, word: str) -> bool:
-        """這個詞現在有沒有效：因專案才加的詞（term_owned）只在那個專案的視窗裡有效；其他詞一律有效。"""
+        """Whether this word is valid now: a word added only for a project (term_owned) is valid only in that project's window; all other words are always valid."""
         if word not in self.term_owned:
             return True
         return bool(self.term_sources.get(word, set()) & self.projects)
 
     def active_en_words(self) -> set[str]:
-        """現在有效的英文詞（交給引擎與拼字器）。"""
+        """English words valid now (handed to the engine and the spell checker)."""
         if not self.term_owned:
             return self.en_words
         hidden = {w.lower() for w in self.term_owned if not self.visible(w)}
         return self.en_words - hidden if hidden else self.en_words
 
     def claim(self, word: str) -> None:
-        """使用者自己加了專案用詞：不再只屬於專案（移除專案時也留著、到處有效）。"""
+        """The user added this project word themselves: it no longer belongs only to the project (it stays and is valid everywhere, even when the project is removed)."""
         if word in self.term_owned:
             self.term_owned.discard(word)
             self.version += 1
 
     def set_session(self, session: object | None) -> None:
-        """目前打字的 session（標點習慣的最細一層，只在記憶體）。"""
+        """The current typing session (the finest layer of punctuation habits; memory only)."""
         if session is not self.session:
             self.session = session
             self.version += 1
 
-    # ---- 評分（engine.Scorer）----
+    # ---- Scoring (engine.Scorer) ----
 
     def knows(self, word: str) -> bool:
-        """使用者有沒有用過這個詞（引擎截斷同音詞時，學過的一律保留）。"""
+        """Whether the user has ever typed this word (the engine keeps all learned words when it truncates homophones)."""
         return word in self.uni.data and bool(self.uni.data[word])
 
     def _effective(self, table: Decayed, key: object) -> float:
@@ -260,7 +260,7 @@ class UserModel:
         return here + others + self.config.ctx_weight * scopes.get(self.scope, 0.0)
 
     def _specificity(self, apps: dict[str, float], total: float, current_app: str) -> float:
-        """這個項目有多「專屬於別的程式」：0 = 全域習慣，1 = 完全專屬於別的程式。"""
+        """How much this entry is specific to another program: 0 = global habit, 1 = entirely specific to another program."""
         top_app = max(apps, key=apps.get)  # type: ignore[arg-type]
         if top_app == current_app:
             return 0.0
@@ -281,14 +281,14 @@ class UserModel:
             out = 0.0
             if seg.kind == "raw" and (self.punct.data or self.session_punct.get(self.session)):
                 out += self._punct_habit(prev, seg)
-            if prev is not None and is_punct(seg):  # 標點只看前面接的詞（例：常打「嗎？」）
+            if prev is not None and is_punct(seg):  # punctuation looks only at the word before it (e.g. often typed 「嗎？」)
                 b = self.bi.data.get((prev, seg.text))
                 if b:
                     out -= self.config.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
             return out
         t = seg.text
         typo = self._typo_bonus(seg) if seg.typo else 0.0
-        # 快速路徑：絕大多數詞使用者沒學過
+        # fast path: most words the user has never learned
         if (
             not self.uni.data.get(t) and not self.neg_uni.data.get(t)
             and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
@@ -310,7 +310,7 @@ class UserModel:
         return n
 
     def _punct_habit(self, prev: str | None, seg: Segment) -> float:
-        """這種寫法（全形／半形）在這個前文下的習慣：常用的減成本，常被換掉的加成本。"""
+        """The habit for this form (full or half width) in this preceding text: frequently used ones lower the cost; often-replaced ones raise it."""
         form = punct_form(seg)
         if form is None:
             return 0.0
@@ -322,7 +322,7 @@ class UserModel:
         return -self.config.punct_scale * (math.log1p(mine) - math.log1p(theirs))
 
     def _learn_punct(self, segments: list[Segment], manual, prev: str | None) -> None:
-        """記下這次送出的標點寫法（前文是前一個分段的文字，包含空白）。"""
+        """Record the punctuation form used in this commit (the preceding text is the text of the previous segment, including spaces)."""
         w_manual, w_accept = self.config.manual_weight, self.config.accept_weight
         mine = None
         for i, seg in enumerate(segments):
@@ -334,7 +334,7 @@ class UserModel:
                 if self.session is not None:
                     if mine is None:
                         mine = self.session_punct.pop(self.session, {})
-                        self.session_punct[self.session] = mine  # 最近用的放最後
+                        self.session_punct[self.session] = mine  # most recently used goes last
                         while len(self.session_punct) > SESSION_LIMIT:
                             del self.session_punct[next(iter(self.session_punct))]
                     mine[key] = mine.get(key, 0.0) + w
@@ -342,11 +342,11 @@ class UserModel:
             prev = seg.text
 
     def _typo_bonus(self, seg: Segment) -> float:
-        """校正分段的懲罰該抵銷多少（使用者常這樣打錯）。負值表示這種校正常被拒絕。"""
+        """How much of a correction segment's penalty should be offset (the user often types it this way). A negative value means this correction is often rejected."""
         cfg = self.config
         bonus = 0.0
         if self.typo_pat.data:
-            pat = min(self._effective(self.typo_pat, d) for d in seg.typo)  # 每個錯誤都要是常犯的
+            pat = min(self._effective(self.typo_pat, d) for d in seg.typo)  # every error must be a common one
             bonus += cfg.typo_pattern_scale * math.log1p(pat)
         key = (seg.text, seg.typo)
         if self.typo_word.data.get(key):
@@ -357,7 +357,7 @@ class UserModel:
         return bonus
 
     def next_words(self, prev: str, n: int = 10) -> list[tuple[str, float]]:
-        """使用者自己在 prev 之後打過的詞，依（分層、衰減後的）有效計數排序。"""
+        """Words the user has typed after prev, sorted by their effective (layered, decayed) counts."""
         out = []
         for key in self.bi.data:
             if key[0] == prev:  # type: ignore[index]
@@ -368,17 +368,17 @@ class UserModel:
         return out[:n]
 
     def spacing_policy(self) -> SpacingPolicy:
-        """依目前範圍的空白習慣決定輸出方式。沒有資料時：必要分隔照打的輸出、不自動補。"""
+        """Decide the output form from the spacing habit of the current scope. With no data: keep required separators as typed, and do not auto-insert."""
         spaced = self._effective(self.spacing, "spaced")
         tight = self._effective(self.spacing, "tight")
-        ratio = (spaced + 1.0) / (spaced + tight + 2.0)  # 先驗：一半一半
+        ratio = (spaced + 1.0) / (spaced + tight + 2.0)  # prior: half and half
         cfg = self.config
         return SpacingPolicy(
             keep_required=ratio >= 0.5,
             auto_insert=spaced + tight >= cfg.spacing_auto_evidence and ratio >= cfg.spacing_auto_ratio,
         )
 
-    # ---- 學習 ----
+    # ---- Learning ----
 
     def _add(self, table: Decayed, key: object, amount: float) -> None:
         table.add(key, self.scope, amount, self.clock, self.decay)
@@ -394,10 +394,10 @@ class UserModel:
         keys: str | None = None,
         retyped: list[Segment] = (),  # type: ignore[assignment]
     ) -> None:
-        """一次送出。manual：使用者親自選過的分段索引；rejected：被改掉的 (前文, 自動分段)。
+        """One commit. manual: indices of the segments the user picked themselves; rejected: the (preceding text, automatic segmentation) pairs that were changed.
 
-        keys 有給時，另外從自由中英交界學空白習慣。
-        retyped：退格重打前打錯的分段（text 是最後送出的詞、typo 是犯的錯），學打錯習慣。
+        keys, if given, is also used to learn the space habit from free Chinese-English boundaries.
+        retyped: segments typed wrongly before a backspace-and-retype (text is the word finally committed, typo is the error made), used to learn typo habits.
         """
         cfg = self.config
         self.clock += 1
@@ -418,7 +418,7 @@ class UserModel:
                 continue
             w = cfg.manual_weight if i in manual else cfg.accept_weight
             if seg.typo:
-                # 接受校正：自動校正被直接接受也算完整證據（使用者沒退回）
+                # accepted correction: an automatic correction accepted as-is also counts as full evidence (the user did not revert it)
                 tw = max(w, 1.0)
                 for d in seg.typo:
                     self._add(self.typo_pat, d, tw)
@@ -434,7 +434,7 @@ class UserModel:
             self._add(self.typo_word, (seg.text, seg.typo), cfg.typo_retype_weight)
         for p, seg in rejected:
             if seg.typo:
-                # 拒絕的是「這樣校正」，不是這個詞本身
+                # what was rejected is "this correction", not the word itself
                 self._add(self.neg_typo_word, (seg.text, seg.typo), cfg.reject_weight)
                 continue
             self._add(self.neg_uni, seg.text, cfg.reject_weight)
@@ -458,7 +458,7 @@ class UserModel:
         self._last_journal, self._journal = self._journal, None
 
     def _learn_new_words(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
-        """連續手選的單字（中文）組成的片段，出現 new_word_min 次就升級為使用者詞。"""
+        """Segments made of consecutively hand-picked single characters (Chinese) become user words once they have appeared new_word_min times."""
         run: list[Segment] = []
         for i, seg in enumerate([*segments, None]):  # type: ignore[list-item]
             if seg is not None and i in manual and seg.kind == "zh" and len(seg.text) == 1:
@@ -472,7 +472,7 @@ class UserModel:
                 if n >= self.config.new_word_min and not self._has_word(word):
                     self.add_word(word, reading, explicit=False)
                     self._promoted.append(word)
-                    # 手選的證據記成這個詞的使用次數（之後照常衰減）
+                    # hand-picked evidence is recorded as this word's usage count (it decays as usual afterward)
                     self._add(self.uni, word, self.config.manual_weight * n)
             run = []
 
@@ -480,19 +480,19 @@ class UserModel:
         return any(e.word == word for es in self.words.values() for e in es)
 
     def add_word(self, word: str, reading: tuple[str, ...], explicit: bool = True, freq: int | None = None) -> bool:
-        """加入使用者詞（回傳是不是新加的）。explicit：Ctrl+Enter 明確加入；False 是自動升級的新詞。
-        reading 可不帶聲調；freq 指定起始頻率（預設依 explicit）。"""
+        """Add a user word (returns whether it was newly added). explicit: added explicitly with Ctrl+Enter; False is an automatically promoted new word.
+        reading may omit tones; freq sets the starting frequency (the default depends on explicit)."""
         from .bopomofo import parse_syllable
 
         syls = [parse_syllable(r) for r in reading]
         if len(syls) != len(word) or any(s is None for s in syls):
             return False
         bases = tuple(s[0] for s in syls)  # type: ignore[index]
-        # 分段的讀音分不出「一聲」與「沒打聲調」，使用者詞一律允許任何聲調（0 = 萬用）
+        # a segment's reading cannot tell tone 1 apart from an unspecified tone, so user words always allow any tone (0 = wildcard)
         tones = (0,) * len(bases)
         entries = self.words[bases]
         if any(e.word == word for e in entries):
-            if explicit and word in self.auto_words:  # 自動新詞被明確加入：升格
+            if explicit and word in self.auto_words:  # an automatic new word was explicitly added: promote it
                 self.auto_words.discard(word)
                 self.words[bases] = [
                     Entry(e.word, e.tones, self.config.phrase_word_freq) if e.word == word else e for e in entries
@@ -511,10 +511,10 @@ class UserModel:
 
     def symbol_bonus(self, sym: str) -> float:
         n = self.symbol_picks.get(sym, 0)
-        return min(0.45, 0.25 + 0.1 * math.log2(n)) if n else 0.0  # 選過一次就能排到前面
+        return min(0.45, 0.25 + 0.1 * math.log2(n)) if n else 0.0  # picked once is already enough to rank it near the top
 
     def symbol_slots(self, cls: str, default: int = 2) -> int:
-        """第一頁放幾個這類符號：一直沒選（出現 20 次、選不到 2%）就不放，常選就放三個。"""
+        """How many of this kind of symbol to show on the first page: if it is never picked (shown 20 times, under 2% picked) it is not shown; if often picked, three are shown."""
         shown, picks = self.symbol_stats.get(cls, (0, 0))
         if shown >= 20 and picks < 0.02 * shown:
             return 0
@@ -525,7 +525,7 @@ class UserModel:
     def symbol_shown(self, cls: str) -> None:
         st = self.symbol_stats.setdefault(cls, [0, 0])
         st[0] += 1
-        if st[0] > 400:  # 舊的習慣慢慢淡掉
+        if st[0] > 400:  # old habits fade slowly
             st[0], st[1] = st[0] // 2, st[1] // 2
 
     def has_word(self, word: str) -> bool:
@@ -538,7 +538,7 @@ class UserModel:
         self.version += 1
 
     def remove_user_word(self, word: str) -> None:
-        """只拿掉詞庫裡的使用者詞（學到的使用次數與搭配保留）。"""
+        """Remove only user words from the dictionary (learned usage counts and collocations are kept)."""
         self.en_words.discard(word.lower())
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
@@ -548,10 +548,10 @@ class UserModel:
         self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
         self.version += 1
 
-    # ---- 專案用詞（MCP）----
+    # ---- Project words (MCP) ----
 
     def add_term(self, project: str, word: str, reading: tuple[str, ...]) -> str:
-        """專案加一個詞（中文或英文）；回傳 "added"（新詞）、"exists"（本來就有，只記來源）或 "bad"（讀音不合）。"""
+        """Add a project word (Chinese or English); returns "added" (a new word), "exists" (it was already there; only the source is recorded), or "bad" (the reading does not match)."""
         existed = self.has_word(word)
         if not existed:
             if is_english_word(word):
@@ -581,23 +581,23 @@ class UserModel:
         return {p: sorted(ws) for p, ws in sorted(out.items())}
 
     def _drop_rejected_words(self, rejected) -> None:
-        """自動新詞在自動轉換中被改掉的（有效）次數超過被接受的：學錯了，移除。"""
+        """An automatic new word whose effective count of being changed during automatic conversion exceeds its count of being accepted: it was learned wrongly, so remove it."""
         for _, seg in rejected:
             w = seg.text
             if w in self.auto_words and self._effective(self.neg_uni, w) > self._effective(self.uni, w):
                 self.forget(w)
 
     def prune(self) -> None:
-        """清掉長期沒用、有效使用次數衰減到幾乎沒有的自動新詞。"""
+        """Clear automatic new words that have not been used for a long time and whose effective usage count has decayed to almost nothing."""
         for w in list(self.auto_words):
             apps, _ = self.uni.by_app(w, self.clock, self.decay)
             if sum(apps.values()) < self.config.prune_below:
                 self.forget(w)
 
-    # ---- 遺忘與撤銷 ----
+    # ---- Forgetting and undo ----
 
     def forget(self, word: str) -> None:
-        """忘記學到的詞：計數、搭配、使用者詞全部移除。"""
+        """Forget a learned word: counts, collocations and user words are all removed."""
         self.version += 1
         self.uni.remove(lambda k: k == word)
         self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
@@ -614,7 +614,7 @@ class UserModel:
         self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
 
     def undo_last_commit(self) -> None:
-        """撤銷上一次送出的學習（Ctrl+Backspace）。使用者新詞的升級不撤銷。"""
+        """Undo the last commit's learning (Ctrl+Backspace). Promotion of user new words is not undone."""
         self.version += 1
         for table, key, scope, amount, clock in reversed(self._last_journal):
             table.add(key, scope, -amount * self.decay ** (self.clock - clock), self.clock, self.decay)
@@ -624,7 +624,7 @@ class UserModel:
         self._session_journal = []
 
     def undo_items(self, items: list, words: list[str] = ()) -> None:  # type: ignore[assignment]
-        """撤銷一筆學習紀錄（history.py 的 items）：照時間衰減扣回去；那次升級的新詞（還是自動新詞時）一起拿掉。"""
+        """Undo one learning record (the items in history.py): subtract back according to time decay; new words promoted by that commit (while still automatic new words) are removed too."""
         self.version += 1
         for name, key, app, ctx, amount, clock in items:
             table = getattr(self, name, None)
@@ -634,7 +634,7 @@ class UserModel:
             if w in self.auto_words:
                 self.forget(w)
 
-    # ---- 存檔 ----
+    # ---- Saving ----
 
     def to_json(self) -> dict:
         def dump(t: Decayed) -> list:
@@ -699,5 +699,5 @@ def _dec(k: object) -> object:
 
 
 def is_english_word(word: str) -> bool:
-    """英文詞（使用者詞、專案用詞）：英文字母開頭、只有英數字，2–24 個字元。"""
+    """English words (user words, project words): start with an English letter, only alphanumerics, 2-24 characters."""
     return 2 <= len(word) <= 24 and word.isascii() and word[0].isalpha() and word.isalnum()

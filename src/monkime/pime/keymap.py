@@ -1,17 +1,17 @@
-"""快捷鍵設定：每個動作對應一組按鍵組合，settings.json 的 "keys" 覆蓋預設值。
+"""Keyboard shortcut settings: each action maps to a key combination; the "keys" in settings.json override the defaults.
 
-組合的寫法：修飾鍵＋鍵名，用 + 連接，例如 "Ctrl+Enter"、"Shift+Left"、"PageDown"、"Ctrl+Shift+K"。
-鍵名見 KEY_NAMES；修飾鍵是 Ctrl、Shift、Alt。比對時修飾鍵要完全相同（Shift+Left 不會觸發 Left）。
+Combination syntax: modifier keys plus a key name, joined with +, e.g. "Ctrl+Enter", "Shift+Left", "PageDown", "Ctrl+Shift+K".
+Key names: see KEY_NAMES; the modifier keys are Ctrl, Shift and Alt. Modifiers must match exactly when comparing (Shift+Left does not trigger Left).
 
-情境（同一個情境裡不能兩個動作用同一組按鍵；不同情境可以）：
-- compose：組字中（候選沒開）
-- cand：候選視窗開著
-- pick：按住選字鍵（預設 Alt）時；這時比對會忽略 Alt 本身
-- global：沒在組字也有效（切換中英、撤銷學習）
+Contexts (within one context, two actions cannot use the same keys; different contexts can):
+- compose: composing (candidate list not open)
+- cand: the candidate list is open
+- pick: while the pick key (default Alt) is held; the comparison then ignores Alt itself
+- global: works even when not composing (toggle Chinese/English, undo learning)
 
-兩個特別的動作：
-- toggle_english 可以是「單按」修飾鍵（"Shift"、"LShift"、"RShift"、"Ctrl"），也可以是一般組合（"Ctrl+Space"）
-- pick_hold 是按住選字的修飾鍵：["Alt"] 或 []（關閉）。TSF 不把 Alt 送給輸入法，後端用鍵盤攔截把它換成 F24
+Two special actions:
+- toggle_english can be a "single tap" modifier ("Shift", "LShift", "RShift", "Ctrl"), or an ordinary combination ("Ctrl+Space")
+- pick_hold is the modifier held for picking: ["Alt"] or [] (off). TSF does not pass Alt to the input method, so the backend swaps it for F24 with a keyboard hook
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ KEY_NAMES: dict[str, int] = {
 }
 VK_TO_NAME = {v: k for k, v in KEY_NAMES.items()}
 MODS = ("Ctrl", "Shift", "Alt")
-TAP_KEYS = ("Shift", "LShift", "RShift", "Ctrl")  # toggle_english 可以用的「單按」
+TAP_KEYS = ("Shift", "LShift", "RShift", "Ctrl")  # the "single tap" keys that toggle_english can use
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("caret_char_right", "compose", "游標往後一個字", ("Ctrl+Right",)),
     Action("caret_home", "compose", "游標到開頭", ("Home",)),
     Action("caret_end", "compose", "游標到結尾", ("End",)),
-    # 動作名稱沿用（已自訂的按鍵照常有效）；行為是以插入點前的字為一端選一段（Session._select_move）
+    # Action names are kept (custom keys still work); the behavior is selecting a range with the character before the insertion point as one end (Session._select_move)
     Action("shrink", "compose", "往左選", ("Shift+Left",)),
     Action("extend", "compose", "往右選", ("Shift+Right",)),
     Action("open_candidates", "compose", "打開候選", ("Down",)),
@@ -84,11 +84,11 @@ CONTEXTS = {"global": "任何時候", "compose": "組字中", "cand": "候選開
 
 
 def parse(combo: str) -> tuple[frozenset[str], int] | None:
-    """"Ctrl+Shift+Left" -> ({"Ctrl","Shift"}, VK_LEFT)；寫錯回傳 None。"""
+    """"Ctrl+Shift+Left" -> ({"Ctrl","Shift"}, VK_LEFT); returns None if the combination is malformed."""
     if not isinstance(combo, str) or not combo:
         return None
     parts = combo.split("+")
-    if combo.endswith("+") and len(parts) >= 2:  # "Ctrl++" 不支援（用 "=" 的位置）
+    if combo.endswith("+") and len(parts) >= 2:  # "Ctrl++" is not supported (use the "=" position)
         return None
     *mods, key = parts
     if any(m not in MODS for m in mods) or len(set(mods)) != len(mods):
@@ -108,7 +108,7 @@ def normalize(combo: str) -> str:
 
 
 def validate(overrides: object) -> list[str]:
-    """回傳錯誤說明（空的表示可以用）。"""
+    """Return the error descriptions (empty means it can be used)."""
     if not isinstance(overrides, dict):
         return ["keys 要是物件"]
     errors = []
@@ -134,7 +134,7 @@ def validate(overrides: object) -> list[str]:
 
 
 def resolve(overrides: dict | None) -> dict[str, tuple[str, ...]]:
-    """預設值套上覆蓋（覆蓋的是整個動作的按鍵列表）。"""
+    """Defaults with overrides applied (an override replaces the whole key list of an action)."""
     out = {a.id: a.default for a in ACTIONS}
     for aid, combos in (overrides or {}).items():
         if aid in out and isinstance(combos, list):
@@ -148,7 +148,7 @@ def conflicts(bindings: dict[str, tuple[str, ...]]) -> list[str]:
     for a in ACTIONS:
         if a.id == "pick_hold":
             continue
-        # global 的按鍵在組字中也有效（撤銷學習除外：只在剛送出、沒在組字時），所以也和 compose 比
+        # global keys also work while composing (except undo-learning, which only works right after a commit and not while composing), so they are compared with compose too
         ctxs = ("global", "compose") if a.context == "global" and a.id == "toggle_english" else (a.context,)
         for c in bindings[a.id]:
             for ctx in ctxs:
@@ -177,7 +177,7 @@ class Keymap:
 
     @property
     def english_tap(self) -> str | None:
-        """切換中英的「單按」修飾鍵（沒有就 None）。"""
+        """The single-tap modifier key for toggling Chinese/English (None if there is none)."""
         return next((c for c in self.bindings["toggle_english"] if c in TAP_KEYS), None)
 
     @property
@@ -186,6 +186,6 @@ class Keymap:
 
 
 def describe() -> list[dict]:
-    """給設定視窗：所有動作、情境、預設按鍵。"""
+    """For the settings window: all actions, contexts and default keys."""
     return [{"id": a.id, "context": a.context, "contextLabel": CONTEXTS[a.context], "label": a.label,
              "default": list(a.default), "note": a.note} for a in ACTIONS]

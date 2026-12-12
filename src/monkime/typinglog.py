@@ -1,19 +1,19 @@
-"""打字紀錄：統計（只有次數）與值得分析的問題（只存出問題的那一小段）。
+"""Typing log: counts (numbers only) and problems worth analyzing (only the short stretch where the problem happened is saved).
 
-存在 %APPDATA%\\finite-monkime\\typing_log.sqlite，和學習資料分開：可以單獨關閉、清除。
+Stored in %APPDATA%\\finite-monkime\\typing_log.sqlite, separate from the learning data: it can be turned off or cleared on its own.
 
-- daily：每天 × 版本的次數（句數、首選直接送出、選字、改分段、刪字重打…），不存任何文字
-- problems：同樣的問題合併計數（kind + sig），只留最近一次的例子（出問題那段的按鍵與前後的字）
+- daily: counts per day x version (sentences, first candidate committed directly, picks, resizes, deletes and retypes, ...). No text is stored.
+- problems: identical problems are merged and counted (kind + sig); only the latest example is kept (the keys of the stretch where it went wrong, and the characters around it)
 
-哪些算「問題」由 session.py 決定（見 Session.report）：
-- retype_unknown：刪掉重打、看得出是打錯，但打錯校正表沒有這種錯法
-- retype_known：校正表有這種錯法，首選卻沒轉對（已經學成習慣的不記）
-- reverted_correction：打錯校正的結果被你換掉
-- resegment：要改分段長度才對
-- pick_far：要翻到第二頁以後才找到
-- abandon：改過還是放棄（Esc 清掉）
+session.py decides which cases count as problems (see Session.report):
+- retype_unknown: deleted and retyped, clearly a typo, but the typo-correction table has no such typo pattern
+- retype_known: the correction table has this typo pattern, but the first candidate was not converted correctly (not recorded once it has become a learned habit)
+- reverted_correction: a typo correction was replaced by you
+- resegment: the segment length should have been changed
+- pick_far: you had to go past the second page to find it
+- abandon: edited and still gave up (cleared with Esc)
 
-ratings：自動提問的回答（很卡／還好／沒回答），見 pime/askrate.py；kv：提問的狀態（頻率、各類問題的把握）。
+ratings: answers to the automatic questions (too laggy / fine / no answer), see pime/askrate.py; kv: the state of the questions (frequency, confidence for each problem kind).
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ ANSWERS = ("bad", "ok", "mute", "ignored")
 
 @dataclass
 class Report:
-    """一次組字（送出或放棄）的結果。"""
+    """Result of one composition (committed or abandoned)."""
 
     committed: bool = True
     chars: int = 0
@@ -70,7 +70,7 @@ class TypingLog:
         self.path = Path(path) if path is not None else None
         self.version = version
         self.enabled = True
-        self._daily: dict[tuple[str, str], dict[str, int]] = {}  # 還沒寫進檔案的
+        self._daily: dict[tuple[str, str], dict[str, int]] = {}  # not yet written to the file
         self._problems: list[tuple[str, str, str, str]] = []  # (kind, sig, sample_json, time)
         self._lock = threading.Lock()
         self._db: sqlite3.Connection | None = None
@@ -86,9 +86,9 @@ class TypingLog:
             self._db.execute("CREATE TABLE IF NOT EXISTS ratings (time TEXT, version TEXT, kind TEXT, sig TEXT, answer TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT)")
             self._db.commit()
-        self._kv: dict[str, str] = {}  # 沒有檔案時（測試）用記憶體
+        self._kv: dict[str, str] = {}  # in-memory storage when there is no file (tests)
 
-    # ---- 自動提問：回答與狀態（少量，直接寫檔）----
+    # ---- Auto-question answers and state (small amounts, written directly to the file) ----
 
     def add_rating(self, kind: str, sig: str, answer: str) -> None:
         if answer not in ANSWERS or self._db is None:
@@ -126,7 +126,7 @@ class TypingLog:
             self._db.execute("INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, raw))
             self._db.commit()
 
-    # ---- 寫入（打字時：只放進記憶體，flush 才寫檔）----
+    # ---- Writes (while typing: kept in memory only; written to the file on flush) ----
 
     def add(self, report: Report) -> None:
         if not self.enabled:
@@ -171,14 +171,14 @@ class TypingLog:
                 (kind, sig, now, now, self.version, sample),
             )
         n = db.execute("SELECT COUNT(*) FROM problems").fetchone()[0]
-        if n > MAX_PROBLEMS:  # 太多時丟掉次數少又舊的
+        if n > MAX_PROBLEMS:  # when there are too many, drop the ones with low counts that are also old
             db.execute(
                 "DELETE FROM problems WHERE rowid IN (SELECT rowid FROM problems ORDER BY count, last_seen LIMIT ?)",
                 (n - MAX_PROBLEMS,),
             )
         db.commit()
 
-    # ---- 讀取（設定視窗、分析腳本）----
+    # ---- Reads (settings window, analysis scripts) ----
 
     def summary(self, days: int = 30) -> dict:
         self.flush()
@@ -239,7 +239,7 @@ class TypingLog:
 
 
 def _derive(d: dict) -> dict:
-    """比例：首選直接送出、每句修正、每字按鍵。"""
+    """Ratios: first candidate committed directly, corrections per sentence, keystrokes per character."""
     for c in COUNTERS:
         d[c] = d.get(c) or 0
     n = d["sentences"]
@@ -252,7 +252,7 @@ def _derive(d: dict) -> dict:
 
 
 def version_tag(root: Path | None = None, lm: bool = False, rerank: bool = False) -> str:
-    """版本標記：git commit（讀 .git，不跑 git）＋有沒有通用語言模型、重排。"""
+    """Version tag: git commit (reads .git, does not run git) + whether the general language model and reranking are enabled."""
     root = root or Path(__file__).resolve().parents[2]
     commit = ""
     try:

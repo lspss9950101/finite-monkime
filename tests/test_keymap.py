@@ -1,4 +1,4 @@
-"""快捷鍵：解析、驗證（衝突）、自訂後的行為。"""
+"""Shortcut keys: parsing, validation (conflicts), and behavior after customization."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def test_validate_reports_problems():
     assert validate({"nope": ["A"]})
     assert validate({"commit": ["Ctrl+Nope"]})
     assert validate({"pick_hold": ["Ctrl"]})
-    errs = validate({"toggle_raw": ["Enter"]})  # 和「送出」衝突
+    errs = validate({"toggle_raw": ["Enter"]})  # conflicts with "commit"
     assert errs and "送出" in errs[0]
     assert validate({"toggle_english": ["RShift"], "pick_hold": []}) == []
 
@@ -54,7 +54,7 @@ def test_custom_raw_key(engine):
     type_keys(svc, "5j/")
     eaten, r = press(svc, ev(0x52, down=(VK_CONTROL,)))
     assert eaten and r["compositionString"] == "5j/"
-    # Tab 沒綁動作了：組字中照樣吃掉、不做事
+    # Tab no longer has an action: still swallowed while composing, and does nothing
     svc2 = make(engine, {"toggle_raw": ["Ctrl+R"]})
     type_keys(svc2, "5j/")
     eaten, r = press(svc2, ev(VK_TAB))
@@ -74,7 +74,7 @@ def test_custom_commit_and_candidates(engine):
     assert not r.get("showCandidates")
     eaten, r = press(svc, ev(VK_DOWN, down=(VK_CONTROL,)))
     assert r.get("showCandidates")
-    press(svc, ev(VK_RETURN))  # 候選開著：Enter 仍是「選反白的候選」
+    press(svc, ev(VK_RETURN))  # candidate list open: Enter is still "pick the highlighted candidate"
     eaten, r = press(svc, ev(0x4A, down=(VK_CONTROL,)))
     assert r["commitString"] == "是"
 

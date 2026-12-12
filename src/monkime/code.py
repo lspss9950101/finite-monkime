@@ -1,22 +1,21 @@
-"""程式碼片段偵測：路徑、網址、識別字、旗標、版本號……原樣保留，不轉成注音。
+"""Code-snippet detection: paths, URLs, identifiers, flags, version numbers, ... are kept as they are and not converted to Bopomofo.
 
-大千鍵盤裡字母、數字和 `, . / ; -` 都是注音鍵，所以 `origin/main` 會被讀成 ㄛㄖ…ㄥ…。
-這裡只在「證據很強」時才認定是程式碼；每個模式有自己的成本（越小越有把握），
-成本要比拿同一段按鍵去轉注音便宜，又不能便宜到吃掉正常的注音輸入（su3cl3、ji3ap、2k7meeting）。
+In the Dachen keyboard, letters, digits and `, . / ; -` are all Bopomofo keys, so `origin/main` would be read as ㄛㄖ…ㄥ….
+A snippet is recognized as code here only when the evidence is very strong. Each pattern has its own cost (the smaller, the more confident),
+and the cost must be cheaper than converting the same keystrokes to Bopomofo, but not so cheap that it swallows normal Bopomofo input (su3cl3, ji3ap, 2k7meeting).
 
-證據來源：
-- 注音沒有的字元：`_ @ ~ ` \\ ://`（出現在合法的片段結構裡就幾乎確定是程式碼）
-- 注音裡不會出現的結構：`/` 在字首（ㄥ 不能當聲母）、`--` 接字母、`HEAD~1`
-- 檔名＋常見副檔名、snake_case／camelCase、有兩段以上字母的路徑
+Sources of evidence:
+- characters Bopomofo does not have: `_ @ ~ ` \\ ://` (appearing in a legal snippet structure makes it almost certainly code)
+- structures that never occur in Bopomofo: `/` at the start (ㄥ cannot be an initial), `--` followed by a letter, `HEAD~1`
+- a file name with a common extension, snake_case / camelCase, paths with two or more alphabetic segments
 
-分辨的關鍵：片段的每個「元件」（路徑的一段、識別字的一節）必須長得像單字——英文字母，
-後面最多接數字（`python3`、`regsvr32`、`beta6`）；注音按鍵串（`6ru6g6yji4tj`、`xu/3au32`）數字夾在
-字母中間，過不了這一關。這樣片段才不會把旁邊的中文按鍵一起吞掉。
+What tells them apart: each component of a snippet (a segment of a path, a section of an identifier) must look like a word: English letters, followed by at most digits (`python3`, `regsvr32`, `beta6`).
+Bopomofo key strings (`6ru6g6yji4tj`, `xu/3au32`) have digits sitting between letters, so they fail this check. That way a snippet does not swallow the Chinese keystrokes beside it.
 
-`code_spans(keys, start)` 回傳從 start 起所有「合理的片段終點」與成本：
-片段後面直接接中文（不打空白）時，終點可能在這段 ASCII 串的中間，所以列出每個合格的前綴，
-由 lattice 決定切在哪。為了在 `--tokens刻`（--tokensdk）這種情形選對，最後一個英文詞
-不在英文詞表時（engine 依 tail 加成本）會被加懲罰。
+`code_spans(keys, start)` returns all reasonable end points and costs for snippets starting at start:
+when a snippet is directly followed by Chinese (no space), the end point may fall in the middle of this ASCII run, so every valid prefix is listed,
+and the lattice decides where to cut. To choose correctly in cases like `--tokens刻` (--tokensdk), the last English word
+is penalized when it is not in the English word list (the engine adds the cost according to the tail).
 """
 
 from __future__ import annotations
@@ -29,27 +28,27 @@ EXTS = (
     "patch ico png jpg gif svg xml log bat sql tsv zip"
 ).split()
 
-# 各模式的成本（越小越有把握）
-COST_BACKTICK = 2.0  # 反引號包住的整段
+# costs per pattern (the smaller, the more confident)
+COST_BACKTICK = 2.0  # the whole span wrapped in backticks
 COST_URL = 3.0
-COST_AT = 3.0  # @ 開頭或 email
+COST_AT = 3.0  # starts with @, or an email address
 COST_FLAG = 4.0  # --flag
-COST_SLASH_CMD = 4.0  # /review（ㄥ 不能當聲母，字首的 / 不會是注音）
+COST_SLASH_CMD = 4.0  # /review (ㄥ cannot be an initial, so a leading / is never Bopomofo)
 COST_SNAKE = 4.0
 COST_GITREF = 4.0  # HEAD~1
 COST_CAMEL = 5.0
 COST_FILE = 5.0  # session.py
-COST_PATH = 5.0  # 三段以上，或最後一段有副檔名
+COST_PATH = 5.0  # three or more segments, or the last segment has an extension
 COST_PATH2 = 6.0  # origin/main
 COST_VERSION_V = 6.0  # v2.0.0-beta6
-COST_VERSION = 9.0  # 3.13（數字開頭，最容易和注音混淆）
-COST_TONE_END = 3.0  # 結尾是「字母＋聲調鍵數字」（origin/mainji3 的 3）：很可能吞了後面的注音
+COST_VERSION = 9.0  # 3.13 (starts with a digit, the most easily confused with Bopomofo)
+COST_TONE_END = 3.0  # ends with "letters + a tone-key digit" (the 3 in origin/mainji3): probably swallowed the Bopomofo that follows
 
 _EXT = "|".join(EXTS)
-# 元件：純字母；字母＋尾端數字（字母至少 4 個：python3、regsvr32、beta6——數字 0 1 2 5 8 9 也是注音鍵，
-# 短的 wu0、ga8 很可能是注音）；v2、rc1；純數字
+# components: pure letters; letters plus trailing digits (at least 4 letters: python3, regsvr32, beta6; the digits 0 1 2 5 8 9 are also Bopomofo keys,
+# so short ones such as wu0 and ga8 are probably Bopomofo); v2, rc1; pure digits
 _C = r"(?:[A-Za-z]+|[A-Za-z]{4,}\d+|(?:v|rc)\d+|\d+)"
-_W = rf"\.?_*{_C}(?:[-_.]+{_C})*_*"  # 一段（檔名、識別字、旗標名）
+_W = rf"\.?_*{_C}(?:[-_.]+{_C})*_*"  # one segment (file name, identifier, flag name)
 
 _URL = re.compile(rf"[A-Za-z][A-Za-z+.-]*://{_W}(?::\d+)?(?:/{_W})*/?(?:[?#][\w=&%./-]*\w)?")
 _FLAG = re.compile(rf"--{_C}(?:-{_C})*")
@@ -64,10 +63,10 @@ _VERSION = re.compile(rf"\d+(?:\.\d+)+(?:-{_C}(?:[.-]{_C})*)?")
 _DOTFILE = re.compile(r"\.(?:git\w*|env\w*|claude)")
 _EXT_END = re.compile(rf".*\.(?:{_EXT})", re.I)
 
-# 起點前面是這些鍵（聲調）時，才允許片段「直接黏在中文後面」；其餘只允許空白／句首／非 ASCII 之後
+# A snippet is allowed to stick directly to preceding Chinese only when the character before its start is one of these keys (tones); otherwise only after a space, at the start of a line, or after non-ASCII
 _TONE_KEYS = "3467"
-_SHORT_PREFIX = {"is", "on", "to", "as", "do", "my", "un"}  # isValid、onClick 這類兩個字母的 camelCase 開頭
-# 一串 ASCII 非空白字元最長看到哪裡
+_SHORT_PREFIX = {"is", "on", "to", "as", "do", "my", "un"}  # two-letter camelCase starts such as isValid, onClick
+# how far a run of non-space ASCII characters extends
 _RUN_MAX = 120
 
 
@@ -76,7 +75,7 @@ def _has_letter(s: str) -> bool:
 
 
 def _tail_word(s: str) -> str:
-    """最後一個英文詞（snake／camel 的最後一節）；結尾是副檔名之類不需要檢查的回傳空字串。"""
+    """The last English word (the last section of a snake_case or camelCase name); returns an empty string when the ending (such as a file extension) needs no check."""
     m = re.search(r"([A-Za-z]+)\d*$", s)
     if not m or _EXT_END.fullmatch(s):
         return ""
@@ -86,32 +85,32 @@ def _tail_word(s: str) -> str:
 
 
 def _all_known(s: str, known: Callable[[str], bool]) -> bool:
-    """s 裡每一個純字母的節（以 / . _ - 與數字分開）都是英文詞（至少 3 個字母；
-    詞表裡有太多兩個字母的雜訊，fu、ru、jo 這類注音鍵串都在裡面）。"""
+    """Every pure-letter section of s (split by / . _ - and digits) is an English word (at least 3 letters;
+    the word list has too much two-letter noise: letter strings such as fu, ru, jo are all in it)."""
     parts = [p for p in re.split(r"[^A-Za-z]+", s) if p]
     return bool(parts) and all(len(p) >= 3 and known(p.lower()) for p in parts)
 
 
 def _file_ok(name: str, ext: str, known: Callable[[str], bool]) -> bool:
-    """檔名（name.ext）像不像真的：名稱太短的（ek.go）很像注音。
+    """Whether the file name (name.ext) looks real: names that are too short (ek.go) look like Bopomofo.
 
-    一個字母的副檔名（.c .h）名稱要是英文詞；兩個字母名稱 4 字元；三個字母 3 字元；
-    四個字母以上（uv.lock）2 字元。"""
+    A one-letter extension (.c .h) needs an English word as its name; a two-letter name needs 4 characters; a three-letter one needs 3 characters;
+    four letters or more (uv.lock): 2 characters."""
     if len(ext) == 1:
         return len(name) >= 3 and _all_known(name, known)
     return len(name) >= (4 if len(ext) == 2 else 3 if len(ext) == 3 else 2)
 
 
 def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float, bool] | None:
-    """整段 s 是不是一個程式碼片段；是的話回傳 (成本, 要不要檢查結尾英文詞)。
+    """Whether all of s is one code snippet; if so, returns (cost, whether the ending English word should be checked).
 
-    strict：起點前面是空白／句首／非 ASCII。
+    strict: the character before the start is a space, the start of a line, or non-ASCII.
     """
     if len(s) < 2:
         return None
-    if s[0] == "/" and _SLASH_CMD.fullmatch(s):  # 字首的 /：前面是聲調鍵也成立（ㄥ 不能接在聲調後面）
+    if s[0] == "/" and _SLASH_CMD.fullmatch(s):  # a leading /: also valid when a tone key comes before it (ㄥ cannot follow a tone)
         return (COST_SLASH_CMD, True) if len(s) >= 4 else None
-    if not strict and s[0] in "/.~" and not _DOTFILE.fullmatch(s):  # 黏在中文後面時，開頭的 . ~ 多半是注音
+    if not strict and s[0] in "/.~" and not _DOTFILE.fullmatch(s):  # when stuck to preceding Chinese, a leading . or ~ is usually Bopomofo
         return None
     if _URL.fullmatch(s):
         return COST_URL, True
@@ -123,7 +122,7 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
         return COST_GITREF, False
     if _VERSION_V.fullmatch(s):
         return COST_VERSION_V, False
-    # 純數字的版本號最容易和注音混淆（5.4 = ㄓㄡˋ）：開頭是聲調鍵（不可能是音節開頭），或有三段以上
+    # A pure-digit version number is the most easily confused with Bopomofo (5.4 = ㄓㄡˋ): it counts only if it starts with a tone key (which cannot start a syllable), or has three or more segments
     if (strict or s[0] in _TONE_KEYS) and _VERSION.fullmatch(s) and (s[0] in _TONE_KEYS or s.count(".") >= 2):
         return COST_VERSION, False
     if _DOTFILE.fullmatch(s):
@@ -133,16 +132,16 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
     if "/" in s and _PATH.fullmatch(s):
         segs = [x for x in re.split(r"[/:]", s.lstrip("./~")) if x]
         last = segs[-1]
-        if "." in last and not _EXT_END.fullmatch(last):  # README.mdru84：不是已知副檔名，多半吞了注音
+        if "." in last and not _EXT_END.fullmatch(last):  # README.mdru84: not a known extension, probably swallowed Bopomofo
             return None
         if sum(1 for x in segs if _has_letter(x)) >= 2 and len(s) >= 5:
             has_ext = bool(_EXT_END.fullmatch(last))
-            if has_ext and len(segs) == 2:  # 三段以上的路徑證據夠強（src/monkime/lm.py）
+            if has_ext and len(segs) == 2:  # a path with three or more segments is strong evidence on its own (src/monkime/lm.py)
                 name, _, ext = last.rpartition(".")
                 if not _file_ok(name, ext, known):
                     return None
-            # 純字母、沒有副檔名的路徑（origin/main）和省略聲調的注音（jiapau/wu）長得一樣：
-            # 每一節都要是英文詞才算
+            # A pure-letter path with no extension (origin/main) looks the same as Bopomofo with the tones left out (jiapau/wu):
+            # every section must be an English word for it to count
             if not has_ext and not _all_known(s, known):
                 return None
             return (COST_PATH if len(segs) >= 3 or has_ext else COST_PATH2), True
@@ -151,14 +150,14 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
         name, _, ext = s.rpartition(".")
         return (COST_FILE, False) if _file_ok(name, ext, known) else None
     m = _CAMEL.fullmatch(s) if len(s) >= 4 else None
-    # camelCase 開頭的小寫部分要是英文詞（set、min），否則可能是注音鍵黏著英文專有名詞（gmSteam）
+    # the lowercase part after a camelCase start must be an English word (set, min); otherwise it may be Bopomofo keys stuck to an English proper noun (gmSteam)
     if m and (m.group(1) is None or (m.group(1) in _SHORT_PREFIX or len(m.group(1)) >= 3 and known(m.group(1)))):
         return COST_CAMEL, True
     return None
 
 
 def _backtick_end(keys: str, i: int) -> int | None:
-    """keys[i] 是反引號時，配對的結尾反引號位置 + 1；找不到、或中間有換行就 None。"""
+    """If keys[i] is a backtick, the position of the closing backtick + 1; None if there is none or there is a newline in between."""
     j = keys.find("`", i + 1, i + 1 + 160)
     if j <= i + 1 or "\n" in keys[i:j]:
         return None
@@ -166,11 +165,11 @@ def _backtick_end(keys: str, i: int) -> int | None:
 
 
 def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: True) -> list[tuple[int, float, bool, str]]:
-    """從 start 起的程式碼片段：[(終點, 成本, 後面是不是直接黏著英數字, 結尾英文詞)]。
+    """Code snippets from start: [(end point, cost, whether an English letter or digit sticks directly after it, ending English word)].
 
-    known：英文詞表查詢（小寫）；沒有純字母證據的路徑和 camelCase 要靠它。
-    結尾英文詞非空時，engine 會檢查它在不在英文詞表，不在就加懲罰（見 EngineConfig.code_unknown_tail）。
-    起點限制：前面是句首／空白／非 ASCII（strict），或聲調鍵（片段直接黏在中文後面）。
+    known: English word list lookup (lowercase); paths without pure-letter evidence and camelCase rely on it.
+    If the ending English word is non-empty, the engine checks whether it is in the English word list and adds a penalty if it is not (see EngineConfig.code_unknown_tail).
+    Start restriction: the character before is the start of a line, a space, or non-ASCII (strict), or a tone key (the snippet sticks directly to Chinese).
     """
     n = len(keys)
     prev = keys[start - 1] if start > 0 else ""
@@ -188,7 +187,7 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
     while end < limit and keys[end].isascii() and not keys[end].isspace():
         end += 1
     run = keys[start:end]
-    # 快速篩選：沒有任何「程式碼結構」的跡象就不用逐一試
+    # quick filter: if there is no sign of code structure at all, do not try them one by one
     if not any(c in run for c in "/_@~.:-") and not any(
         a.islower() and b.isupper() for a, b in zip(run, run[1:])
     ):
@@ -196,7 +195,7 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
     out: list[tuple[int, float, bool, str]] = []
     for k in range(start + 2, end + 1):
         s = keys[start:k]
-        if not (s[-1].isalnum() or s.endswith("__")):  # 結尾要是英數字（dunder 的 __ 例外）
+        if not (s[-1].isalnum() or s.endswith("__")):  # the ending must be alphanumeric (exception: the __ of a dunder)
             continue
         r = _classify(s, strict, known)
         if r is None:

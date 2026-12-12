@@ -13,6 +13,16 @@
 
 目前狀態：第 1 階段（詞庫 + unigram 整句轉換 + 評測），設計詳見 [DESIGN.md](DESIGN.md)。
 
+## 安裝
+下載 `finite-monkime-setup-<版本>.exe` 執行即可（Windows 10/11 x64）。安裝檔內含精簡版 PIME、Python 與所有模型，
+不用另外安裝任何東西；裝好後用 Win＋空白鍵切到「有限猴子輸入法」。
+
+- 已經裝了官方 PIME 的話，安裝時會詢問並先移除（兩者共用同一個 TSF 元件，不能並存）
+- 使用者資料在 `%APPDATA%\finite-monkime`，解除安裝不會刪除
+
+自己建置安裝檔：`uv run python scripts/build_installer.py`（需要 Visual Studio Build Tools、Rust、
+[Inno Setup 6](https://jrsoftware.org/isinfo.php)，以及下方「資料」產生的檔案），輸出在 `build/installer/`。
+
 ## 開發
 需要 [uv](https://docs.astral.sh/uv/) 與 [Rust](https://rustup.rs/)（引擎熱點在 `core/`，`uv sync` 時自動編譯；
 Windows 另外要 Visual Studio Build Tools 的 C++ 工具）。設 `MONKIME_PURE=1` 改用 Python 版（結果一樣，慢約 4–5 倍）。

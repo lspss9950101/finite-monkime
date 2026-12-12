@@ -1,14 +1,14 @@
-"""產生 PIME 用的圖示（Windows 限定：用無頭 Edge 把 SVG 畫成點陣）。
+"""Generate the icons for PIME (Windows only: draws the SVG to a bitmap with headless Edge).
 
     uv run python scripts/make_icons.py
 
-輸出 frontend/pime/monkime/ 下：
-- icon.ico：輸入法圖示，戴博士帽的猴子（16–64 px 點陣＋256 px PNG）
-- chi.ico：中文模式，主題綠底白字「中」
-- eng-light.ico / eng-dark.ico：英數模式，空心框＋「英」，深色字給淺色工作列、淺色字給深色工作列
-- 另外複製到 src/monkime/pime/ui/：icon.ico（設定視窗的圖示）、logo.svg（設定視窗左上角）
+Output in frontend/pime/monkime/:
+- icon.ico: input method icon, a monkey wearing a doctor's cap (16–64 px bitmaps + 256 px PNG)
+- chi.ico: Chinese mode, theme-green background with 「中」 in white
+- eng-light.ico / eng-dark.ico: English mode, hollow frame + 「英」; dark ink for light taskbars, light ink for dark taskbars
+- also copied to src/monkime/pime/ui/: icon.ico (settings window icon), logo.svg (top left of the settings window)
 
-48 px 以下用特寫版（工作列會拿 32 或 48 px 的圖縮小顯示）：頭幾乎滿版、耳朵只露一點、眼睛加大，帽子簡化成扁軟墊＋一顆金鈕。
+At 48 px and below, a close-up version is used (the taskbar scales 32 or 48 px images down): the head nearly fills the frame, the ears show only a little, the eyes are enlarged, and the cap is simplified to a flat soft cushion plus one gold button.
 """
 
 from __future__ import annotations
@@ -23,18 +23,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "frontend" / "pime" / "monkime"
-UI = ROOT / "src" / "monkime" / "pime" / "ui"  # 設定視窗：左上角的 logo.svg、視窗圖示 icon.ico
+UI = ROOT / "src" / "monkime" / "pime" / "ui"  # settings window: logo.svg at top left, window icon icon.ico
 SIZES = (16, 20, 24, 32, 40, 48, 64)
-BIG = 256  # 只放進 icon.ico，以 PNG 存
+BIG = 256  # only put into icon.ico, saved as PNG
 
-G, GD, GL, INK = "#279165", "#1d7550", "#e3f4ea", "#123a2a"  # 主題綠、深綠、淺綠、眼睛
+G, GD, GL, INK = "#279165", "#1d7550", "#e3f4ea", "#123a2a"  # theme green, dark green, light green, eyes
 HAT, HAT_HI = "#183f2e", "#225a41"
 GOLD, GOLD_D = "#d2b35c", "#a8873a"
-ENG_INK = {"light": "#1f1f1f", "dark": "#f3f3f3"}  # 依工作列深淺
+ENG_INK = {"light": "#1f1f1f", "dark": "#f3f3f3"}  # by taskbar brightness
 
 
 def monkey_small(size: int) -> str:
-    """48 px 以下的特寫：頭放大到快滿版、耳朵只露一點、眼睛加大，帽子簡化成扁軟墊＋右角一顆金鈕。"""
+    """Close-up for 48 px and below: the head enlarged to nearly fill the frame, the ears showing only a little, the eyes enlarged, and the cap simplified to a flat soft cushion plus one gold button on the right corner."""
     cx, cy, r = 32, 39, 24
     k = r / 22.5
     hat_top, hat_bot = 4, 24
@@ -50,7 +50,7 @@ def monkey_small(size: int) -> str:
 
 
 def monkey(size: int) -> str:
-    small = size <= 48  # 工作列會拿 32/48 px 的圖縮成 16 px，所以小圖示都用特寫版
+    small = size <= 48  # the taskbar scales 32/48 px images down to 16 px, so small icons all use the close-up version
     if small:
         return monkey_small(size)
     eye = 3.4 if small else 2.9
@@ -63,7 +63,7 @@ def monkey(size: int) -> str:
             f'<circle cx="24.6" cy="31" r="9.2" fill="{GL}"/><circle cx="39.4" cy="31" r="9.2" fill="{GL}"/>'
             f'<ellipse cx="32" cy="44.5" rx="10" ry="7.2" fill="{GL}"/>'
             f'<circle cx="24.6" cy="31.5" r="{eye}" fill="{INK}"/><circle cx="39.4" cy="31.5" r="{eye}" fill="{INK}"/>{mouth}</g>')
-    # 博士帽：直筒帽身＋扁的軟墊帽冠（左右兩角尖出去），頂上金鈕、金繩拉到右角、流蘇垂下
+    # the doctor's cap: straight cap body + flat soft cushion crown (corners stick out left and right), gold button on top, gold cord to the right corner, tassel hanging down
     crease = "" if small else (
         f'<path d="M31.5 10.68C24 12.84 13.5 15.72 7 19.39M34 10.68C42.5 12.48 51.5 15 57.8 17.95M32.8 11.04C32.6 14.64 32.3 18.96 32 23.71" '
         f'stroke="{HAT_HI}" stroke-width="1.1" fill="none" stroke-linecap="round"/>')
@@ -76,7 +76,7 @@ def monkey(size: int) -> str:
     hat = (f'<g transform="translate(0 3.5)"><path d="M14 18V26C22 29.5 42 29.5 50 26V18Z" fill="{HAT_HI}"/>'
            f'<path d="M5 19.68C6.5 14.64 12 11.04 20 9.74C25 9.02 29 10.03 32.5 10.03C36 10.03 40 8.88 45 9.74C52.5 11.04 57.5 14.28 59.5 17.88'
            f'C58.5 20.76 54 22.92 47 23.71C38 24.58 26 24.58 17 23.71C10.5 23.14 6.5 21.7 5 19.68Z" fill="{HAT}"/>{crease}{tassel}</g>')
-    # 整體（x 5–61.5、y 12.4–59.9）放到正中間、稍微放大
+    # the whole thing (x 5–61.5, y 12.4–59.9) is centered and slightly enlarged
     body = f'<g transform="translate(32 32) scale(1.04) translate(-33.25 -36.1)">{head}{hat}</g>'
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">{body}</svg>'
 
@@ -93,7 +93,7 @@ def mode_chi(size: int) -> str:
 
 
 def mode_eng(size: int, ink: str) -> str:
-    sw = 1 if size <= 20 else 1.5 if size <= 32 else 2 if size <= 48 else 2.5  # 框線維持約一兩個像素
+    sw = 1 if size <= 20 else 1.5 if size <= 32 else 2 if size <= 48 else 2.5  # keep the frame line at about one or two pixels
     r = max(2.5, size * 0.22)
     h = sw / 2
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">'
@@ -101,7 +101,7 @@ def mode_eng(size: int, ink: str) -> str:
             f'{_glyph("英", size, ink, 0.66)}</svg>')
 
 
-# ---- 用無頭 Edge 畫：所有圖排在一張透明底的頁面上，截圖後再切開 ----
+# ---- Drawing with headless Edge: all images are laid out on one transparent-background page, then cut apart after the screenshot ----
 
 def _edge() -> str:
     for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
@@ -109,11 +109,11 @@ def _edge() -> str:
             p = Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
             if p.exists():
                 return str(p)
-    raise SystemExit("找不到 msedge.exe")
+    raise SystemExit("msedge.exe not found")
 
 
 def rasterize(jobs: list[tuple[str, int]]) -> list[list[tuple[int, int, int, int]]]:
-    """jobs: (svg, size)。回傳每張圖的 RGBA 像素（由上到下）。"""
+    """jobs: (svg, size). Returns the RGBA pixels of each image (top to bottom)."""
     gap = 8
     places, x, y, row_h, width = [], gap, gap, 0, 1200
     for _, size in jobs:
@@ -140,7 +140,7 @@ def rasterize(jobs: list[tuple[str, int]]) -> list[list[tuple[int, int, int, int
 
 
 def read_png(data: bytes) -> tuple[int, int, list[tuple[int, int, int, int]]]:
-    """只讀 Edge 截圖會出的格式：8 位元 RGB/RGBA、不交錯。"""
+    """Only reads the format Edge screenshots produce: 8-bit RGB/RGBA, not interlaced."""
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     pos, idat = 8, b""
     while pos < len(data):
@@ -186,7 +186,7 @@ def write_png(size: int, px: list[tuple[int, int, int, int]]) -> bytes:
 
 
 def bmp_entry(size: int, px: list[tuple[int, int, int, int]]) -> bytes:
-    """ICO 裡的 32 位元 BMP：BGRA、由下到上，後面接全 0 的 AND 遮罩。"""
+    """32-bit BMP inside an ICO: BGRA, bottom to top, followed by an all-zero AND mask."""
     rows = [bytes(v for r, g, b, a in px[y * size:(y + 1) * size] for v in (b, g, r, a)) for y in range(size)]
     mask_row = ((size + 31) // 32) * 4
     header = struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0, 0, 0, 0, 0, 0)

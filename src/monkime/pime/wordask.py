@@ -1,12 +1,12 @@
-"""沒見過的英文字：第二次送出時在游標旁問「要記住嗎？」（F1 記住、F2 不用、F3 不要再問）。
+"""An unseen English word: on the second commit, ask next to the cursor "Remember it?" (F1 remember, F2 no thanks, F3 do not ask again).
 
-記住 = 加進使用者的英文詞（learning.UserModel.add_en_word）：到處都認得（接著中文打不會被轉成注音），
-也是拼字修正的目標（monkmie → monkime）。專案用詞（MCP）在別的專案視窗裡打到，一樣可以問，記住就變成到處有效。
+Remember = add it to the user's English words (learning.UserModel.add_en_word): then it is recognized everywhere (typing it in Chinese text does not convert it to Bopomofo),
+and it becomes a target for spelling correction (monkmie → monkime). A project word (MCP) typed in another project's window can also be asked about; remembering it makes it valid everywhere.
 
-什麼字算沒見過：中文模式送出的英文分段（kind "en"）、英文字母開頭的 3–24 個英數字，而且
-詞頻表、拼字字典、目前有效的使用者／專案英文詞都沒有，拼字器也不覺得是打錯（打錯的走拼字提示）。
-第一次只記次數（一次性的字不打擾），第二次才問；說「不用」的字不再問。
-頻率：兩次提問至少間隔 GAP 秒、一天最多 DAILY_MAX 次；狀態存在使用者模型（word_ask），跟學習資料一起備份。
+What counts as an unseen word: English segments committed in Chinese mode (kind "en"), starting with an English letter, 3-24 alphanumerics long, and
+not in the frequency list, the spelling dictionary, or the currently valid user / project English words, and the spell checker does not think it is a typo (typos go to the spelling hint).
+The first time only counts occurrences (one-off words are not bothered); it is asked on the second. A word the user said no to is never asked again.
+Frequency: at least GAP seconds between two questions, at most DAILY_MAX per day; the state is stored in the user model (word_ask) and is backed up together with the learning data.
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ import time
 from ..learning import UserModel
 from .askrate import Question
 
-ASK_AFTER = 2  # 第幾次送出時問
+ASK_AFTER = 2  # which commit number to ask at
 DAILY_MAX = 8
 GAP = 30.0
-SEEN_LIMIT = 500  # 只記最近的這麼多個字的次數
+SEEN_LIMIT = 500  # only the counts of this many most recent words are kept
 _WORD = re.compile(r"^[A-Za-z][A-Za-z0-9]{2,23}$")
 REPLIES = {"bad": "記住了", "ok": "好，不記", "mute": "好，以後不問英文字"}  # F1／F2／F3（ANSWER_KEYS 的名稱）
 
@@ -54,7 +54,7 @@ class WordAsk:
         return e.speller.correction(word) is None
 
     def consider(self, words: list[str]) -> Question | None:
-        """這次送出的英文分段；該問就回傳問題（同一次最多問一個字）。"""
+        """English segments of this commit; returns the question if one should be asked (at most one word per commit)."""
         st = self.state
         if st["muted"]:
             return None
@@ -67,7 +67,7 @@ class WordAsk:
             seen[w] = seen.get(w, 0) + 1
             if ask is None and seen[w] >= ASK_AFTER:
                 ask = word
-        if len(seen) > SEEN_LIMIT:  # 只留次數多的
+        if len(seen) > SEEN_LIMIT:  # keep only the ones with many counts
             for w in sorted(seen, key=seen.get)[: len(seen) - SEEN_LIMIT]:
                 del seen[w]
         now = self.clock()
@@ -79,7 +79,7 @@ class WordAsk:
         return Question("learn_word", ask, text, now, REPLIES)
 
     def answer(self, q: Question, answer: str) -> None:
-        """answer：bad（F1 記住）、ok（F2 不用）、mute（F3 不要再問）、ignored（沒回答，下次再問）。"""
+        """answer: bad (F1 remember), ok (F2 no thanks), mute (F3 do not ask again), ignored (no answer; ask again next time)."""
         st = self.state
         w = q.sig.lower()
         if answer == "bad":

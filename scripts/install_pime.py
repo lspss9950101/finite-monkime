@@ -1,22 +1,22 @@
-"""把有限猴子輸入法裝進 PIME（Windows）。
+"""Install 有限猴子輸入法 (finite-monkime) into PIME (Windows).
 
-    uv run python scripts/install_pime.py              # 安裝或更新
-    uv run python scripts/install_pime.py --uninstall  # 移除
+    uv run python scripts/install_pime.py              # install or update
+    uv run python scripts/install_pime.py --uninstall  # remove
 
-前提：已安裝 PIME（https://github.com/EasyIME/PIME/releases），並在這個 repo 執行過 uv sync。
+Prerequisite: PIME is installed (https://github.com/EasyIME/PIME/releases), and uv sync has been run in this repo.
 
-做的事（需要系統管理員權限的步驟會跳出 UAC）：
-1. 把 frontend/pime/monkime（ime.json、圖示）複製到 PIME\\monkime\\input_methods\\monkime
-2. 在 PIME\\backends.json 加一個 "monkime" 後端：用這個 repo 的 .venv Python 執行 -m monkime.pime.server
-   （第一次修改前備份成 backends.json.monkime-bak）
-3. 重新註冊 PIME 的 TSF DLL（regsvr32 /u 再註冊；DLL 會重新掃描所有後端的輸入法）
-4. 以一般使用者身分重啟 PIMELauncher（不能用系統管理員身分啟動，否則一般程式連不上）
+What it does (steps that need administrator rights pop up a UAC prompt):
+1. copies frontend/pime/monkime (ime.json, icons) to PIME\\monkime\\input_methods\\monkime
+2. adds a "monkime" backend to PIME\\backends.json: runs -m monkime.pime.server with this repo's .venv Python
+   (before the first change, backed up as backends.json.monkime-bak)
+3. re-registers PIME's TSF DLL (regsvr32 /u, then register again; the DLL rescans the input methods of all backends)
+4. restarts PIMELauncher as a normal user (it must not be started as administrator, or normal programs cannot connect)
 
-注意：
-- 程式碼直接從這個 repo 執行：git pull 之後重新切換一次輸入法即可（PIMELauncher 會重啟後端），不用重裝
-- 更新 PIME 會覆蓋 backends.json：更新後重跑這個腳本
-- 使用者資料在 %APPDATA%\\finite-monkime（解除安裝不會刪除）；記錄檔在 %LOCALAPPDATA%\\finite-monkime\\pime.log
-- 第一次安裝後，可能要到「設定 > 時間與語言 > 語言與地區 > 中文（台灣）> 語言選項 > 鍵盤」加入「有限猴子輸入法」
+Notes:
+- the code runs directly from this repo: after git pull, just switch the input method once more (PIMELauncher restarts the backend); no reinstall needed
+- updating PIME overwrites backends.json: run this script again after updating
+- user data is in %APPDATA%\\finite-monkime (uninstalling does not delete it); the log is %LOCALAPPDATA%\\finite-monkime\\pime.log
+- after the first install you may need to add 「有限猴子輸入法」 under 「設定 > 時間與語言 > 語言與地區 > 中文（台灣）> 語言選項 > 鍵盤」 (Windows Settings path, in Chinese)
 """
 
 from __future__ import annotations
@@ -56,22 +56,22 @@ def find_pime() -> Path | None:
 def python_exe() -> Path:
     exe = ROOT / ".venv" / "Scripts" / "python.exe"
     if not exe.exists():
-        sys.exit(f"找不到 {exe}：請先在 repo 執行 uv sync")
+        sys.exit(f"not found: {exe}; run uv sync in the repo first")
     return exe
 
 
-# ---- 需要系統管理員權限的步驟 ----
+# ---- Steps that need administrator rights ----
 
 
 def regsvr32(dll: Path, is64: bool, unregister: bool = False) -> None:
     windir = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    # 64 位元 Python 看到的 System32 就是真的 System32；32 位元 DLL 要用 SysWOW64 的 regsvr32
+    # a 64-bit Python sees the real System32; the 32-bit DLL needs SysWOW64's regsvr32
     exe = windir / ("System32" if is64 else "SysWOW64") / "regsvr32.exe"
     if not exe.exists():
         exe = windir / "System32" / "regsvr32.exe"
     args = [str(exe), "/s"] + (["/u"] if unregister else []) + [str(dll)]
     r = subprocess.run(args)
-    print(f"  regsvr32 {'/u ' if unregister else ''}{dll}：{'成功' if r.returncode == 0 else f'失敗（{r.returncode}）'}")
+    print(f"  regsvr32 {'/u ' if unregister else ''}{dll}: {'success' if r.returncode == 0 else f'failed ({r.returncode})'}")
 
 
 def reregister(pime: Path) -> None:
@@ -90,7 +90,7 @@ def elevated_install(pime: Path, python: Path) -> None:
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(SRC, dest)
-    print(f"  複製輸入法設定與圖示到 {dest}")
+    print(f"  copied input method settings and icons to {dest}")
 
     backends_path = pime / "backends.json"
     backup = pime / "backends.json.monkime-bak"
@@ -104,15 +104,15 @@ def elevated_install(pime: Path, python: Path) -> None:
         "params": "-X utf8 -m monkime.pime.server",
     })
     backends_path.write_text(json.dumps(backends, ensure_ascii=False, indent=4), encoding="utf-8")
-    print(f"  backends.json 加入後端：{python} -m monkime.pime.server")
+    print(f"  backends.json: added backend: {python} -m monkime.pime.server")
     reregister(pime)
 
 
 def replace_dll(pime: Path, src_dir: Path | None) -> None:
-    """換成 finite-monkime 版的 PIMETextService.dll（src_dir=None：換回原本的）。
+    """Replace with the finite-monkime PIMETextService.dll (src_dir=None: restore the original).
 
-    正在被程式載入的 DLL 不能覆蓋但可以改名：舊檔改名成 .old-<時間>，新檔複製進去。已經開著的程式要重開才會載入新版。
-    第一次換時把官方的 DLL 留成 .orig。
+    A DLL that a program has loaded cannot be overwritten but can be renamed: the old file is renamed to .old-<time> and the new one is copied in. Programs that are already open must be restarted to load the new version.
+    The first time, the official DLL is kept as .orig.
     """
     stamp = time.strftime("%Y%m%d%H%M%S")
     for arch, src_name in (("x64", "x64"), ("x86", "x86")):
@@ -120,9 +120,9 @@ def replace_dll(pime: Path, src_dir: Path | None) -> None:
         orig = dll.with_name("PIMETextService.dll.orig")
         src = (src_dir / src_name / "PIMETextService.dll") if src_dir else orig
         if not src.exists():
-            print(f"  略過 {arch}：找不到 {src}")
+            print(f"  skipped {arch}: not found: {src}")
             continue
-        for old in dll.parent.glob("PIMETextService.dll.old-*"):  # 上次換下來、現在沒人用的
+        for old in dll.parent.glob("PIMETextService.dll.old-*"):  # left over from the last swap, no longer in use
             try:
                 old.unlink()
             except OSError:
@@ -141,21 +141,21 @@ def elevated_uninstall(pime: Path) -> None:
     backends_path.write_text(
         json.dumps([b for b in backends if b.get("name") != BACKEND], ensure_ascii=False, indent=4), encoding="utf-8"
     )
-    print("  backends.json 移除 monkime 後端")
-    # 先在輸入法還找得到時取消註冊，再移除檔案、重新註冊其他輸入法
+    print("  backends.json: removed the monkime backend")
+    # unregister while the input method can still be found, then remove the files and re-register the other input methods
     for arch, is64 in (("x86", False), ("x64", True), ("arm64", True)):
         dll = pime / arch / "PIMETextService.dll"
         if dll.exists():
             regsvr32(dll, is64, unregister=True)
     shutil.rmtree(pime / BACKEND, ignore_errors=True)
-    print(f"  刪除 {pime / BACKEND}")
+    print(f"  deleted {pime / BACKEND}")
     for arch, is64 in (("x86", False), ("x64", True), ("arm64", True)):
         dll = pime / arch / "PIMETextService.dll"
         if dll.exists():
             regsvr32(dll, is64)
 
 
-# ---- 提權與重啟 ----
+# ---- Elevation and restart ----
 
 
 class SHELLEXECUTEINFOW(ctypes.Structure):
@@ -169,12 +169,12 @@ class SHELLEXECUTEINFOW(ctypes.Structure):
 
 
 def run_elevated(args: list[str], log: Path) -> int:
-    """用 UAC 執行自己（同一個 Python），等它結束；輸出寫到 log。"""
+    """Run ourselves (the same Python) via UAC and wait for it to finish; output is written to the log."""
     params = subprocess.list2cmdline([str(Path(__file__).resolve()), *args, "--log", str(log)])
     info = SHELLEXECUTEINFOW(cbSize=ctypes.sizeof(SHELLEXECUTEINFOW), fMask=0x40, lpVerb="runas",
                              lpFile=sys.executable, lpParameters=params, nShow=0)  # SEE_MASK_NOCLOSEPROCESS, SW_HIDE
     if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):
-        sys.exit("沒有取得系統管理員權限（UAC 被取消？）")
+        sys.exit("administrator rights were not obtained (UAC cancelled?)")
     ctypes.windll.kernel32.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
     code = wintypes.DWORD()
     ctypes.windll.kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
@@ -186,30 +186,30 @@ def restart_launcher(pime: Path) -> None:
     launcher = pime / "PIMELauncher.exe"
     subprocess.run([str(launcher), "/quit"], timeout=30)
     time.sleep(1.5)
-    # /quit 有時不會結束（看起來是舊的啟動器還在）：強制結束後再啟動
+    # /quit sometimes does not exit (it looks like an old launcher is still running): force it to exit before starting again
     subprocess.run(["taskkill", "/f", "/im", "PIMELauncher.exe"], capture_output=True)
     time.sleep(1)
-    # 透過檔案總管啟動：一定是一般使用者身分（即使這個腳本是用系統管理員身分執行的）
+    # start via File Explorer: always a normal user (even if this script was run as administrator)
     subprocess.run(["explorer.exe", str(launcher)])
-    print(f"  重啟 {launcher}")
+    print(f"  restarted {launcher}")
 
 
 def main() -> None:
-    # 終端機（Git Bash 等）用 UTF-8 顯示；Python 預設照系統字碼頁（Big5）輸出會變亂碼
+    # terminals (Git Bash etc.) display UTF-8; Python's default output uses the system code page (Big5) and would garble it
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--pime-dir", type=Path)
-    ap.add_argument("--dll", type=Path, help="同時安裝 finite-monkime 版的 PIME DLL（scripts/build_pime_dll.py 的輸出資料夾）")
-    ap.add_argument("--restore-dll", action="store_true", help="換回 PIME 原本的 DLL")
+    ap.add_argument("--dll", type=Path, help="also install the finite-monkime PIME DLL (the output folder of scripts/build_pime_dll.py)")
+    ap.add_argument("--restore-dll", action="store_true", help="switch back to PIME's original DLL")
     ap.add_argument("--elevated", choices=["install", "uninstall"], help=argparse.SUPPRESS)
     ap.add_argument("--python", type=Path, help=argparse.SUPPRESS)
     ap.add_argument("--log", type=Path, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
-    if args.elevated:  # 提權後的子行程
+    if args.elevated:  # child process after elevation
         with open(args.log, "w", encoding="utf-8") as f:
             sys.stdout = sys.stderr = f
             try:
@@ -228,7 +228,7 @@ def main() -> None:
 
     pime = args.pime_dir or find_pime()
     if pime is None:
-        sys.exit("找不到 PIME：請先安裝 https://github.com/EasyIME/PIME/releases（或用 --pime-dir 指定）")
+        sys.exit("PIME not found: install it first from https://github.com/EasyIME/PIME/releases (or specify it with --pime-dir)")
     print(f"PIME：{pime}")
     step = ["--elevated", "uninstall" if args.uninstall else "install", "--pime-dir", str(pime)]
     if not args.uninstall:
@@ -236,25 +236,25 @@ def main() -> None:
     if args.dll:
         dll_dir = args.dll.resolve()
         if not (dll_dir / "x64" / "PIMETextService.dll").exists():
-            sys.exit(f"{dll_dir} 裡沒有 x64/PIMETextService.dll：先執行 scripts/build_pime_dll.py")
+            sys.exit(f"{dll_dir} has no x64/PIMETextService.dll: run scripts/build_pime_dll.py first")
         step += ["--dll", str(dll_dir)]
     if args.restore_dll or args.uninstall:
         step += ["--restore-dll"]
     log = Path(os.environ.get("TEMP", ".")) / "monkime-install.log"
-    print("需要系統管理員權限：請在 UAC 視窗按「是」")
+    print("administrator rights are needed: press 「是」 (Yes) in the UAC window")
     code = run_elevated(step, log)
     if log.exists():
         print(log.read_text(encoding="utf-8").rstrip())
     if code != 0:
-        sys.exit(f"失敗（{code}），PIMELauncher 沒有重啟")
+        sys.exit(f"failed ({code}), PIMELauncher did not restart")
     restart_launcher(pime)
     if args.uninstall:
-        print("已移除。使用者資料保留在 %APPDATA%\\finite-monkime")
+        print("removed. User data is kept in %APPDATA%\\finite-monkime")
     else:
         if args.dll:
-            print("已換成 finite-monkime 版的 PIME DLL：已經開著的程式要重開才會用新外觀（換回原版：--restore-dll）")
-        print("完成。用 Win+空白 切換到「有限猴子輸入法」；如果清單裡沒有，到「設定 > 時間與語言 > 語言與地區 >"
-              " 中文（台灣）> 語言選項 > 鍵盤」加入。")
+            print("switched to the finite-monkime PIME DLL: programs that are already open must be restarted to use the new look (to switch back: --restore-dll)")
+        print("done. Switch to 「有限猴子輸入法」 with Win+Space; if it is not in the list, add it under 「設定 > 時間與語言 > 語言與地區 >"
+              " 中文（台灣）> 語言選項 > 鍵盤」.")
 
 
 if __name__ == "__main__":

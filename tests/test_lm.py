@@ -16,8 +16,8 @@ def _lm(tmp_path):
 def test_lm_bonus_only_for_seen_pairs(tmp_path):
     lm = _lm(tmp_path)
     seg = Segment(0, 3, "下班", "zh")
-    assert lm.adjust("在", seg) < 0  # 加分
-    assert lm.adjust("再", seg) == 0.0  # 沒見過：不扣分
+    assert lm.adjust("在", seg) < 0  # bonus
+    assert lm.adjust("再", seg) == 0.0  # never seen: no penalty
     assert lm.adjust("在", Segment(0, 3, "meeting", "en")) == 0.0
     assert lm.context("，") == "<s>" and lm.context(None) == "<s>"
 
@@ -36,7 +36,7 @@ def test_engine_uses_lm(tmp_path):
     d = Dictionary.load()
     e = Engine(d, EnglishLexicon.load(), lm=lm)
     plain = Engine(d, EnglishLexicon.load())
-    keys = "y94ru03"  # ㄗㄞˋ ㄐㄧㄢˋ：再見
+    keys = "y94ru03"  # ㄗㄞˋ ㄐㄧㄢˋ: 再見
     assert e.convert(keys)[0].cost <= plain.convert(keys)[0].cost
 
 
@@ -49,8 +49,8 @@ def test_session_predict_next(tmp_path):
     user = UserModel()
     s = Session(e, user)
     s.prev_context = "再"
-    assert s.predict_next()[0] == "見"  # 通用搭配
-    # 使用者自己的習慣優先
+    assert s.predict_next()[0] == "見"  # common collocation
+    # the user's own habit takes priority
     user.observe_commit([Segment(0, 3, "說", "zh")], manual={0}, prev="再")
     assert s.predict_next()[0] == "說"
     assert "見" in s.predict_next()

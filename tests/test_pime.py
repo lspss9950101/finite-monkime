@@ -1,4 +1,4 @@
-"""PIME 後端：用假的按鍵事件走 service 與 server 協定（不需要安裝 PIME）。"""
+"""PIME backend: runs the service and server protocol with fake key events (no PIME installation needed)."""
 
 import json
 
@@ -54,7 +54,7 @@ def char_ev(ch: str):
 
 
 def press(svc, e, up=False):
-    """照 PIME 的順序：filter 為真才呼叫 on；回傳 (是否吃掉, 回覆)。"""
+    """In PIME's order: on is called only when filter is true; returns (whether it was eaten, reply)."""
     kind = "KeyUp" if up else "KeyDown"
     r = svc.handle({"method": "filter" + kind, **e})
     if not r.get("return"):
@@ -88,7 +88,7 @@ def test_candidates_select(svc):
     type_keys(svc, "ji3ap")
     eaten, r = press(svc, ev(VK_DOWN))
     assert r["showCandidates"] and len(r["candidateList"]) >= 2
-    second = r["candidateList"][1].split("（")[0]  # 校正過的候選附讀音
+    second = r["candidateList"][1].split("（")[0]  # corrected candidate, with its reading attached
     _, r = press(svc, char_ev("2"))
     assert svc._window == "reading"
     assert r["compositionString"] == second
@@ -111,7 +111,7 @@ def test_shift_tap_toggles_english(svc):
     assert press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))[0] is False
     eaten, r = press(svc, ev(VK_SHIFT), up=True)
     assert eaten and r["showMessage"]["message"] == "英數"
-    assert press(svc, char_ev("a"))[0] is False  # 英數模式：交給程式
+    assert press(svc, char_ev("a"))[0] is False  # English mode: handed to the program
     press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
     press(svc, ev(VK_SHIFT), up=True)
     assert press(svc, char_ev("a"))[0] is True
@@ -136,12 +136,12 @@ def test_punctuation_goes_into_composition(svc):
 
 def test_shift_symbols_are_ascii_like_uppercase(svc):
     type_keys(svc, "ji3")
-    _, r = press(svc, ev(0xDE, '"', down=(VK_SHIFT,)))  # Shift+' 是引號，不是分號
+    _, r = press(svc, ev(0xDE, '"', down=(VK_SHIFT,)))  # Shift+' is a quote mark, not a semicolon
     assert r["compositionString"].endswith('"')
     _, r = press(svc, ev(VK_OEM_COMMA, "<", down=(VK_SHIFT,)))
     assert r["compositionString"].endswith("<")
     press(svc, ev(VK_ESCAPE))
-    assert press(svc, ev(0x31, "!", down=(VK_SHIFT,)))[0] is False  # 沒在組字：交給程式
+    assert press(svc, ev(0x31, "!", down=(VK_SHIFT,)))[0] is False  # not composing: handed to the program
 
 
 def test_alt_hold_pick(svc):
@@ -149,10 +149,10 @@ def test_alt_hold_pick(svc):
     before = svc.s.text
     eaten, r = press(svc, ev(VK_MENU, down=(VK_MENU,)))
     assert eaten and r["showCandidates"]
-    second = r["candidateList"][1].split("（")[0]  # 校正過的候選附讀音
+    second = r["candidateList"][1].split("（")[0]  # corrected candidate, with its reading attached
     _, r = press(svc, ev(VK_DOWN, down=(VK_MENU,)))
     assert r["candidateCursor"] == 1
-    eaten, r = press(svc, ev(VK_MENU), up=True)  # 放開：確定
+    eaten, r = press(svc, ev(VK_MENU), up=True)  # released: confirm
     assert eaten and svc._window == "reading"
     assert r["compositionString"] == second != before
 
@@ -167,7 +167,7 @@ def test_alt_tap_without_move_cancels(svc):
 def test_alt_lost_release_cancels_pick(svc):
     type_keys(svc, "ji3ap")
     press(svc, ev(VK_MENU, down=(VK_MENU,)))
-    _, r = press(svc, char_ev("u"))  # 沒收到 Alt 放開，Alt 也已經沒按著
+    _, r = press(svc, char_ev("u"))  # Alt release was not received; Alt is no longer held either
     assert not svc.s.picking and svc.s.keys.endswith("u")
 
 
@@ -176,7 +176,7 @@ def test_ctrl_backspace_undo_after_commit(svc):
     press(svc, ev(VK_RETURN))
     eaten, r = press(svc, ev(VK_BACK, down=(VK_CONTROL,)))
     assert eaten and "撤銷" in r["showMessage"]["message"]
-    assert press(svc, ev(VK_BACK, down=(VK_CONTROL,)))[0] is False  # 只能撤銷一次
+    assert press(svc, ev(VK_BACK, down=(VK_CONTROL,)))[0] is False  # can only undo once
 
 
 def test_composition_terminated_resets(svc):
@@ -198,7 +198,7 @@ def test_server_protocol(engine, tmp_path):
     out = server.handle_line(cid + "|" + json.dumps({"method": "onKeyDown", "seqNum": 99, **ev(VK_RETURN)}))
     body = json.loads(out.split("|", 2)[2])
     assert body["commitString"] == "我們" and body["seqNum"] == 99
-    # 送出後要存檔；close 時強制存
+    # save after commit; force a save on close
     server.handle_line(cid + "|" + json.dumps({"method": "close", "seqNum": 100}))
     assert UserStore(tmp_path / "user_model.sqlite").load().uni.data
 
@@ -220,19 +220,19 @@ def test_reading_shows_typed_bopomofo_and_english(svc):
     assert r["candidateList"] == ["ㄨㄛˇ ㄇㄣ"] and "setSelKeys" not in r
     press(svc, ev(VK_ESCAPE))
     r = type_keys(svc, "2k7meeting")
-    assert r["candidateList"] == ["meeting"]  # 只顯示目前分段，不會越打越長
+    assert r["candidateList"] == ["meeting"]  # shows only the current segment; it does not keep growing as you type
     _, r = press(svc, ev(VK_LEFT))
     assert r["candidateList"] == ["ㄉㄜ˙"]
 
 
 def test_reading_and_candidates_share_window(svc):
     type_keys(svc, "ji3ap")
-    _, r = press(svc, ev(VK_DOWN))  # 改成選字：換選字鍵、反白
+    _, r = press(svc, ev(VK_DOWN))  # switch to picking: change the pick key, highlight
     assert r["setSelKeys"] == "123456789" and r["customizeUI"]["candUseCursor"] is True
     assert len(r["candidateList"]) >= 2
-    _, r = press(svc, ev(VK_ESCAPE))  # 回到原始輸入
+    _, r = press(svc, ev(VK_ESCAPE))  # back to raw input
     assert r["candidateList"] == ["ㄨㄛˇ ㄇㄣ"] and r["setSelKeys"] == " "
-    _, r = press(svc, ev(VK_LEFT))  # 內容沒變：不重送
+    _, r = press(svc, ev(VK_LEFT))  # content unchanged: not resent
     assert "candidateList" not in r
     _, r = press(svc, ev(VK_RETURN))
     assert r["commitString"] and r["showCandidates"] is False
@@ -247,30 +247,30 @@ def test_hook_swaps_alt_for_f24(monkeypatch):
     h = althook.AltHook.__new__(althook.AltHook)
     h.should_intercept, h.describe, h.holding = (lambda: composing[0]), None, False
     D, U = althook.WM_SYSKEYDOWN, althook.WM_KEYUP
-    assert h._handle(0xA4, D) and h._handle(0xA4, D)  # 按下、自動重複都吃掉
-    assert not h._handle(0x31, althook.WM_KEYDOWN)  # 按住時的數字照常送出
+    assert h._handle(0xA4, D) and h._handle(0xA4, D)  # press and auto-repeat are both swallowed
+    assert not h._handle(0x31, althook.WM_KEYDOWN)  # digits while held are sent as usual
     assert h._handle(0xA4, U)
     assert sent == [(althook.VK_F24, False), (althook.VK_F24, True)]
     composing[0] = False
-    assert not h._handle(0xA4, D) and not h._handle(0xA4, U)  # 沒在組字：Alt 照常
+    assert not h._handle(0xA4, D) and not h._handle(0xA4, U)  # not composing: Alt as usual
     composing[0] = True
     sent.clear()
     h._handle(0xA4, D)
-    assert not h._handle(althook.VK_TAB, althook.WM_KEYDOWN)  # Alt+Tab：放開攔截並補送 Alt
+    assert not h._handle(althook.VK_TAB, althook.WM_KEYDOWN)  # Alt+Tab: stop intercepting on release and send Alt afterward
     assert sent == [(althook.VK_F24, False), (althook.VK_F24, True), (althook.VK_MENU, False)]
     assert not h._handle(0xA4, U)
 
 
 def test_ctrl_punctuation(svc):
     comma = ev(0xBC, down=(VK_CONTROL,))
-    eaten, r = press(svc, comma)  # 沒在組字也收：開始組字
+    eaten, r = press(svc, comma)  # received even when not composing: starts composing
     assert eaten and r["compositionString"] == "，"
     type_keys(svc, "ji3")
     eaten, r = press(svc, ev(0xDB, down=(VK_CONTROL, VK_SHIFT)))
     assert eaten and r["compositionString"].endswith("『")
     eaten, r = press(svc, ev(0x31, down=(VK_CONTROL, VK_SHIFT)))
     assert r["compositionString"].endswith("！")
-    assert press(svc, ev(0x43, down=(VK_CONTROL,)))[0] is False  # Ctrl+C 照常交給程式
+    assert press(svc, ev(0x43, down=(VK_CONTROL,)))[0] is False  # Ctrl+C is passed to the program as usual
 
 
 def test_ctrl_punctuation_off_in_english_and_setting(svc):
@@ -286,12 +286,12 @@ def test_ctrl_punctuation_off_in_english_and_setting(svc):
 
 def test_composition_highlight_marks_selecting_segment(svc):
     r = type_keys(svc, "ji3ap")
-    assert r["compositionHighlight"] == [0, 2]  # 一般打字也標目前分段
+    assert r["compositionHighlight"] == [0, 2]  # ordinary typing also highlights the current segment
     _, r = press(svc, ev(VK_DOWN))
-    assert r["compositionHighlight"] == [0, 2]  # 「我們」整段在選字
+    assert r["compositionHighlight"] == [0, 2]  # "我們" all selected in the candidate list
     press(svc, ev(VK_ESCAPE))
     r = type_keys(svc, "ru8")  # 我們家
-    _, r = press(svc, ev(VK_LEFT))  # 移到前一段
+    _, r = press(svc, ev(VK_LEFT))  # move to the previous segment
     start, end = r["compositionHighlight"]
     assert 0 <= start < end <= len(r["compositionString"]) and end < len(r["compositionString"])
 
@@ -303,17 +303,17 @@ def test_settings_file_applies_and_validates(tmp_path):
 
     st = Settings()
     f = SettingsFile(tmp_path / "settings.json", st)
-    assert f.refresh(force=True)  # 沒有檔案：寫入預設值並套用
+    assert f.refresh(force=True)  # no file: write the defaults and apply them
     assert _json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["accent_color"] == "#279165"
     (tmp_path / "settings.json").write_text(
         _json.dumps({"font_size": 14, "accent_color": "#123abc", "theme": "dark", "sel_keys": "asdf", "bad": 1,
                      "show_reading": "yes"}), encoding="utf-8")
     import os
 
-    os.utime(tmp_path / "settings.json", (1, 1))  # 讓 mtime 一定不同
+    os.utime(tmp_path / "settings.json", (1, 1))  # make the mtime certainly different
     assert f.refresh(force=True)
     assert (st.font_size, st.accent_color, st.theme, st.sel_keys) == (14, "#123abc", "dark", "asdf")
-    assert st.show_reading is True  # 格式不對：用預設
+    assert st.show_reading is True  # bad format: use the defaults
     sty = st.ui()["candStyle"]
     assert sty["light"]["accent"] == "#123abc" and sty["theme"] == "dark"
 
@@ -332,19 +332,19 @@ def test_settings_change_resends_ui(engine):
 
 
 def test_mode_button_sends_no_session_dependent_reply(svc):
-    # 點語言列按鈕時 PIME 沒有編輯工作階段：不能有 showMessage / commitString（官方 DLL 會當掉）
+    # when the language-bar button is clicked, PIME has no edit session: no showMessage / commitString allowed (the official DLL crashes)
     r = svc.handle({"method": "onCommand", "id": 1, "type": 0})
     assert "showMessage" not in r and "commitString" not in r and svc.english
-    assert press(svc, char_ev("x"))[0] is False  # 英數模式不組字
+    assert press(svc, char_ev("x"))[0] is False  # English mode does not compose
     svc.handle({"method": "onCommand", "id": 1, "type": 0})
     type_keys(svc, "ji3")
     r = svc.handle({"method": "onCommand", "id": 1, "type": 0})
-    assert "commitString" not in r and not svc.english and svc.composing  # 組字中不切換
+    assert "commitString" not in r and not svc.english and svc.composing  # no switching while composing
 
 
 def test_highlight_always_marks_current_segment_and_caret_follows(svc):
     r = type_keys(svc, "ji3")
-    assert r["compositionHighlight"] == [0, 1]  # 剛打的字也標
+    assert r["compositionHighlight"] == [0, 1]  # the character just typed is highlighted too
     r = type_keys(svc, "ru0 ")
     _, r = press(svc, ev(VK_LEFT))
     assert r["compositionCursor"] < len(r["compositionString"])
@@ -365,12 +365,12 @@ def test_mode_remembered_per_app(engine, tmp_path):
 
     svc = new()
     assert not svc.english
-    svc.handle({"method": "onCommand", "id": 1, "type": 0})  # 在終端機切到英數
+    svc.handle({"method": "onCommand", "id": 1, "type": 0})  # switch to English in the terminal
     assert svc.english
-    assert ModeMemory(tmp_path / "app_modes.json").get("windowsterminal.exe") is True  # 有存檔
-    assert new().english  # 下次在終端機從英數開始
+    assert ModeMemory(tmp_path / "app_modes.json").get("windowsterminal.exe") is True  # saved
+    assert new().english  # next time in the terminal, start in English
     app[0] = "discord.exe"
-    assert not new().english  # 別的程式不受影響
+    assert not new().english  # other programs are unaffected
 
 
 def test_style_overrides_merge_into_defaults(tmp_path):
@@ -385,20 +385,20 @@ def test_style_overrides_merge_into_defaults(tmp_path):
     assert f.refresh(force=True)
     sty = st.ui()["candStyle"]
     assert sty["radius"] == 8 and sty["light"]["compBg"] is None
-    assert sty["light"]["targetBg"] == "#279165" and sty["padX"] == 10  # 其他維持預設
+    assert sty["light"]["targetBg"] == "#279165" and sty["padX"] == 10  # others stay at defaults
     ref = _json.loads((tmp_path / "settings.reference.json").read_text(encoding="utf-8"))
     assert ref["style"]["radius"] == 8
 
 
 def test_shift_arrows_select_range_from_anchor(svc):
-    """Shift+←／→：插入點前的字是一端，第一下先縮成那個字，再往左包；反白蓋住整個範圍（可以跨好幾個分段）。"""
+    """Shift+←／→: the character before the insertion point is one end; the first press shrinks to that character, then extends left; the highlight covers the whole range (it can span several segments)."""
     type_keys(svc, "5k4ru8 2u042k7")  # 這家電的
-    press(svc, ev(VK_LEFT))  # 插入點在「家電」後面
+    press(svc, ev(VK_LEFT))  # the insertion point is after "家電"
     _, r = press(svc, ev(VK_LEFT, down=(VK_SHIFT,)))
-    assert r["compositionHighlight"] == [2, 3]  # 只剩「電」
+    assert r["compositionHighlight"] == [2, 3]  # only "電" is left
     for _ in range(2):
         _, r = press(svc, ev(VK_LEFT, down=(VK_SHIFT,)))
-    assert r["compositionHighlight"] == [0, 3]  # 這家電（不是一個詞）
+    assert r["compositionHighlight"] == [0, 3]  # 這家電 (not one word)
     assert r["compositionString"].endswith("的")
     _, r = press(svc, ev(VK_DOWN))
     assert r["showCandidates"] and "這家店" in r["candidateList"]

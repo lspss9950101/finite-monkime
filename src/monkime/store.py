@@ -1,15 +1,15 @@
-"""使用者模型的 SQLite 儲存：只寫有變動的項目（不像整份 JSON 每次重寫，檔案變大也不會拖慢打字）。
+"""SQLite storage for the user model: only the items that changed are written (unlike rewriting the whole JSON each time, a growing file does not slow down typing).
 
-解碼時查的是記憶體裡的 UserModel（照舊）；這裡只負責載入與存檔。
-- cells：所有 Decayed 計數表的格子 (表, 鍵, 程式, 情境) -> (值, 上次更新時鐘)。鍵是 JSON（tuple 存成 list）
-- meta：時鐘、學習參數、使用者新詞、候選新詞等小資料（JSON，每次存檔整筆覆寫）
-- history：學習紀錄（設定 learn_history 開著時才有；history.py），保留 30 天
-- 存檔用交易：當機不會寫壞；WAL 模式讓設定視窗等其他行程可以同時讀
-- 備份在 backups/：每天第一次存檔前一份（保留最近 7 天，再往前每週留一份、保留 4 週）；
-  匯入、還原、重設之前另留一份（pre-*，保留最近 5 份）
-- 第一次用時，舊的 user_model.json 自動轉移（原檔改名留著）
+Decoding reads the in-memory UserModel (unchanged); this module only handles loading and saving.
+- cells: every cell of every Decayed count table (table, key, app, context) -> (value, last-update clock). The key is JSON (tuples are stored as lists)
+- meta: the clock, learning parameters, the user's new words, candidate new words, and other small data (JSON; the whole record is overwritten on each save)
+- history: learning history (present only when the learn_history setting is on; history.py), kept for 30 days
+- saving uses transactions, so a crash does not corrupt anything; WAL mode lets other processes such as the settings window read at the same time
+- backups in backups/: one before the first save of each day (the last 7 days are kept; before that, one per week for 4 weeks);
+  one more before an import, restore, or reset (pre-*, the last 5 are kept)
+- on first use, the old user_model.json is migrated automatically (the original file is renamed and kept)
 
-UserModel.to_json／from_json 仍保留，給匯出、匯入用。
+UserModel.to_json / from_json are kept for export and import.
 """
 
 from __future__ import annotations
@@ -55,10 +55,10 @@ def _key(k: object) -> str:
 class UserStore:
     def __init__(self, path: str | Path, read_only: bool = False):
         self.path = Path(path)
-        self.read_only = read_only  # 讀備份用：不改檔案（連 WAL 標記都不寫）
+        self.read_only = read_only  # for reading a backup: never modifies the file (not even the WAL marker)
         self.db: sqlite3.Connection | None = None
 
-    # ---- 連線 ----
+    # ---- Connection ----
 
     def _open(self) -> sqlite3.Connection:
         if self.db is None and self.read_only:
@@ -71,7 +71,7 @@ class UserStore:
                 db.execute("PRAGMA synchronous=NORMAL")
                 db.executescript(_SCHEMA)
             except sqlite3.DatabaseError:
-                db.close()  # 壞檔：不要留著連線（Windows 上會鎖住檔案，搬不走）
+                db.close()  # do not keep the connection open (on Windows it locks the file, so it cannot be moved)
                 raise
             self.db = db
         return self.db
@@ -81,14 +81,14 @@ class UserStore:
             self.db.close()
             self.db = None
 
-    # ---- 載入 ----
+    # ---- Loading ----
 
     def load(self) -> UserModel | None:
-        """讀出使用者模型；資料庫還沒有資料時回傳 None。"""
+        """Read the user model; returns None if the database has no data yet."""
         db = self._open()
         try:
             rows = list(db.execute("SELECT name, value FROM meta"))
-        except sqlite3.OperationalError:  # 唯讀開的檔案沒有表（不是我們的備份）
+        except sqlite3.OperationalError:  # the file opened read-only has no tables (it is not one of our backups)
             return None
         meta = {name: json.loads(value) for name, value in rows}
         if "clock" not in meta:
@@ -117,13 +117,13 @@ class UserStore:
             getattr(m, name).dirty.clear()
         return m
 
-    # ---- 存檔 ----
+    # ---- Saving ----
 
     def save(self, m: UserModel, full: bool = False) -> int:
-        """寫入變動的格子（full=True 全部重寫，用於轉移與匯入）；回傳寫了幾個鍵。"""
+        """Write the changed cells (full=True rewrites all of them, used for migration and import); returns the number of keys written."""
         db = self._open()
         written = 0
-        with db:  # 交易
+        with db:  # transaction
             if full:
                 db.execute("DELETE FROM cells")
             for name in TABLE_NAMES:
@@ -168,15 +168,15 @@ class UserStore:
             db.execute("DELETE FROM history WHERE time < ?", (time.time() - KEEP_DAYS * 86400,))
         return written
 
-    # ---- 學習紀錄（history.py）----
+    # ---- Learning history (history.py) ----
 
     def history(self, limit: int = 300) -> list[dict]:
-        """最近的學習紀錄（新的在前）。"""
+        """Recent learning history (newest first)."""
         try:
             rows = self._open().execute(
                 "SELECT id, time, app, items, words, undone FROM history ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
-        except sqlite3.OperationalError:  # 唯讀開的舊檔沒有這個表
+        except sqlite3.OperationalError:  # an old read-only file without this table
             return []
         return [{"id": i, "time": t, "app": a, "items": json.loads(it), "words": json.loads(w), "undone": bool(u)}
                 for i, t, a, it, w, u in rows]
@@ -193,31 +193,31 @@ class UserStore:
             db.execute("DELETE FROM history")
 
     def backup(self, dest: str | Path) -> None:
-        """一致的快照（sqlite backup API；寫入中也安全）。"""
+        """A consistent snapshot (sqlite backup API; safe even while writing)."""
         dest = Path(dest)
         tmp = dest.with_suffix(".tmp")
         target = sqlite3.connect(tmp)
         try:
             self._open().backup(target)
-            target.execute("PRAGMA journal_mode=DELETE")  # 備份是單一檔案（可以直接複製、唯讀開啟）
+            target.execute("PRAGMA journal_mode=DELETE")  # the backup is a single file (can be copied directly and opened read-only)
         finally:
             target.close()
         tmp.replace(dest)
 
-    # ---- 備份（輪替）----
+    # ---- Backups (rotation) ----
 
     @property
     def backup_dir(self) -> Path:
         return self.path.parent / "backups"
 
     def backups(self) -> list[Path]:
-        """所有備份，新的在前。"""
+        """All backups, newest first."""
         if not self.backup_dir.exists():
             return []
         return sorted(self.backup_dir.glob("*.sqlite"), key=lambda p: p.stat().st_mtime, reverse=True)
 
     def daily_backup(self, today: date | None = None) -> Path | None:
-        """今天還沒備份就備份一份，然後輪替；回傳新備份（今天已經有就 None）。"""
+        """Back up today if there is no backup yet, then rotate; returns the new backup (None if today already has one)."""
         today = today or date.today()
         dest = self.backup_dir / f"daily-{today.isoformat()}.sqlite"
         if dest.exists():
@@ -228,7 +228,7 @@ class UserStore:
         return dest
 
     def snapshot(self, reason: str) -> Path:
-        """匯入、還原、重設之前留一份（不算在每日備份裡）。"""
+        """Keep a copy before an import, restore, or reset (not counted in the daily backups)."""
         self.backup_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
         dest = self.backup_dir / f"pre-{reason}-{stamp}.sqlite"
@@ -237,7 +237,7 @@ class UserStore:
         return dest
 
     def rotate(self) -> list[Path]:
-        """每日備份：最近 KEEP_DAILY 份全留，更早的每個 ISO 週留最新一份、最多 KEEP_WEEKLY 週；pre-* 留最近 KEEP_PRE 份。"""
+        """Daily backups: keep all of the last KEEP_DAILY; for older ones keep the newest per ISO week, up to KEEP_WEEKLY weeks; keep the last KEEP_PRE pre-* backups."""
         removed = []
         daily = []
         for p in self.backup_dir.glob("daily-*.sqlite"):
@@ -262,10 +262,10 @@ class UserStore:
 
 
 def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> tuple[UserStore, UserModel]:
-    """開資料庫並讀出使用者模型。
+    """Open the database and read the user model.
 
-    - 資料庫還沒有資料、但有舊的 user_model.json：轉移後把舊檔改名成 .migrated.json
-    - 資料庫壞掉：留一份 .broken-<時間>.sqlite 給使用者檢查，改用最新的可用備份（都沒有就從空白開始）
+    - The database has no data yet but an old user_model.json exists: migrate it, then rename the old file to .migrated.json
+    - The database is corrupt: keep a .broken-<time>.sqlite copy for the user to inspect, and use the newest usable backup instead (if there is none, start from empty)
     """
     path = Path(path)
     store = UserStore(path)
@@ -277,29 +277,29 @@ def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> 
             Path(str(path) + side).unlink(missing_ok=True)
         bad = path.with_name(f"{path.stem}.broken-{int(time.time())}.sqlite")
         shutil.move(path, bad)
-        log.exception("使用者資料庫讀取失敗，已移到 %s", bad)
+        log.exception("User database failed to load; moved it to %s", bad)
         model = None
         for bak in store.backups():
             try:
                 shutil.copy2(bak, path)
                 model = store.load()
-                log.warning("已從備份 %s 還原", bak.name)
+                log.warning("Restored from backup %s", bak.name)
                 break
             except sqlite3.DatabaseError:
                 store.close()
                 path.unlink(missing_ok=True)
-                log.exception("備份 %s 也讀不了", bak.name)
+                log.exception("Backup %s also cannot be read", bak.name)
         if model is None:
-            log.error("沒有可用的備份，從空白開始")
+            log.error("No usable backup; starting from empty")
     if model is None and legacy_json is not None and Path(legacy_json).exists():
         legacy = Path(legacy_json)
         try:
             model = UserModel.load(legacy)
             store.save(model, full=True)
             legacy.replace(legacy.with_name(legacy.stem + ".migrated.json"))
-            log.info("已把 %s 轉移到 %s", legacy, path)
+            log.info("Migrated %s to %s", legacy, path)
         except Exception:
-            log.exception("舊的使用者模型讀取失敗，從空白開始（原檔保留）")
+            log.exception("Failed to read the old user model; starting from empty (original file kept)")
             model = None
     if model is None:
         model = UserModel()
@@ -307,7 +307,7 @@ def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> 
 
 
 def load_file(path: str | Path) -> UserModel:
-    """讀一個備份檔或匯出的 JSON（不修改它）。"""
+    """Read a backup file or an exported JSON (does not modify it)."""
     path = Path(path)
     if path.suffix.lower() == ".json":
         return UserModel.load(path)

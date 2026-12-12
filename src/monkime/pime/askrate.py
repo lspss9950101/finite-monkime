@@ -1,14 +1,14 @@
-"""自動提問：剛剛那句出了嚴重問題時，在游標旁問「影響大嗎？」（F1 很卡、F2 還好、F3 這類別再問）。
+"""Automatic question: when the sentence just typed had a serious problem, ask next to the cursor "Does it matter much?" (F1 = very laggy, F2 = fine, F3 = do not ask about this kind again).
 
-決定要不要問：
-1. 嚴重程度：這句的問題（typinglog.Report.problems）各有權重，加總 ≥ THRESHOLD 才考慮；
-   沒有個別問題但改了很多次（≥ 4）也算一類（many_edits）
-2. 這類問題還不確定使用者的感受才問：回答過 ≥ 3 次且很一致（Beta 後驗的「很卡」比例 > 0.75 或 < 0.25），
-   或回答過 ≥ 8 次，就不再問；按 F3 的類別永遠不問
-3. 頻率：一開始幾乎每次都問（rate = 1），每次回答 × 0.85、每次沒回答 × 0.6，最低 0.08；
-   兩次提問至少間隔 60 秒 / rate（一開始 1 分鐘，最低頻率時約 12 分鐘），一天最多 DAILY_MAX 次
+Deciding whether to ask:
+1. Severity: the problems in the sentence (typinglog.Report.problems) each have a weight; only considered when the total is ≥ THRESHOLD;
+   a sentence with no single problem but many edits (≥ 4) also counts as a kind (many_edits)
+2. Ask only while the user's feeling about this kind is still unclear: answered ≥ 3 times and very consistently (the Beta-posterior share of "laggy" > 0.75 or < 0.25),
+   or answered ≥ 8 times, then stop asking; a kind that got F3 is never asked
+3. Frequency: at first it asks almost every time (rate = 1); each answer × 0.85, each unanswered question × 0.6, minimum 0.08;
+   two questions are at least 60 seconds / rate apart (1 minute at first, about 12 minutes at the lowest rate), at most DAILY_MAX per day
 
-回答存在 typing_log.sqlite 的 ratings（分析報告用來調整各類問題的優先順序），狀態存在 kv。
+Answers are stored in the ratings table of typing_log.sqlite (the analysis report uses them to order the kinds of problems); the state is stored in kv.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ WEIGHTS = {
 THRESHOLD = 2.0
 MANY_EDITS = 4
 DAILY_MAX = 6
-TIMEOUT = 10.0  # 提問顯示幾秒；過了或按了別的鍵算沒回答
+TIMEOUT = 10.0  # how many seconds the question stays up; after that, or if another key is pressed, it counts as no answer
 RATE_MIN = 0.08
 ANSWER_DECAY, IGNORE_DECAY = 0.85, 0.6
 BASE_GAP = 60.0
@@ -44,11 +44,11 @@ class Question:
     sig: str
     text: str
     asked_at: float
-    replies: dict | None = None  # 回答後顯示的話（answer -> 文字）；None 用感受提問的預設
+    replies: dict | None = None  # text shown after an answer (answer -> text); None uses the default wording of the feeling question
 
 
 def describe(kind: str, s: dict, edits: int) -> str:
-    """問句前半：剛剛發生了什麼（越短越好，顯示在游標旁）。"""
+    """First half of the question: what just happened (as short as possible; shown next to the cursor)."""
     if kind in ("retype_unknown", "retype_known"):
         return f"「{s.get('final', '')}」要刪掉重打（{s.get('typed')}→{s.get('fixed')}）"
     if kind == "resegment":
@@ -74,7 +74,7 @@ class AskPolicy:
         self.rng = rng or random.Random()
         self.clock = clock
 
-    # ---- 狀態 ----
+    # ---- State ----
 
     def _global(self) -> dict:
         g = self.log.get_state("ask")
@@ -93,7 +93,7 @@ class AskPolicy:
         return k
 
     def settled(self, kind: str) -> bool:
-        """這類問題已經知道使用者的感受（或叫我們別問）。"""
+        """The feeling about this kind of problem is already known (or we were told not to ask)."""
         k = self._kind(kind)
         if k["muted"]:
             return True
@@ -101,10 +101,10 @@ class AskPolicy:
         p = (k["bad"] + 1) / (n + 2)
         return n >= 8 or (n >= 3 and (p > 0.75 or p < 0.25))
 
-    # ---- 決定 ----
+    # ---- Decision ----
 
     def topic(self, rep: Report) -> tuple[str, str, dict] | None:
-        """這句最值得問的問題 (kind, sig, sample)；不夠嚴重回傳 None。"""
+        """The most worth-asking problem of this sentence (kind, sig, sample); returns None if none is serious enough."""
         cands = [(WEIGHTS.get(p["kind"], 1.0), p["kind"], p["sig"], p.get("sample") or {}) for p in rep.problems]
         edits = edits_of(rep)
         if edits >= MANY_EDITS:
@@ -140,7 +140,7 @@ class AskPolicy:
         return Question(kind, sig, text, now)
 
     def answer(self, q: Question, answer: str) -> None:
-        """answer：bad（F1）、ok（F2）、mute（F3）、ignored（沒回答）。"""
+        """answer: bad (F1), ok (F2), mute (F3), ignored (no answer)."""
         g = self._global()
         k = self._kind(q.kind)
         if answer == "ignored":

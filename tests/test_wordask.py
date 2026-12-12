@@ -1,4 +1,4 @@
-"""沒見過的英文字：第二次送出時問要不要記住。"""
+"""An unseen English word: asks whether to remember it on the second commit."""
 
 import sys
 from pathlib import Path
@@ -20,35 +20,35 @@ def engine() -> Engine:
 def test_unknown_words(engine):
     wa = WordAsk(UserModel(), engine)
     assert wa.unknown("Zorbex") and wa.unknown("monkime")
-    assert not wa.unknown("the") and not wa.unknown("json")  # 認得的字
-    assert not wa.unknown("teh")  # 像打錯：走拼字提示
-    assert not wa.unknown("ab") and not wa.unknown("x2")  # 太短
+    assert not wa.unknown("the") and not wa.unknown("json")  # recognized words
+    assert not wa.unknown("teh")  # looks like a typo: goes to the spelling hint
+    assert not wa.unknown("ab") and not wa.unknown("x2")  # too short
 
 
 def test_ask_on_second_time_and_answers(engine):
     t = [1000.0]
     u = UserModel()
     wa = WordAsk(u, engine, clock=lambda: t[0])
-    assert wa.consider(["Zorbex"]) is None  # 第一次只記次數
+    assert wa.consider(["Zorbex"]) is None  # the first time only counts occurrences
     q = wa.consider(["Zorbex", "the"])
     assert q is not None and q.sig == "Zorbex" and "F1 記住" in q.text
     wa.answer(q, "bad")
     assert "zorbex" in u.en_words and not wa.unknown("Zorbex")
-    # 說不用：不再問這個字
+    # said no: do not ask about this word again
     wa.consider(["Quuxly"])
     t[0] += 100
     q = wa.consider(["Quuxly"])
     wa.answer(q, "ok")
     t[0] += 100
     assert wa.consider(["Quuxly"]) is None and wa.consider(["Quuxly"]) is None
-    # 間隔太短不問（次數照記，下次再問）
+    # too soon to ask (counts are still recorded; asked next time)
     wa.consider(["Frobnic"])
     assert wa.consider(["Frobnic"]) is not None
     wa.consider(["Plorbit"])
     assert wa.consider(["Plorbit"]) is None
     t[0] += 100
     assert wa.consider(["Plorbit"]) is not None
-    # F3：以後都不問
+    # F3: do not ask again from now on
     wa.answer(wa.consider(["Plorbit"]) or q, "mute")
     t[0] += 100
     wa.consider(["Snarfle"])
@@ -82,7 +82,7 @@ def test_ask_word_in_service(engine):
         _, r = press(svc, ev(VK_RETURN))
         assert r["commitString"] == "Zorbex"
     assert "記住英文字「Zorbex」" in r["showMessage"]["message"]
-    eaten, r = press(svc, ev(0x70))  # F1 記住
+    eaten, r = press(svc, ev(0x70))  # F1 remember
     assert eaten and r["showMessage"]["message"] == "記住了"
     assert "zorbex" in shared.user.en_words and "zorbex" in engine.project_words
     server.settings.ask_words = False

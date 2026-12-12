@@ -1,17 +1,16 @@
-"""打錯／漏打校正：鍵盤相鄰、模糊音、漏打、多打、順序顛倒、聲調打錯。
+"""Typo and dropped-key correction: keyboard neighbors, fuzzy sounds, dropped keys, extra keys, swapped order, wrong tones.
 
-合法音節只有約 400 個，所以預先算好「每個音節差一個錯誤的所有打法」：
-    打出來的符號串 -> [(想打的音節, 成本, 錯誤描述)]
-引擎遇到按鍵片段時查這張表，產生「校正音節」邊。
+There are only about 400 legal syllables, so for each one we precompute every way of typing it with one error:
+    typed symbol string -> [(intended syllable, cost, error description)]
+The engine looks this table up when it sees a key segment, and creates "corrected syllable" edges.
 
-錯誤描述（也是學習使用者錯誤習慣的單位）：
-- ("sub", 想打的符號, 打成的符號)：按到隔壁鍵或模糊音
-- ("del", 漏掉的符號, "")
-- ("ins", "", 多打的符號)
-- ("swap", 想打的兩個符號, "")：相鄰兩個符號順序顛倒
-- ("over", 想打的符號, 先打錯的符號)：同一格（聲母／介音／韻母）先打錯再打對。傳統注音會直接覆蓋，
-  這裡不覆蓋（「ㄅㄆ」也可能是簡拼），當成打錯讓引擎校正
-- ("tone", 想打的聲調, 打成的聲調)
+Error descriptions (also the unit used to learn the user's error habits):
+- ("sub", intended symbol, typed symbol): pressed a neighboring key, or a fuzzy sound
+- ("del", dropped symbol, "")
+- ("ins", "", extra symbol)
+- ("swap", the two intended symbols, ""): two adjacent symbols typed in the wrong order
+- ("over", intended symbol, symbol typed first by mistake): a symbol from the same slot (initial / medial / final) was typed before the right one. Traditional Bopomofo would overwrite directly; here it does not overwrite ("ㄅㄆ" may also be an abbreviated input), it is treated as a typo for the engine to correct
+- ("tone", intended tone, typed tone)
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ from .bopomofo import KEY_TO_SYMBOL, SYMBOL_TO_KEY, TONE_TO_KEY
 
 TypoDesc = tuple[str, str, str]
 
-# 注音的三格：同一格連打兩個符號就是「覆蓋」
+# The three slots of Bopomofo: typing two symbols from the same slot counts as an overwrite
 SLOTS = (set("ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ"), set("ㄧㄨㄩ"), set("ㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ"))
 
 
@@ -36,9 +35,9 @@ def same_slot(ch: str) -> set[str]:
     return set()
 
 def canonical_order(symbols: str) -> str | None:
-    """把一個音節的符號照「聲母、介音、韻母」排好（ㄨㄓ -> ㄓㄨ）；同一格有兩個、或有不認得的符號就 None。
+    """Sort one syllable's symbols into initial, medial, final order (ㄨㄓ -> ㄓㄨ). Returns None if one slot gets two symbols or a symbol is not recognized.
 
-    一般注音輸入法照格子放符號，打的順序不重要；引擎用這個讓亂序的打法也能轉（見 EngineConfig.order_free）。
+    Traditional Bopomofo input places symbols by slot, so the typing order does not matter; the engine uses this so that out-of-order typing also converts (see EngineConfig.order_free).
     """
     slots: list[str | None] = [None, None, None]
     for ch in symbols:
@@ -53,7 +52,7 @@ def canonical_order(symbols: str) -> str | None:
     return "".join(c for c in slots if c)
 
 
-# 大千鍵盤的實體位置（列, 水平位置）；各列的錯位近似一般鍵盤
+# Physical positions of the Dachen keyboard (row, horizontal offset); each row's stagger approximates a standard keyboard
 _ROWS = [
     ("1234567890-", 0.0),
     ("qwertyuiop", 0.5),
@@ -64,7 +63,7 @@ _POS = {k: (r, i + off) for r, (keys, off) in enumerate(_ROWS) for i, k in enume
 
 
 def key_neighbors(key: str) -> set[str]:
-    """實體鍵盤上相鄰的鍵（同列左右、上下列水平距離 < 1）。"""
+    """Keys physically adjacent on the keyboard (left and right in the same row, or in the rows above and below at a horizontal distance < 1)."""
     if key not in _POS:
         return set()
     r, x = _POS[key]
@@ -81,10 +80,10 @@ def symbol_neighbors(sym: str) -> set[str]:
     return {KEY_TO_SYMBOL[k] for k in key_neighbors(SYMBOL_TO_KEY[sym]) if k in KEY_TO_SYMBOL}
 
 
-# 台灣口音常見的模糊音（雙向）
+# Fuzzy sound pairs common in Taiwanese accents (both directions)
 FUZZY_PAIRS = [("ㄣ", "ㄥ"), ("ㄓ", "ㄗ"), ("ㄔ", "ㄘ"), ("ㄕ", "ㄙ"), ("ㄈ", "ㄏ"), ("ㄌ", "ㄋ"), ("ㄢ", "ㄤ")]
 FUZZY: dict[str, set[str]] = {}
-# 設定頁的細項開關：錯法（鍵 → 名稱、例子）
+# Settings page toggles for each item: error kinds (key -> name, examples)
 TYPO_KINDS = {
     "neighbor": ("按到隔壁鍵", "ㄨ 按成旁邊的 ㄧ"),
     "delete": ("漏打一個注音", "ㄨㄛˇ 打成 ㄨˇ"),
@@ -103,24 +102,24 @@ TONE_KEYS = {1: " ", 2: "6", 3: "3", 4: "4", 5: "7"}
 
 @dataclass(slots=True)
 class TypoConfig:
-    neighbor: float = 4.0  # 按到隔壁鍵
-    fuzzy: float = 2.5  # 模糊音
-    delete: float = 4.5  # 漏打一個符號
-    insert: float = 4.5  # 多打一個符號
-    swap: float = 4.0  # 相鄰順序顛倒
-    tone: float = 3.0  # 聲調打錯
-    overwrite: float = 2.0  # 同一格先打錯再打對（傳統注音的覆蓋）
-    # 被蓋掉的是 ㄓㄔㄕㄖㄗㄘㄙ：它們自己就是一個字（吃、是、四…），沒打聲調時「ㄔㄈㄢ」多半是「吃飯」不是打錯
+    neighbor: float = 4.0  # pressed a neighboring key
+    fuzzy: float = 2.5  # fuzzy sound
+    delete: float = 4.5  # dropped one symbol
+    insert: float = 4.5  # extra symbol
+    swap: float = 4.0  # adjacent symbols swapped
+    tone: float = 3.0  # wrong tone
+    overwrite: float = 2.0  # same slot typed wrong before right (overwrite in traditional Bopomofo)
+    # The overwritten ones are ㄓㄔㄕㄖㄗㄘㄙ: each is a complete syllable on its own (吃, 是, 四 ...). With no tone typed, "ㄔㄈㄢ" is more likely 「吃飯」 than a typo
     overwrite_syllable: float = 6.0
-    off: frozenset = frozenset()  # 關掉的錯法（TYPO_KINDS 的鍵；設定 typo_off）
-    fuzzy_off: frozenset = frozenset()  # 關掉的模糊音（"ㄣㄥ" 這樣的兩個符號；設定 fuzzy_off）
-    max_per_typed: int = 8  # 同一種錯誤打法最多保留幾個可能的音節
-    per_kind: int = 2  # 另外每種錯法再保留最常見的幾個
+    off: frozenset = frozenset()  # disabled error kinds (keys of TYPO_KINDS; setting typo_off)
+    fuzzy_off: frozenset = frozenset()  # disabled fuzzy sounds (two symbols such as "ㄣㄥ"; setting fuzzy_off)
+    max_per_typed: int = 8  # at most how many possible syllables to keep for the same typed string
+    per_kind: int = 2  # additionally keep the most common few for each error kind
 
 
 class TypoTable:
     def __init__(self, syllables: set[str], config: TypoConfig | None = None, popularity: dict[str, float] | None = None):
-        """popularity：音節多常見（同成本的校正先留常見的：ㄨ 少打 ㄛ 時要留 ㄨㄛ「我」）。"""
+        """popularity: how common the syllable is. Among equal-cost corrections, keep common ones first: when ㄨ is typed with ㄛ dropped, keep ㄨㄛ 「我」."""
         self.config = cfg = config or TypoConfig()
         pop = popularity or {}
         table: dict[str, dict[str, tuple[float, TypoDesc]]] = {}
@@ -149,7 +148,7 @@ class TypoTable:
                 if len(s) >= 2 and "delete" not in off:
                     add(s[:i] + s[i + 1 :], base, cfg.delete, ("del", ch, ""))
             for i in range(len(s) + 1 if "insert" not in off else 0):
-                # 多打：重複相鄰的符號，或按到相鄰符號的隔壁鍵
+                # Extra key: repeat an adjacent symbol, or press the neighboring key of an adjacent symbol
                 around = {s[i - 1]} if i > 0 else set()
                 if i < len(s):
                     around.add(s[i])
@@ -160,16 +159,16 @@ class TypoTable:
                     add(s[:i] + ch + s[i:], base, cfg.insert, ("ins", "", ch))
             for i in range(len(s) - 1 if "swap" not in off else 0):
                 add(s[:i] + s[i + 1] + s[i] + s[i + 2 :], base, cfg.swap, ("swap", s[i : i + 2], ""))
-            for i, ch in enumerate(s if "overwrite" not in off else ""):  # 覆蓋：想打 ch 之前先打了同一格的別的符號
+            for i, ch in enumerate(s if "overwrite" not in off else ""):  # overwrite: a different symbol from the same slot was typed before the intended ch
                 for wrong in same_slot(ch):
                     cost = cfg.overwrite_syllable if i == 0 and wrong in SELF_SYLLABLE else cfg.overwrite
                     add(s[:i] + wrong + s[i:], base, cost, ("over", ch, wrong))
 
         def keep(cands: dict[str, tuple[float, TypoDesc]]) -> list[tuple[str, float, TypoDesc]]:
-            # 依成本，同成本依音節多常見，再依音節本身：結果固定（以前同成本的順序看 set 的雜湊，每次啟動都不同）
+            # By cost; at equal cost by syllable popularity, then by the syllable itself. The result is fixed (earlier, equal-cost order followed set hashing and changed on every startup)
             ranked = sorted(((b, c, d) for b, (c, d) in cands.items()), key=lambda x: (x[1], -pop.get(x[0], 0.0), x[0]))
             out = ranked[: cfg.max_per_typed]
-            # 每種錯法（按錯、少打、多打…）另外保留最常見的幾個：按錯的選項多，會把「少打」擠掉（ㄨˇ 少打 ㄛ 的「我」）
+            # Each error kind (wrong key, dropped, extra, ...) keeps its most common few separately: many wrong-key options would crowd out "dropped" (ㄨˇ with ㄛ dropped gives 「我」)
             for kind in {d[0] for _, _, d in ranked}:
                 same = [x for x in ranked if x[2][0] == kind]
                 same.sort(key=lambda x: (-pop.get(x[0], 0.0), x[1], x[0]))
@@ -183,14 +182,14 @@ class TypoTable:
         return self.table.get(typed, [])
 
 
-# ---- 評測用：注入錯誤 ----
+# ---- For evaluation: inject errors ----
 
-SELF_SYLLABLE = set("ㄓㄔㄕㄖㄗㄘㄙ")  # 單獨就是完整音節的聲母
+SELF_SYLLABLE = set("ㄓㄔㄕㄖㄗㄘㄙ")  # initials that alone form a complete syllable
 ERROR_KINDS = ("neighbor", "fuzzy", "delete", "insert", "swap", "tone", "overwrite")
 
 
 def corrupt_syllable(base: str, tone: int | None, rng: random.Random, kinds=ERROR_KINDS) -> str:
-    """把一個音節打錯一次，回傳打出來的按鍵。失敗（例如單一符號不能漏打）時照正確打法。"""
+    """Mistype one syllable once and return the keys typed. If that fails (e.g. a single symbol cannot be dropped), return the correct keys."""
     s = list(base)
     kind = rng.choice(kinds)
     if kind == "neighbor":
@@ -226,11 +225,11 @@ def corrupt_syllable(base: str, tone: int | None, rng: random.Random, kinds=ERRO
 
 
 class Typist:
-    """模擬打字的人：隨機打錯，加上個人固定的錯誤習慣。
+    """Simulated typist: types at random with errors, plus the person's fixed error habits.
 
-    rate：每個音節隨機打錯的機率。
-    habits：個人習慣數量。每個習慣是「某個符號固定打成另一個」（模糊音或隔壁鍵），
-    遇到該符號時以 habit_rate 的機率發生；同一個人一直都是同樣的習慣。
+    rate: probability that each syllable is randomly mistyped.
+    habits: number of personal habits. Each habit is "one symbol is always typed as another" (a fuzzy sound or a neighboring key).
+    When that symbol comes up, the habit happens with probability habit_rate; the same person keeps the same habits.
     """
 
     def __init__(self, rate: float, habits: int = 0, habit_rate: float = 0.6, seed: object = 0):
@@ -258,12 +257,12 @@ class Typist:
 
 
 class TypoRate:
-    """最近的打錯率 → 校正成本的倍數（同一個人不同時候打字的準確度不一樣）。
+    """Recent typo rate -> multiplier on the correction cost (the same person's accuracy varies from time to time).
 
-    每次送出時 observe：音節數、確認過的校正（送出的句子裡經過校正的音節）、被換掉的校正（改過頭）。
-    兩者都用指數加權平均（半衰期約 half_life 個音節），一開始有 prior 個音節的「平常打錯率」base。
-    倍數 = 1 − k·log(有效打錯率 / base)，夾在 [lo, hi]：打錯多就便宜（敢改），打得準就貴（少誤改）。
-    有效打錯率 = 確認的 − 被換掉的 × over（改過頭的懲罰），最少 0.1·base。
+    observe on each commit: number of syllables, confirmed corrections (corrected syllables in the committed sentence), and corrections that were replaced (over-corrections).
+    Both use an exponentially weighted moving average (half-life about half_life syllables). At the start there is a prior: prior syllables at the usual typo rate base.
+    multiplier = 1 - k * log(effective typo rate / base), clamped to [lo, hi]: many typos make correction cheap (willing to correct), accurate typing makes it expensive (fewer wrong corrections).
+    effective typo rate = confirmed - replaced * over (penalty for over-correcting), at least 0.1 * base.
     """
 
     def __init__(self, base: float = 0.03, half_life: float = 150.0, prior: float = 100.0, k: float = 0.15,

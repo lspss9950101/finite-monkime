@@ -1,19 +1,19 @@
-"""按鍵 -> Session 動作，產生 PIME 回覆。
+"""Keystroke -> Session action; produces PIME replies.
 
-每個 PIME client（每個載入輸入法的程式）一個 MonkimeService、一個 Session；引擎與使用者模型由 server 共用。
-這裡不做任何 I/O，可以直接用假的按鍵事件測試（tests/test_pime.py）。
+Each PIME client (each program that loads the input method) gets one MonkimeService and one Session; the engine and the user model are shared by the server.
+No I/O happens here, so it can be tested directly with fake key events (tests/test_pime.py).
 
-按鍵對應（DESIGN.md「快捷鍵」）：
-- 組字中：Enter 送出、Ctrl+Enter 送出並存成使用者詞、Esc 關閉候選／清空、Backspace、
-  ←/→ 在分段間移動、Shift+←/→ 以插入點前的字為一端往左／右選一段（第一下先縮成那個字）、↓ 開啟候選、
-  Tab 中文 <-> 原始英文；目前分段是打錯的英文時，游標旁顯示修正、Tab 採用（拼字提示，設定 spell_tab）
-- 候選中：1–9 選字、↑/↓ 移動反白、←/→ 或 PageUp/PageDown 換頁、Enter／空白 選反白的、
-  Ctrl+Delete 忘記這個學到的詞、其他字元：關閉候選後照常輸入
-- 按住 Alt（組字中）：跳出目前分段的候選；按住時 1–9／方向鍵移動反白，放開即確定（沒移動過 = 取消）
-- 剛送出後 Ctrl+Backspace：撤銷這次的學習（文字由使用者自己刪）
-- 單按 Shift：中文 <-> 英數（組字中會先送出）；Caps Lock 開著時新輸入直接當英數
-- Ctrl+標點：全形標點（，。？；、「」，加 Shift：《》：！『』）；[ ] ' 在中文裡是「」、，接在英文／程式碼後面是半形
-  （聰明標點，見 engine.FULL_PUNCT）；標點也進組字區，跟著整句一起轉換
+Key mapping (DESIGN.md, "keyboard shortcuts"):
+- While composing: Enter commits, Ctrl+Enter commits and saves the segment as a user word, Esc closes the candidate list or clears, Backspace,
+  ←/→ move between segments, Shift+←/→ select a range from the character before the insertion point, to the left or right (the first press shrinks to that character), ↓ opens the candidates,
+  Tab switches Chinese <-> raw English; when the current segment is a misspelled English word, the correction is shown next to the cursor and Tab accepts it (spelling hint, setting spell_tab)
+- Candidate list open: 1–9 pick a candidate, ↑/↓ move the highlight, ←/→ or PageUp/PageDown turn pages, Enter or Space picks the highlighted one,
+  Ctrl+Delete forgets the learned word; other characters close the list, and typing continues as usual
+- Hold Alt (while composing): opens the candidates for the current segment; while held, 1–9 and the arrow keys move the highlight, and releasing confirms (no movement = cancel)
+- Ctrl+Backspace just after a commit: undo that learning (the user deletes the text themselves)
+- Single tap of Shift: Chinese <-> English (while composing, it commits first); when Caps Lock is on, new input is English directly
+- Ctrl+punctuation: full-width punctuation (，。？；、「」; with Shift: 《》：！『』). [ ] ' inside Chinese become 「」、, and after English or code they are half-width
+  (smart punctuation, see engine.FULL_PUNCT); punctuation also goes into the composition area and is converted together with the whole sentence
 """
 
 from __future__ import annotations
@@ -57,12 +57,12 @@ from .keys import (
 
 log = logging.getLogger("monkime.pime")
 
-# 注音鍵（大千）：符號鍵、聲調鍵（空白只在組字中才算）
+# Bopomofo keys (Dachen): symbol keys and tone keys (space counts only while composing)
 ZH_KEYS = frozenset(KEY_TO_SYMBOL) | (frozenset(KEY_TO_TONE) - {" "})
 TONE_MARKS = frozenset("ˉˊˇˋ˙")
-# Ctrl+按鍵輸入標點（同微軟注音）：(虛擬鍵碼, 是否按 Shift) -> 標點
+# Ctrl+key to enter punctuation (same as Microsoft Bopomofo): (virtual key code, whether Shift is held) -> punctuation
 VK_OEM_1, VK_OEM_COMMA, VK_OEM_PERIOD, VK_OEM_2 = 0xBA, 0xBC, 0xBE, 0xBF  # ; , . /
-ANSWER_KEYS = {0x70: "bad", 0x71: "ok", 0x72: "mute"}  # 自動提問：F1 很卡、F2 還好、F3 這類別再問
+ANSWER_KEYS = {0x70: "bad", 0x71: "ok", 0x72: "mute"}  # auto-question: F1 = very laggy, F2 = fine, F3 = do not ask about this kind again
 VK_OEM_4, VK_OEM_6, VK_OEM_7 = 0xDB, 0xDD, 0xDE  # [ ] '
 CTRL_PUNCT = {
     (VK_OEM_COMMA, False): "，", (VK_OEM_PERIOD, False): "。", (VK_OEM_2, False): "？",
@@ -70,12 +70,12 @@ CTRL_PUNCT = {
     (VK_OEM_COMMA, True): "《", (VK_OEM_PERIOD, True): "》", (VK_OEM_2, True): "？",
     (VK_OEM_1, True): "：", (0x31, True): "！", (VK_OEM_4, True): "『", (VK_OEM_6, True): "』",
 }
-# 工作列中英圖示的右鍵選單（onMenu）：命令 id -> 設定視窗的頁面
+# right-click menu of the Chinese/English taskbar icon (onMenu): command id -> settings window page
 ID_SETTINGS, ID_TUTORIAL, ID_KEYS = 10, 11, 12
 MENU_PAGES = {ID_SETTINGS: "", ID_TUTORIAL: "tutorial", ID_KEYS: "keys"}
-# 標點：不按 Shift、又不是注音鍵的這三個也會開始組字。按鍵照原樣放進組字區，引擎依前文轉成「」、
-# 或保留半形（arr[0]、don't；engine.FULL_PUNCT）。
-# 按住 Shift 打的符號跟大寫英文一樣照原樣（半形），一定要全形的標點用 Ctrl+按鍵（CTRL_PUNCT）
+# Punctuation: these three keys (not Shift-pressed, and not Bopomofo keys) also start composing. The keys go into the composition area as-is; the engine decides from the preceding text whether it becomes 「」、
+# or stays half-width (arr[0], don't; engine.FULL_PUNCT).
+# Symbols typed with Shift held are output as-is (half-width), like uppercase English; punctuation that must be full-width uses Ctrl+key (CTRL_PUNCT)
 PUNCT = frozenset("[]'")
 
 
@@ -97,37 +97,37 @@ class MonkimeService:
         project_lookup: Callable[[], frozenset] | None = None,
     ):
         self.s = session
-        # finite-monkime 版 PIME DLL（dll.custom_dll）：官方 DLL 不會替換文字，英數模式就不能吃掉 Tab
+        # finite-monkime build of the PIME DLL (dll.custom_dll): the official DLL does not replace text, so in English mode it cannot swallow Tab
         self.custom_dll = custom_dll
         self.cfg = settings or Settings()
         self.icon_dir = icon_dir
         self.app_lookup = app_lookup
         self.on_commit = on_commit
         self.modes = modes
-        self.project_lookup = project_lookup  # 前景視窗裡 agent 在做的專案（server.current_projects）
-        self.preview: tuple[str, list[int] | None] | None = None  # 目前的組字文字與目前分段（試打區用）
+        self.project_lookup = project_lookup  # the projects that agents in the foreground window are working on (server.current_projects)
+        self.preview: tuple[str, list[int] | None] | None = None  # current composition text and segments (for the trial box)
         from .spellhint import SpellHint
 
-        self.spell = SpellHint(session.engine.speller, session.user)  # 英數模式的拼字提示（Tab 替換）
-        # 中文模式組字中的拼字提示：目前分段 (分段文字, 修正後)；這次組字提示過的字（送出時沒採用的記一次「沒接受」）
+        self.spell = SpellHint(session.engine.speller, session.user)  # spelling hints in English mode (Tab replaces)
+        # spelling hints while composing in Chinese mode: current segment (segment text, corrected text); words hinted during this composition (if not accepted at commit, one "not accepted" is recorded)
         self._fix: tuple[str, str] | None = None
-        self._complete: str | None = None  # 補完：Tab 接在後面的文字（見 complete.py）
+        self._complete: str | None = None  # completion: the text Tab would append (see complete.py)
         self._hinted: dict[str, str] = {}
         self.english = False
         self.page = 0
         self._shift_tap = False
         self._just_committed = False
-        self._window = ""  # 候選視窗目前的用途："" 沒開、"reading" 原始輸入、"cands" 選字
-        self._ui_version = -1  # 已經送給 PIME 的外觀設定版本（設定檔改了就重送）
-        self._reading = ""  # 候選視窗顯示中的原始輸入
+        self._window = ""  # current use of the candidate window: "" closed, "reading" raw input, "cands" picking
+        self._ui_version = -1  # appearance settings version already sent to PIME (resent when the settings file changes)
+        self._reading = ""  # raw input shown in the candidate window
         self._reply: dict = {}
-        # 自動提問（askrate.py）：顯示中的問題；on_answer(問題, 回答) 由 Server 設定
+        # automatic question (askrate.py): the question currently shown; on_answer(question, answer) is set by Server
         self._ask = None
-        self._hide_pending = False  # filterKeyDown 的回覆 PIME 不套用：關訊息要等下一個會套用的回覆
+        self._hide_pending = False  # PIME does not apply replies to filterKeyDown: closing a message has to wait for the next reply that will be applied
         self.on_answer: Callable | None = None
-        self.on_words: Callable[[list[str]], None] | None = None  # 送出的英文分段（問要不要記住沒見過的字）
+        self.on_words: Callable[[list[str]], None] | None = None  # committed English segments (to ask whether to remember a word not seen before)
 
-    # ---- PIME 協定 ----
+    # ---- PIME protocol ----
 
     def handle(self, msg: dict) -> dict:
         method = msg.get("method")
@@ -152,19 +152,19 @@ class MonkimeService:
             if not msg.get("opened", True):
                 self._abandon()
         elif method == "onCompositionTerminated":
-            # 程式自己結束組字（例如點了別的地方）：文字已留在文件裡，不學習
+            # the program ended the composition itself (e.g. clicked elsewhere): the text is already left in the document, not learned
             self.s.reset()
             self.page = 0
         elif method == "onCommand":
-            # 點語言列的中英圖示：PIME 這時沒有編輯工作階段，不能送出文字或顯示訊息
-            # （官方 DLL 會當掉，見 DESIGN.md）。組字中就不切換
+            # clicked the language-bar Chinese/English icon: PIME has no edit session at this point, so text cannot be committed or messages shown
+            # (the official DLL crashes, see DESIGN.md). Do not switch while composing
             cid = msg.get("id")
             if cid == 1 and not self.composing:
                 self._toggle_english(notify=False)
             elif cid in MENU_PAGES:
                 self.open_settings(MENU_PAGES[cid])
         elif method == "onMenu":
-            # 在工作列的中英圖示按右鍵：選單
+            # right-click on the taskbar Chinese/English icon: the menu
             ret = [
                 {"text": "設定… (&S)", "id": ID_SETTINGS},
                 {"text": "新手教學 (&T)", "id": ID_TUTORIAL},
@@ -179,8 +179,8 @@ class MonkimeService:
         reply = self._reply
         self._reply = {}
         if self._hide_pending and method in ("onKeyDown", "onKeyUp"):
-            # 提問結束要關訊息。filterKeyDown 的回覆 PIME 不套用，所以等到 on 的回覆；
-            # PIME 先顯示再關閉，同一個回覆有新訊息（回答的謝謝、新的提問）時不能關，新訊息本來就會取代
+            # the question has ended: its message must be closed. PIME does not apply the reply to filterKeyDown, so wait for the reply that is applied;
+            # PIME shows first and closes after, so when the same reply carries a new message (thanks for the answer, a new question), do not close it: the new message replaces it anyway
             if "showMessage" not in reply:
                 reply["hideMessage"] = True
             self._hide_pending = False
@@ -192,7 +192,7 @@ class MonkimeService:
 
     @staticmethod
     def open_settings(page: str = "") -> None:
-        """開設定視窗（另一個行程；已經開著就叫到前面）。用 pythonw 才不會跳出主控台視窗。"""
+        """Open the settings window (in another process; if it is already open, bring it to the front). Uses pythonw so no console window appears."""
         import subprocess
         import sys
 
@@ -203,10 +203,10 @@ class MonkimeService:
         try:
             subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
         except OSError:
-            log.exception("開不了設定視窗")
+            log.exception("Could not open the settings window")
 
     def _refresh_projects(self) -> None:
-        """目前的專案：因專案才加的詞只在這裡有效（learning.UserModel.visible）。開始組字、切回這個程式時查一次。"""
+        """The current project: words added only for a project are valid only here (learning.UserModel.visible). Looked up once when composition starts and when switching back to this program."""
         s = self.s
         if self.project_lookup is None or s.user is None:
             return
@@ -221,38 +221,38 @@ class MonkimeService:
         self._ui_version = self.cfg.version
         self._window = ""
         if self.modes is not None and self.app_lookup is not None and not self.composing:
-            remembered = self.modes.get(self.app_lookup())  # 這個程式上次用的模式
+            remembered = self.modes.get(self.app_lookup())  # the mode this program used last time
             self.english = remembered if remembered is not None else self.cfg.default_mode == "en"
         if self.icon_dir:
             self._reply["addButton"] = [{
                 "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,
             }]
 
-    # ---- 按鍵：filter 決定要不要吃，on 真的處理 ----
+    # ---- keys: filter decides whether to eat them; on actually handles them ----
 
     @property
     def composing(self) -> bool:
         return bool(self.s.keys)
 
     def _input_char(self, ev: KeyEvent) -> str:
-        """這個按鍵要放進組字區的字元；不是輸入就回傳空字串。"""
+        """The character this key should put into the composition area; returns an empty string if it is not input."""
         if ev.ctrl and not ev.alt and self.cfg.ctrl_punct:
             return CTRL_PUNCT.get((ev.key_code, ev.shift), "")
         ch = ev.char
         if not ch or ev.ctrl or ev.alt or ev.is_numpad:
             return ""
-        if ch in PUNCT:  # 照原樣放進按鍵，引擎看前文決定是「」、還是半形（聰明標點）
+        if ch in PUNCT:  # passed as-is in the keys; the engine decides from the preceding text whether it is 「」 or half-width (smart punctuation)
             return ch
         if ch == " ":
             return " " if self.composing else ""
         if ch.isascii() and (ch.isalpha() or ch in ZH_KEYS):
             return ch
-        return ch if self.composing else ""  # 其他符號：組字中照放（原樣輸出），否則交給程式
+        return ch if self.composing else ""  # other symbols: passed as-is while composing (output as-is), otherwise left to the program
 
-    # 修飾鍵「單按」切換中英：在按下時記住，放開時沒按過別的鍵才算
+    # a modifier tapped alone toggles Chinese/English: remembered on press, and it counts only if no other key was pressed before release
     _TAP_VK = {"Shift": VK_SHIFT, "LShift": VK_SHIFT, "RShift": VK_SHIFT, "Ctrl": VK_CONTROL}
     _TAP_SIDE = {"LShift": VK_LSHIFT, "RShift": VK_RSHIFT}
-    # 組字中沒有綁動作也要吃掉的導覽鍵（避免游標跑到組字區外）
+    # navigation keys with no action bound, which must still be eaten while composing (so the cursor does not leave the composition area)
     _SWALLOW = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_DELETE, VK_PRIOR, VK_NEXT, VK_TAB}
 
     @property
@@ -277,15 +277,15 @@ class MonkimeService:
         if self._ask is not None:
             if self._ask_key(ev) is not None:
                 return True
-            self.ask_done("ignored")  # 按了別的鍵（繼續打字）：算沒回答，按鍵照常處理
+            self.ask_done("ignored")  # another key was pressed (typing continues): counts as no answer; the key is handled as usual
         self._shift_tap = False
         if ev.key_code == self.cfg.pick_key:
             if not km.pick_enabled:
-                return False  # 關掉「按住選字」：交給程式
-            log.debug("輸入法收到選字鍵按下（組字中=%s）", self.composing)
+                return False  # "hold to pick" is off: hand it to the program
+            log.debug("input method received the pick key press (composing=%s)", self.composing)
             return self.composing or self.s.picking
         if self.s.picking and not ev.down(self.cfg.pick_key):
-            self.s.pick_cancel()  # 沒收到放開（例如 Alt+Tab 切走了）：當作取消
+            self.s.pick_cancel()  # no release received (e.g. Alt+Tab switched away): treat as cancel
         if self.s.picking:
             return True
         g = km.match("global", ev)
@@ -298,15 +298,15 @@ class MonkimeService:
                 return self._english_key(ev)
             self._spell_off()
             return bool(self._input_char(ev))
-        # 組字中：Ctrl／Alt 組合只吃有綁動作或會打出標點的，其他交給程式（Ctrl+C 等）
+        # composing: Ctrl/Alt combinations are eaten only if they are bound to an action or produce punctuation; others go to the program (Ctrl+C etc.)
         if (ev.ctrl or ev.alt) and not km.match(self._context(), ev) and not self._input_char(ev):
             return False
         return True
 
-    # ---- 英數模式的拼字提示（見 spellhint.py）----
+    # ---- spelling hints in English mode (see spellhint.py) ----
 
     def _english_key(self, ev: KeyEvent) -> bool:
-        """英數模式：按鍵交給程式，只旁觀目前的字；有修正時吃掉 Tab（on_key_down 替換）。"""
+        """English mode: keys go to the program; this only watches the current word, and when there is a correction it eats Tab (replaced in on_key_down)."""
         if not (self.cfg.spell_tab and self.custom_dll):
             self._spell_off()
             return False
@@ -343,7 +343,7 @@ class MonkimeService:
                 self.ask_done(answer)
                 return True
         if (self.composing and self._fix is not None and s.candidates is None and not s.picking
-                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # 組字中：Tab 採用拼字提示
+                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the spelling hint
             typed, fixed = self._fix
             self._hinted = {w: f for w, f in self._hinted.items() if f != fixed}
             s.apply_fix(fixed)
@@ -351,10 +351,10 @@ class MonkimeService:
                 s.user.spell_ignored.pop(typed.lower(), None)
             return self._update(True)
         if (self.composing and self._complete is not None and s.candidates is None and not s.picking
-                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # 組字中：Tab 採用補完
+                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the completion
             s.apply_completion(self._complete)
             return self._update(True)
-        if not self.composing and self.spell.wants_tab(ev):  # 英數模式：Tab 換成修正
+        if not self.composing and self.spell.wants_tab(ev):  # English mode: Tab replaces with the correction
             self._reply["replaceBeforeCaret"] = self.spell.accept()
             self._spell_hint()
             if self.on_commit is not None:
@@ -390,7 +390,7 @@ class MonkimeService:
             s.cancel()
         elif action == "backspace":
             s.backspace()
-        elif action == "caret_left":  # 插入點一次移一個詞；Ctrl 一次一個字
+        elif action == "caret_left":  # the insertion point moves one word at a time; Ctrl moves one character at a time
             s.caret_left()
         elif action == "caret_right":
             s.caret_right()
@@ -417,20 +417,20 @@ class MonkimeService:
         elif action == "toggle_raw":
             s.toggle_raw()
         elif k in self._SWALLOW or k in (VK_RETURN, VK_ESCAPE, VK_BACK):
-            pass  # 組字中吃掉（沒綁動作的導覽鍵），避免游標跑到組字區外
+            pass  # eaten while composing (a navigation key with no action bound), so the cursor does not leave the composition area
         else:
             ch = self._input_char(ev)
             if ch:
                 if not s.keys and s.user is not None:
                     if self.app_lookup is not None:
                         s.user.set_scope(self.app_lookup())
-                    s.user.set_session(s.session_id)  # 標點習慣的 session 層（只在記憶體）
+                    s.user.set_session(s.session_id)  # session layer of punctuation habits (in memory only)
                     self._refresh_projects()
                 s.type(ch)
         return self._update(True)
 
     def _on_candidate_key(self, ev: KeyEvent) -> bool:
-        """候選開著時的按鍵；回傳 False 表示關閉候選後照一般按鍵處理。"""
+        """Keys while the candidate list is open; returns False to close the list and handle the key as a normal key."""
         s = self.s
         cands = s.candidates or []
         sel = self.cfg.sel_keys
@@ -479,7 +479,7 @@ class MonkimeService:
         s = self.s
         k = ev.key_code
         sel = self.cfg.sel_keys
-        ch = chr(k) if 0x30 <= k <= 0x39 or 0x41 <= k <= 0x5A else ""  # Alt 按著時 charCode 常是 0，用鍵碼
+        ch = chr(k) if 0x30 <= k <= 0x39 or 0x41 <= k <= 0x5A else ""  # while Alt is held, charCode is often 0, so use the key code
         action = self.keymap.match("pick", ev, ignore_alt=True)
         if ch and ch.lower() in sel.lower() and action is None:
             s.pick_to(self.page * PAGE_SIZE + sel.lower().index(ch.lower()))
@@ -496,7 +496,7 @@ class MonkimeService:
         if ev.key_code in (VK_SHIFT, VK_CONTROL) and self._shift_tap:
             return True
         if ev.key_code == self.cfg.pick_key and self.s.picking:
-            return True  # 吃掉 Alt 放開，避免啟動程式的選單列
+            return True  # eat the Alt release, so the menu bar of the launched program does not open
         return False
 
     def on_key_up(self, ev: KeyEvent) -> bool:
@@ -510,7 +510,7 @@ class MonkimeService:
             return self._update(True)
         return False
 
-    # ---- 動作 ----
+    # ---- actions ----
 
     def _commit(self, learn_phrase: bool = False) -> None:
         if not self.s.keys:
@@ -525,10 +525,10 @@ class MonkimeService:
             self._message(f"已加入「{text}」")
         if self.on_commit is not None:
             self.on_commit()
-        if words and self.on_words is not None and self._ask is None:  # 已經在問感受就不再問
+        if words and self.on_words is not None and self._ask is None:  # already asking about a feeling: do not ask again
             self.on_words(words)
 
-    # ---- 組字中的拼字提示 ----
+    # ---- spelling hints during composition ----
 
     def _ignored(self, word: str) -> bool:
         from .spellhint import IGNORE_LIMIT
@@ -537,12 +537,12 @@ class MonkimeService:
         return u is not None and u.spell_ignored.get(word.lower(), 0) >= IGNORE_LIMIT
 
     def _compose_hint(self) -> None:
-        """目前分段是打錯的英文：游標旁顯示「teh → the　Tab」（DLL 的 spellHint，跟英數模式同一個小視窗）。"""
+        """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
         s = self.s
         self._fix, self._complete, text = None, None, ""
         if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
-            # 補完和拼字修正比誰離打的字近，一樣近時補完優先（兩個都用 Tab；見 complete.py）
+            # completion and spelling correction compete by which is closer to what was typed; when equally close, completion wins (both use Tab; see complete.py)
             extra = s.completion(en=self.cfg.complete_en, zh=self.cfg.complete_zh)
             found = s.spelling_fix(self._ignored) if self.cfg.spell_tab else None
             if extra and found is not None and seg is not None:
@@ -557,7 +557,7 @@ class MonkimeService:
                 self._hinted[found[0]] = found[1]
                 text = f"{seg.text} → {found[1]}　Tab"
         elif self.cfg.explain_candidates and self.custom_dll and s.candidates and s.user is not None:
-            # 候選說明（history.py）：反白的候選為什麼排在這裡；DLL 選字時把小視窗放在候選視窗旁邊
+            # candidate explanations (history.py): why the highlighted candidate is ranked here; the DLL places the small window beside the candidate window when picking
             from ..history import explain
 
             c = s.candidates[min(s.highlight, len(s.candidates) - 1)]
@@ -567,7 +567,7 @@ class MonkimeService:
             self._reply["spellHint"] = text
 
     def _note_ignored_fixes(self) -> None:
-        """送出時還留著打錯的寫法：記一次「沒接受」（同一個字連續兩次就不再提示，跟英數模式共用）。"""
+        """When committed, the misspelled form was still there: record one "not accepted" (if the same word is not accepted twice in a row, no more hints; shared with English mode)."""
         u = self.s.user
         if u is not None and self._hinted:
             words = {m for seg in self.s.segments() for m in re.findall(r"[A-Za-z]+", seg.text)}
@@ -576,10 +576,10 @@ class MonkimeService:
                     u.spell_ignored[w.lower()] = u.spell_ignored.get(w.lower(), 0) + 1
         self._hinted = {}
 
-    # ---- 自動提問 ----
+    # ---- automatic questions ----
 
     def ask(self, question) -> None:
-        """在游標旁顯示問題（PIME 的訊息視窗，TIMEOUT 秒後自己消失）。"""
+        """Show the question next to the cursor (PIME's message window; it disappears by itself after TIMEOUT seconds)."""
         from .askrate import TIMEOUT
 
         if self._ask is not None:
@@ -588,7 +588,7 @@ class MonkimeService:
         self._message(question.text, duration=int(TIMEOUT))
 
     def _ask_key(self, ev: KeyEvent) -> str | None:
-        """F1／F2／F3（不按修飾鍵）是回答；過了時間就不算。"""
+        """F1 / F2 / F3 (without a modifier) are answers; after the time limit they do not count."""
         from .askrate import TIMEOUT
 
         if ev.ctrl or ev.alt or ev.shift or ev.key_code not in ANSWER_KEYS:
@@ -609,7 +609,7 @@ class MonkimeService:
             self.on_answer(q, answer)
 
     def _abandon(self) -> None:
-        """離開輸入法、關閉鍵盤：組字結束後文字會留在文件裡；不學習（使用者沒有確認過）。"""
+        """Leaving the input method or closing the keyboard: after composition ends the text stays in the document; not learned (the user did not confirm it)."""
         self.s.reset()
         self.page = 0
 
@@ -628,16 +628,16 @@ class MonkimeService:
     def _mode_icon(self) -> str:
         if not self.english:
             return os.path.join(self.icon_dir, "chi.ico")
-        # 英數是空心框：字的顏色要跟工作列深淺相反（每次換焦點都會重送，所以換佈景主題後很快就跟上）
+        # English is an open box: the text color must be the reverse of the taskbar (it is resent on every focus change, so it catches up quickly after a theme change)
         return os.path.join(self.icon_dir, "eng-light.ico" if taskbar_is_light() else "eng-dark.ico")
 
     def _message(self, text: str, duration: int = 2) -> None:
         self._reply["showMessage"] = {"message": text, "duration": duration}
 
     def reading(self) -> str:
-        """原始輸入：只顯示目前分段（剛打的或游標所在的那段），整句都顯示的話越打越長。
+        """Raw input: shows only the current segment (the one just typed, or where the cursor is); showing the whole sentence would keep growing as you type.
 
-        中文段顯示實際打的注音（含被校正的段），英文與其他照打的顯示。
+        Chinese segments show the Bopomofo actually typed (including corrected ones); English and everything else is shown as typed.
         """
         keys = self.s.keys
         parts = []
@@ -648,7 +648,7 @@ class MonkimeService:
                 continue
             if seg.kind in ("en", "raw", "code"):
                 parts.append(raw)
-            else:  # 音節之間（聲調後面）斷開
+            else:  # between syllables (after a tone): break here
                 bpmf = keys_to_display(raw)
                 parts.append("".join(c + " " if c in TONE_MARKS else c for c in bpmf).strip())
         return " ".join(p for p in parts if p)
@@ -656,11 +656,11 @@ class MonkimeService:
     def _set_page_for(self, index: int) -> None:
         self.page = max(index, 0) // PAGE_SIZE
 
-    # ---- 回覆：每次都送完整的組字狀態 ----
+    # ---- replies: the full composition state is sent every time ----
 
     def _update(self, ret: bool) -> bool:
         s = self.s
-        if self._ui_version != self.cfg.version:  # 設定檔改了：重送外觀，候選視窗也重新設定一次
+        if self._ui_version != self.cfg.version:  # settings file changed: resend the appearance, and set the candidate window up again
             self._reply["customizeUI"] = {**self.cfg.ui(), **self._reply.get("customizeUI", {})}
             self._ui_version = self.cfg.version
             self._window = ""
@@ -672,7 +672,7 @@ class MonkimeService:
             self._window = self._reading = ""
             if self._fix is not None or self._complete is not None or (not self.english and self.spell.shown):
                 self._hinted = {}
-                self._compose_hint()  # 組字結束：關掉提示
+                self._compose_hint()  # composition ended: hide the hint
             return ret
         self._compose_hint()
         text = s.text
@@ -681,10 +681,10 @@ class MonkimeService:
         idx = s.cursor_index()
         self._reply["compositionString"] = text
         self._reply["compositionCursor"] = s.caret_text_pos()
-        # 目前分段（主題色底，需要 finite-monkime 版的 PIME DLL）：剛打的字也是被選著的那段
+        # current segment (themed background, needs the finite-monkime build of the PIME DLL): the character just typed is also the selected segment
         if segs:
             first = last = idx
-            rng = s.selection  # Shift+方向選的範圍可能是好幾個分段：整段反白
+            rng = s.selection  # a range picked with Shift+direction may cover several segments: highlight the whole range
             if rng is not None:
                 inside = [i for i, g in enumerate(segs) if g.start >= rng[0] and g.end <= rng[1]]
                 if inside:
@@ -692,13 +692,13 @@ class MonkimeService:
             start = len(render(segs[:first], s.keys, policy))
             end = len(render(segs[: last + 1], s.keys, policy))
             self._reply["compositionHighlight"] = [min(start, len(text)), min(end, len(text))]
-        self.preview = (text, self._reply.get("compositionHighlight"))  # 設定視窗的試打區（api composition.preview）
+        self.preview = (text, self._reply.get("compositionHighlight"))  # trial box in the settings window (api composition.preview)
         if s.candidates:
             if self._window != "cands":
                 self._window_mode(self.cfg.sel_keys, cursor=True)
                 self._window = "cands"
             page = s.candidates[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
-            # 有照打的字時才標出校正過的（整頁都是校正時標了只是雜訊）
+            # only mark corrected segments when some typed characters are present (if the whole page is corrections, marking them is just noise)
             mark = any(c.kind == "zh" and not c.typo for c in s.candidates)
             self._reply["candidateList"] = [_cand_label(c, s.engine) if mark else c.text for c in page]
             self._reply["candidateCursor"] = max(0, s.highlight - self.page * PAGE_SIZE)
@@ -707,7 +707,7 @@ class MonkimeService:
             reading = self.reading()
             if self._window != "reading" or reading != self._reading:
                 if self._window != "reading":
-                    self._window_mode(" ", cursor=False)  # 選字鍵空白、不反白：只是顯示
+                    self._window_mode(" ", cursor=False)  # the pick key is a space, not highlighted: just display
                 self._reply["candidateList"] = [reading]
                 self._reply["showCandidates"] = True
                 self._window, self._reading = "reading", reading
@@ -722,14 +722,14 @@ class MonkimeService:
 
 
 def _cand_label(c, engine) -> str:
-    """選字清單上顯示的字：校正過的候選附上正確讀音（「我（ㄨㄛˇ）」），看得出不是照打的。"""
+    """Characters shown in the candidate list: corrected candidates get their correct reading attached (「我（ㄨㄛˇ）」), so it is visible that they are not typed as-is."""
     if not (c.typo and c.kind == "zh" and c.reading and len(c.reading) <= 3):
         return c.text
     return f"{c.text}（{''.join(engine.true_reading(c))}）"
 
 
 def taskbar_is_light() -> bool:
-    """工作列（系統）是不是淺色；讀不到就當深色（Windows 11 預設）。"""
+    """Whether the taskbar (system) theme is light; if it cannot be read, treat it as dark (the Windows 11 default)."""
     if sys.platform != "win32":
         return False
     try:

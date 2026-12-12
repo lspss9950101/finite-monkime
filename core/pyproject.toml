@@ -14,5 +14,5 @@ module-name = "monkime_core"
 features = ["pyo3/extension-module"]
 
 [tool.uv]
-# 改了 Rust 原始碼，uv sync 就重新建置
+# Changing the Rust source: uv sync rebuilds it
 cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "src/**/*.rs" }]

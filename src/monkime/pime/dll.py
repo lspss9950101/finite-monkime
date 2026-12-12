@@ -1,26 +1,36 @@
-"""目前裝的 PIME DLL 是官方版還是 finite-monkime 版（install_pime.py --dll 換 DLL 時會把官方的留成 .orig）。
+"""Whether the installed PIME DLL is the official one or the finite-monkime one (install_pime.py --dll swaps in our DLL and keeps the official one as .orig).
 
-官方 DLL 不認得 candStyle、spellHint、replaceBeforeCaret：外觀設定沒效果，
-英數模式的 Tab 替換也不能用（後端不該吃掉 Tab，否則 Tab 就什麼都不做了）。
+The official DLL does not recognize candStyle, spellHint or replaceBeforeCaret: the appearance settings have no effect, and Tab replacement in English mode does not work either (the backend must not swallow Tab, or Tab would do nothing).
+Tab replacement in English mode also does not work (the backend must not swallow Tab, or Tab would do nothing).
 """
 
 from __future__ import annotations
 
 import os
+import sys
 import time
 from pathlib import Path
 
-PIME_DIR = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "PIME"
+
+def bundle_dir() -> Path | None:
+    """Version installed by the installer (scripts/build_installer.py): <install folder>\\monkime\\python\\python.exe,
+    the install folder has its own PIMELauncher and finite-monkime DLL. Returns None in the development environment (.venv)."""
+    root = Path(sys.executable).resolve().parents[2]
+    return root if (root / "PIMELauncher.exe").exists() and (root / "monkime" / "app").is_dir() else None
+
+
+BUNDLE = bundle_dir()
+PIME_DIR = BUNDLE or Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "PIME"
 
 
 def dll_kinds(pime_dir: Path = PIME_DIR) -> dict:
-    """{arch: {"path", "kind": "finite-monkime" | "official", "modified"}}；找不到的架構不列。"""
+    """{arch: {"path", "kind": "finite-monkime" | "official", "modified"}}; architectures that are not found are not listed."""
     dlls = {}
     for arch in ("x64", "x86"):
         dll = pime_dir / arch / "PIMETextService.dll"
         if dll.exists():
             orig = dll.with_name("PIMETextService.dll.orig")
-            ours = orig.exists() and orig.read_bytes() != dll.read_bytes()
+            ours = pime_dir == BUNDLE or (orig.exists() and orig.read_bytes() != dll.read_bytes())  # the installer only ships our DLL
             dlls[arch] = {
                 "path": str(dll),
                 "kind": "finite-monkime" if ours else "official",
@@ -30,7 +40,7 @@ def dll_kinds(pime_dir: Path = PIME_DIR) -> dict:
 
 
 def custom_dll(pime_dir: Path = PIME_DIR) -> bool:
-    """x64 的 DLL 是 finite-monkime 版（後端啟動時判斷一次；換 DLL 時 install_pime.py 會重啟後端）。"""
+    """Whether the x64 DLL is the finite-monkime build (checked once at backend startup; install_pime.py restarts the backend when it swaps the DLL)."""
     try:
         return dll_kinds(pime_dir).get("x64", {}).get("kind") == "finite-monkime"
     except OSError:

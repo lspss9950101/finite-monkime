@@ -5,7 +5,7 @@ const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let api = null;
 let S = {values:{}, defaults:{}, style:null, modes:{}, progress:{}, online:false};
 
-// ---- 共用 ----
+// ---- Shared ----
 let toastTimer = 0;
 function toast(msg, err) {
   const t = $("#toast");
@@ -34,7 +34,7 @@ function go(page) {
 const STAR = '<svg viewBox="0 0 24 24"><path class="star{on}" d="M12 2.6l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.4l6.6-.8z"/></svg>';
 const stars = (n, of = 3) => Array.from({length: of}, (_, i) => STAR.replace("{on}", i < n ? " on" : "")).join("");
 
-// ---- 設定：改了就存（延遲合併）----
+// ---- Settings: saved on change (merged with a delay) ----
 let pending = {}, saveTimer = 0;
 function setValue(key, value) {
   S.values[key] = value === null ? S.defaults[key] : value;
@@ -62,8 +62,8 @@ function setStyle(path, value) {
   setValue("style", over);
 }
 
-// ---- 外觀：預覽（照 DLL 的畫法）----
-// 1:1：WebView 的 CSS 像素已跟著螢幕縮放，DLL 也是「點數 × 螢幕縮放」，所以照實際大小畫
+// ---- Appearance: preview (drawn the way the DLL draws) ----
+// 1:1: WebView's CSS pixels already follow screen scaling, and the DLL is also "points x screen scaling", so draw at the actual size
 const ZOOM = 1;
 function renderPreview() {
   for (const dark of [false, true]) drawPreview($(dark ? "#prev-dark" : "#prev-light"), dark);
@@ -72,9 +72,9 @@ function drawPreview(el, dark) {
   const st = S.style, pal = st[dark ? "dark" : "light"], v = S.values;
   const px = n => n * ZOOM + "px";
   const fs = v.font_size * 96 / 72 * ZOOM;
-  // 屬性值用雙引號包，所以字型名稱用單引號（esc 會把 ' 轉成 &#39;）
+  // attribute values are wrapped in double quotes, so font names use single quotes (esc turns ' into &#39;)
   const font = `font-family:'${esc(v.font)}','Microsoft JhengHei UI',sans-serif;font-size:${fs}px;line-height:1.35`;
-  // 組字區是程式自己用它的字型畫的（這裡用一般編輯器的 15px）；候選視窗才用輸入法的字型與字級
+  // the composition area is drawn by the program with its own font (here a normal editor's 15px); only the candidate window uses the input method's font and size
   const appFont = `font:15px/1.4 'Segoe UI','Microsoft JhengHei UI',sans-serif`;
   const appText = dark ? "#d4d4d4" : "#1a1a1a";
   const lineCss = kind => {
@@ -100,7 +100,7 @@ function drawPreview(el, dark) {
   const caret = `<i class="caret" style="height:1.2em"></i>`;
   const scene = (label, comp, window, reserve) =>
     `<div class="scene" style="padding-bottom:${reserve}px"><div class="tag">${label}</div><div class="line" style="${appFont};color:${appText}">我想用<span style="position:relative;display:inline-block">${comp}${caret}${window}</span></div></div>`;
-  // 打字中：候選沒開，候選視窗顯示目前分段實際打的注音（原始輸入）；不反白、沒有選字鍵
+  // typing: no candidates open, the candidate window shows the Bopomofo actually typed for the current segment (raw input); no highlight, no pick keys
   const readingH = st.windowGap + 2 * st.margin + 2 * st.padY + fs * 1.35 + 2 + 18;
   const typing = v.show_reading
     ? scene("打字中", seg("有限猴子", "comp") + seg("輸入法", "comp"), win(row(`<span style="color:${pal.text}">ㄕㄨ ㄖㄨˋ ㄈㄚˇ</span>`)), readingH)
@@ -145,7 +145,7 @@ function renderAdvanced() {
   if (active) document.getElementById(active)?.focus();
 }
 
-// ---- 快捷鍵 ----
+// ---- Keyboard shortcuts ----
 let KM = null, recording = null, keyErrors = [];
 const PRETTY = {Left: "←", Right: "→", Up: "↑", Down: "↓", LShift: "左 Shift", RShift: "右 Shift", PageUp: "PgUp", PageDown: "PgDn"};
 const CODE = {Enter: "Enter", NumpadEnter: "Enter", Escape: "Esc", Backspace: "Backspace", Tab: "Tab", Space: "Space", Delete: "Delete",
@@ -217,7 +217,7 @@ function addBind(id, combo) {
   if (!list.includes(combo)) setBinds(id, [...list, combo]); else renderKeys();
 }
 
-// ---- 中英模式 ----
+// ---- Chinese/English mode ----
 function renderModes() {
   const apps = Object.entries(S.modes);
   $("#modes").innerHTML = apps.length ? apps.map(([app, m]) =>
@@ -225,7 +225,7 @@ function renderModes() {
     : `<div class="empty">還沒有記錄。在某個程式裡切換過中英模式就會出現在這裡。</div>`;
 }
 
-// ---- 符號類別 ----
+// ---- Symbol categories ----
 function renderSymbolCats() {
   const off = new Set(S.values.symbol_off || []);
   const box = $("#symbol-cats");
@@ -234,7 +234,7 @@ function renderSymbolCats() {
     `<button class="cat" data-cat="${k}" aria-pressed="${!off.has(k)}"><b>${esc(name)}</b><small>${esc(ex)}</small></button>`).join("");
 }
 
-// ---- 打錯校正細項 ----
+// ---- Typo correction details ----
 function renderTypoSwitches() {
   const off = new Set(S.values.typo_off || []), foff = new Set(S.values.fuzzy_off || []);
   $("#typo-kinds").innerHTML = S.typoKinds.map(([k, name, ex]) =>
@@ -248,7 +248,7 @@ function renderDefaultMode() {
   document.querySelectorAll("#default-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.default_mode || "zh")));
 }
 
-// ---- 快速設定：問習慣，不問設定名稱 ----
+// ---- Quick setup: asks about habits, not setting names ----
 const FUZZY_EX = {"ㄣㄥ": "真／蒸、因／英", "ㄓㄗ": "知／資、找／早", "ㄔㄘ": "吃／疵、出／粗", "ㄕㄙ": "是／四、山／三",
   "ㄈㄏ": "飛／灰、發／花", "ㄌㄋ": "蘭／男、你／李", "ㄢㄤ": "山／商、安／骯"};
 const SETUP = [
@@ -277,7 +277,7 @@ function setupPlan() {
   const a = setupAns, v = {}, where = new Set(a.where || []);
   if (where.size) {
     v.default_mode = where.has("code") && !where.has("chat") && !where.has("docs") ? "en" : "zh";
-    v.ctrl_punct = !where.has("code");  // 寫程式：Ctrl+, Ctrl+[ 等是編輯器的快捷鍵
+    v.ctrl_punct = !where.has("code");  // coding: Ctrl+, Ctrl+[ etc. are editor shortcuts
     v.spell_tab = where.has("code") || where.has("docs");
   }
   const f = new Set(a.fuzzy || []);
@@ -290,7 +290,7 @@ function setupPlan() {
   if (a.log) { v.typing_log = a.log !== "no"; v.ask_rating = a.log === "ask"; }
   return Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(S.values[k])));
 }
-// 改了之後會怎樣（使用者看得懂的後果）
+// what happens after a change (consequences the user can understand)
 function effectOf(k, x) {
   switch (k) {
     case "default_mode": return x === "en" ? "第一次在某個程式打字時是英數模式，要打中文先按 Shift" : "第一次在某個程式打字時是中文模式";
@@ -358,14 +358,14 @@ async function loadProjects() {
   const items = Object.entries(r.result);
   box.innerHTML = items.length ? items.map(([p, words]) => {
     const name = p.split(/[\\/]/).filter(Boolean).at(-1) || p;
-    // 中文詞全列；英文詞（多半是掃 git 的檔名、函式名）只列前幾個
+    // all Chinese words are listed; English words (mostly file names and function names from scanning git) list only the first few
     const en = words.filter(w => /^[\x00-\x7f]+$/.test(w)), zh = words.filter(w => !/^[\x00-\x7f]+$/.test(w));
     const text = [zh.join("、"), en.length ? `英文 ${en.length} 個：${en.slice(0, 12).join(", ")}${en.length > 12 ? "…" : ""}` : ""].filter(Boolean).join("　");
     return `<div class="tr"><div><b>${esc(name)}</b><div class="terms">${esc(text)}</div></div><span class="meta">${words.length} 個詞</span><button class="btn ghost small" data-rmproj="${esc(p)}">移除</button></div>`;
   }).join("") : `<div class="empty">還沒有專案用詞。打開上面的開關、把 MCP 加到 Claude Code 後，agent 在專案裡啟動時，輸入法就會學到專案的檔名、函式名，agent 也能教它專案的中文用詞。</div>`;
 }
 
-// ---- 打字狀況 ----
+// ---- Typing status ----
 const pct = x => x == null ? "—" : `${Math.round(x * 100)}%`;
 const num = (x, d = 1) => x == null ? "—" : x.toFixed(d);
 function problemText(p) {
@@ -414,7 +414,7 @@ async function loadStats() {
 const KIND_NAMES = {retype_unknown: "沒見過的打錯", retype_known: "打錯沒校正對", reverted_correction: "校正被改掉",
   resegment: "分段不對", pick_far: "候選排太後面", abandon: "改了還是放棄", many_edits: "改了很多次"};
 
-// ---- 資料 ----
+// ---- Data ----
 async function loadHistory() {
   const box = $("#history");
   if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。</div>`; return; }
@@ -442,7 +442,7 @@ async function dataCall(method, params, done) {
   if (r.error) toast(r.error, true); else { toast(done(r.result)); loadBackups(); }
 }
 
-// ---- 診斷 ----
+// ---- Diagnostics ----
 let lastDiag = null;
 async function loadDiag() {
   const st = await api.state(); Object.assign(S, st); setConn();
@@ -457,7 +457,7 @@ async function loadDiag() {
   const log = $("#diag-log"); log.textContent = d.log.join("\n"); log.scrollTop = log.scrollHeight;
 }
 
-// ---- 新手教學 ----
+// ---- Beginner tutorial ----
 const DACHEN = [
   [["1","ㄅ"],["2","ㄉ"],["3","ˇ"],["4","ˋ"],["5","ㄓ"],["6","ˊ"],["7","˙"],["8","ㄚ"],["9","ㄞ"],["0","ㄢ"],["-","ㄦ"]],
   [["q","ㄆ"],["w","ㄊ"],["e","ㄍ"],["r","ㄐ"],["t","ㄔ"],["y","ㄗ"],["u","ㄧ"],["i","ㄛ"],["o","ㄟ"],["p","ㄣ"]],
@@ -548,7 +548,7 @@ async function win() {
   $("#win-next").focus();
 }
 
-// ---- 事件 ----
+// ---- Events ----
 function bind() {
   $("#wc-min").addEventListener("click", () => api.win_minimize());
   $("#wc-max").addEventListener("click", () => { document.body.classList.toggle("maxed"); api.win_toggle_max(); });
@@ -558,7 +558,7 @@ function bind() {
   });
   $("#wc-close").addEventListener("click", async () => { clearTimeout(saveTimer); await flush(); api.win_close(); });
   $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(b.dataset.page); });
-  // 外觀
+  // appearance
   $("#swatches").addEventListener("click", e => { const b = e.target.closest(".sw"); if (b) setValue("accent_color", b.dataset.c); });
   $("#swatches").addEventListener("change", e => { if (e.target.id === "accent-custom") setValue("accent_color", e.target.value.toLowerCase()); });
   $("#theme-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setValue("theme", b.dataset.v); });
@@ -574,7 +574,7 @@ function bind() {
     else if (t.dataset.color) setStyle(t.dataset.color.split("."), t.value.toLowerCase());
     else if (t.dataset.none) setStyle(t.dataset.none.split("."), t.checked ? null : S.style[t.dataset.none.split(".")[0]][t.dataset.none.split(".")[1]] || "#279165");
   });
-  // 輸入
+  // input
   const selKeys = v => { if (v.length >= 1 && v.length <= 10 && new Set(v).size === v.length) { setValue("sel_keys", v); $("#sel-keys").value = v; } else { toast("選字鍵要是 1 到 10 個不重複的鍵", true); $("#sel-keys").value = S.values.sel_keys; } };
   $("#sel-keys").addEventListener("change", e => selKeys(e.target.value));
   document.querySelectorAll(".chip[data-keys]").forEach(b => b.addEventListener("click", () => selKeys(b.dataset.keys)));
@@ -621,7 +621,7 @@ function bind() {
   });
   $("#mcp-enabled").addEventListener("change", e => { setValue("mcp_enabled", e.target.checked); $("#mcp-read-row").classList.toggle("off", !e.target.checked); });
   $("#mcp-read").addEventListener("change", e => setValue("mcp_read", e.target.checked));
-  // 快捷鍵
+  // keyboard shortcuts
   $("#keys").addEventListener("click", e => {
     const t = e.target.closest("button,input"); if (!t) return;
     if (t.dataset.rec) { recording = recording === t.dataset.rec ? null : t.dataset.rec; renderKeys(); return; }
@@ -633,7 +633,7 @@ function bind() {
   document.addEventListener("keyup", onRecordKey, true);
   document.addEventListener("mousedown", e => { if (recording && !e.target.closest(".kadd")) stopRecording(); });
   $("#keys-reset").addEventListener("click", () => { keyErrors = []; setValue("keys", null); S.values.keys = {}; renderKeys(); toast("快捷鍵已恢復預設"); });
-  // 中英模式
+  // Chinese/English mode
   $("#modes").addEventListener("click", async e => {
     const b = e.target.closest("button"); if (!b) return;
     const app = b.dataset.forget || b.closest(".seg")?.dataset.app;
@@ -647,7 +647,7 @@ function bind() {
     const r = await api.call("terms.remove_project", {project: p});
     if (r.error) toast(r.error, true); else { toast(`已移除 ${r.result.removed.length} 個詞`); loadProjects(); }
   });
-  // 資料
+  // data
   $("#open-folder").addEventListener("click", () => api.open_folder());
   $("#export").addEventListener("click", async () => { const p = await api.pick_file(true); if (p) dataCall("data.export", {path: p}, () => "已匯出到 " + p); });
   $("#import").addEventListener("click", async () => {
@@ -664,7 +664,7 @@ function bind() {
     else if (e.target.id === "reset-cancel") box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`;
     else if (e.target.id === "reset-go") { box.innerHTML = `<button class="btn danger-btn" id="reset">重設…</button>`; dataCall("data.reset", {confirm: "reset"}, r => "已清空；原本的資料備份在 " + r.backup); }
   });
-  // 快速設定
+  // quick setup
   $("#setup-card").addEventListener("click", e => {
     const b = e.target.closest("[data-opt]"); if (!b) return;
     const q = SETUP[setupStep], k = b.dataset.opt;
@@ -682,7 +682,7 @@ function bind() {
   });
   $("#setup-back").addEventListener("click", () => { if (setupStep > 0) { setupStep--; renderSetup(); } });
   $("#setup-skip").addEventListener("click", () => setupFinish(false));
-  // 打字狀況
+  // typing status
   $("#stats-refresh").addEventListener("click", loadStats);
   $("#typing-log").addEventListener("change", e => setValue("typing_log", e.target.checked));
   $("#ask-rating").addEventListener("change", e => setValue("ask_rating", e.target.checked));
@@ -696,10 +696,10 @@ function bind() {
       if (r.error) toast(r.error, true); else { toast("已清除打字紀錄"); loadStats(); }
     }
   });
-  // 診斷
+  // diagnostics
   $("#diag-refresh").addEventListener("click", loadDiag);
   $("#diag-copy").addEventListener("click", () => { if (lastDiag) navigator.clipboard.writeText(JSON.stringify(lastDiag, null, 2)).then(() => toast("已複製")); });
-  // 教學
+  // tutorial
   $("#levels").addEventListener("click", e => { const b = e.target.closest("[data-lv]"); if (b && !b.disabled) { cur = +b.dataset.lv; renderLesson(); $("#practice").focus(); } });
   const pr = $("#practice");
   pr.addEventListener("keydown", () => { if (!startedAt) startedAt = Date.now(); });
@@ -737,8 +737,8 @@ function fillForm() {
 
 let fontsLoaded = false;
 async function loadFonts() {
-  // 系統安裝的字型：下拉選單分「可顯示中文」與「其他」兩組；讀不到時用常見的幾個。
-  // 選項不用各自的字型顯示：點開時要一次載入兩百多個字型檔（中文字型每個好幾 MB），第一次會卡好幾秒；效果看旁邊的預覽
+  // Installed system fonts: the dropdown is split into "can show Chinese" and "other"; when they cannot be read, a few common ones are used.
+  // the options are not displayed in their own fonts: opening it would load over two hundred font files at once (Chinese fonts are several MB each), which freezes it for seconds the first time; the preview beside it shows the effect
   if (fontsLoaded) return;
   fontsLoaded = true;
   let list = [];
@@ -752,7 +752,7 @@ async function loadFonts() {
 }
 
 function showFont(name) {
-  // 設定裡的字型不在清單（移除了、或手動寫的名稱）：加在最前面，才看得出目前的值
+  // a font in the settings is not in the list (removed, or typed by hand): add it at the top so the current value is visible
   const sel = $("#font");
   if (!name) return;
   if (![...sel.options].some(o => o.value === name)) {
@@ -776,12 +776,12 @@ async function init() {
   go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }
-// ---- 試打區：WebView 不畫輸入法組字的底色（只認底線），組字時自己畫一層（顏色照 DLL：S.style）----
+// ---- Trial box: WebView does not draw the input method's composition background (only the underline), so while composing it draws its own layer (colors follow the DLL: S.style) ----
 (() => {
   const input = $("#try"), ov = $("#try-ov"), box = input && input.parentElement;
   if (!input) return;
   let start = 0, comp = "", seq = 0;
-  // 組字區跟著程式（這一頁）的深淺色，不跟候選視窗的設定（DLL 的 ApplyCompositionStyle 也是）
+  // the composition area follows the program's (this page's) light/dark setting, not the candidate window's setting (the DLL's ApplyCompositionStyle does the same)
   const imeDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
   async function draw() {
     const my = ++seq, want = comp;
@@ -789,10 +789,10 @@ async function init() {
     try {
       const r = await api.composition();
       if (r && r.text === want && Array.isArray(r.highlight)) hl = r.highlight;
-    } catch (e) { /* 連不上輸入法：只畫還沒確認的底色 */ }
+    } catch (e) { /* cannot reach the input method: draw only the unconfirmed background */ }
     if (my !== seq || !comp || !S.style) return;
     const st = S.style, pal = st[imeDark() ? "dark" : "light"];
-    const line = kind => {  // 跟 DLL 一樣畫底線（外觀頁的預覽也是這樣畫）
+    const line = kind => {  // draw the underline like the DLL does (the appearance page preview also draws it this way)
       const s = st[kind + "LineStyle"] || 0;
       if (!s) return "";
       const style = ["", "solid", "dotted", "dashed", "wavy"][s] || "solid";

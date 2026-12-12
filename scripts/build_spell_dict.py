@@ -1,12 +1,12 @@
-"""產生 data/english/spell.txt：拼字修正用的英文字典（SCOWL，Hunspell／LibreOffice 的字表來源）。
+"""Generate data/english/spell.txt: the English dictionary for spelling correction (SCOWL, the word-list source of Hunspell / LibreOffice).
 
     uv run python scripts/build_spell_dict.py [--size 70] [--cache user_data/scowl]
 
-詞頻表（words.tsv）是從網路文字統計的，裡面也有常見的錯字（teh、recieve），不能拿來判斷拼得對不對；
-這份字典只收拼對的字：在字典裡就不修，修正也只會修成字典裡的字。
+The frequency table (words.tsv) is computed from web text and also contains common misspellings (teh, recieve), so it cannot be used to judge whether a spelling is right;
+this dictionary keeps only correct spellings: a word in the dictionary is not corrected, and a correction only ever becomes a word in the dictionary.
 
-收 SCOWL 到 size（預設 70，一般大型字典的大小）的：一般字、美式與英式拼法、大寫開頭的字（Monday）、縮寫、縮約形（don't）。
-授權：SCOWL 可以自由使用與散布，保留版權聲明（一起放在 data/english/SCOWL-LICENSE）。
+Takes SCOWL up to size (default 70, the size of a typical large dictionary): common words, American and British spellings, capitalized words (Monday), abbreviations, and contractions (don't).
+License: SCOWL may be used and distributed freely; keep the copyright notice (placed together in data/english/SCOWL-LICENSE).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def main() -> None:
     args.cache.mkdir(parents=True, exist_ok=True)
     zpath = args.cache / "scowl.zip"
     if not zpath.exists():
-        print("下載", URL)
+        print("downloading", URL)
         req = urllib.request.Request(URL, headers={"User-Agent": "finite-monkime-build"})
         with urllib.request.urlopen(req, timeout=120) as r:
             zpath.write_bytes(r.read())
@@ -42,7 +42,7 @@ def main() -> None:
     with zipfile.ZipFile(zpath) as z:
         names = set(z.namelist())
         marker = "final/english-words.10"
-        root = next(n[: -len(marker)] for n in names if n.endswith(marker))  # 壓縮檔裡的前綴（可能是空的）
+        root = next(n[: -len(marker)] for n in names if n.endswith(marker))  # prefix inside the archive (may be empty)
         for spelling in SPELLINGS:
             for kind in KINDS:
                 for size in SIZES:
@@ -63,7 +63,7 @@ def main() -> None:
         encoding="utf-8",
     )
     LICENSE_OUT.write_text(license_text, encoding="utf-8")
-    print(f"{OUT.relative_to(ROOT)}：{len(lower)} 個字")
+    print(f"{OUT.relative_to(ROOT)}: {len(lower)} words")
 
 
 if __name__ == "__main__":

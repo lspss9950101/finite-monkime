@@ -1,12 +1,12 @@
-"""組字狀態機：前端把按鍵翻成 action，Session 執行 action 並維護組字狀態。
+"""Session state machine: the frontend maps keystrokes to actions; Session carries out the actions and maintains the composition state.
 
-引擎只認 action（見 DESIGN.md「快捷鍵」），按鍵對應由前端／設定檔決定。
+The engine only understands actions (see DESIGN.md, "keyboard shortcuts"); which key maps to which action is decided by the frontend or the settings file.
 
-狀態：
-- keys：目前組字區的按鍵
-- constraints：已確定的分段（使用者選過的字、調整過的斷詞）
-- cursor：目前分段的起點（按鍵位置）
-- candidates：選字清單（打開時才有）與反白位置
+State:
+- keys: keystrokes in the composition area
+- constraints: confirmed segmentation (characters the user picked, word breaks the user adjusted)
+- cursor: start of the current segment (a keystroke position)
+- candidates: the candidate list (only while it is open) and the highlighted position
 """
 
 from __future__ import annotations
@@ -38,11 +38,11 @@ class Committed:
 
 @dataclass
 class View:
-    """給前端顯示用。"""
+    """For display by the frontend."""
 
     text: str
     segments: list[Segment]
-    cursor: int  # 目前分段在 segments 裡的索引
+    cursor: int  # index of the current segment in segments
     candidates: list[Segment] | None = None
     highlight: int = 0
     picking: bool = False
@@ -50,8 +50,8 @@ class View:
 
 @dataclass
 class _Selection:
-    """Shift+方向的選取：units 是開始選時的字邊界（按鍵位置），範圍是 [units[lo], units[hi])，
-    錨點（插入點前面那個字）是 [units[anchor], units[anchor + 1])，一定是範圍的一端。"""
+    """Shift+arrow selection: units are the character boundaries (keystroke positions) at the start of selection; the range is [units[lo], units[hi]),
+    the anchor (the character before the insertion point) is [units[anchor], units[anchor + 1]), always one end of the range."""
 
     keys: str
     caret: int | None
@@ -67,32 +67,32 @@ class Session:
     user: UserModel | None = None
     keys: str = ""
     constraints: list[Constraint] = field(default_factory=list)
-    manual: set[tuple[int, int]] = field(default_factory=set)  # 手選過的 (start, end)
+    manual: set[tuple[int, int]] = field(default_factory=set)  # manually picked (start, end)
     rejected: list[tuple[str | None, Segment]] = field(default_factory=list)
-    # 每段連續退格前的按鍵（打錯 -> 退格 -> 打對：送出時從這裡學打錯習慣）
+    # keystrokes before each consecutive backspace (typo -> backspace -> correct: when committed, the typo habit is learned from here)
     retyped_from: list[str] = field(default_factory=list)
     _backspacing: bool = False
-    cursor: int = 0  # 目前分段裡的某個按鍵位置（決定哪一段是「目前分段」）
-    caret: int | None = None  # 插入點（按鍵位置，落在音節邊界）；None 表示在最後面
+    cursor: int = 0  # a keystroke position inside the current segment (decides which segment is the "current segment")
+    caret: int | None = None  # insertion point (keystroke position, on a syllable boundary); None means at the end
     candidates: list[Segment] | None = None
     highlight: int = 0
     picking: bool = False
-    prev_context: str | None = None  # 組字區前面的最後一個詞（上一次送出的結尾或游標前文字）
-    context_text: str = ""  # 組字區前面已送出的文字（最後 64 字），給重排模型當前文
+    prev_context: str | None = None  # last word before the composition area (the end of the last commit, or the text before the cursor)
+    context_text: str = ""  # text already committed before the composition area (last 64 characters); the reranking model uses it as context
     last_commit: Committed | None = None
     _best: Candidate | None = None
-    # 打字紀錄（typinglog.py）：組字中的編輯次數與值得分析的問題；送出、放棄時交給 report_sink
+    # typing log (typinglog.py): edit counts during composition and problems worth analyzing; handed to report_sink on commit or abandon
     report_sink: Callable[[Report], None] | None = None
     _rep: Report = field(default_factory=Report)
-    _seg_snapshot: list[tuple[int, int, str]] | None = None  # 第一次改分段前的自動分段
+    _seg_snapshot: list[tuple[int, int, str]] | None = None  # automatic segmentation before the first segment change
     _resize_span: tuple[int, int] | None = None
-    _n_reverted: int = 0  # 這句被換掉的校正（給 engine.typo_rate）
-    _sel: _Selection | None = None  # Shift+方向的選取（見 _select_move）
-    _phrase_parts: dict[str, list[Segment]] = field(default_factory=dict)  # 範圍候選（整段轉換）的各分段
-    # 這個 session 的編號（使用者模型裡標點習慣的 session 層用）
+    _n_reverted: int = 0  # corrections in this sentence that were replaced (for engine.typo_rate)
+    _sel: _Selection | None = None  # Shift+arrow selection (see _select_move)
+    _phrase_parts: dict[str, list[Segment]] = field(default_factory=dict)  # segments of a whole-range candidate (whole-range conversion)
+    # number of this session (for the session layer of punctuation habits in the user model)
     session_id: int = field(default_factory=lambda: next(_SESSION_IDS))
 
-    # ---- 查詢 ----
+    # ---- Queries ----
 
     @property
     def best(self) -> Candidate:
@@ -108,7 +108,7 @@ class Session:
 
     @property
     def text(self) -> str:
-        """實際要輸出的文字（中英交界的空白依使用者習慣處理，見 spacing.py）。"""
+        """The text actually output (spaces at Chinese-English boundaries are handled according to the user's habit; see spacing.py)."""
         policy = self.user.spacing_policy() if self.user is not None else SpacingPolicy()
         return render(self.segments(), self.keys, policy)
 
@@ -127,31 +127,31 @@ class Session:
         return len(self.keys) if self.caret is None else min(self.caret, len(self.keys))
 
     def units(self) -> list[int]:
-        """插入點可以停的位置：分段邊界，以及中文分段裡每個音節的邊界（由小到大，含 0 與結尾）。"""
+        """Positions where the insertion point can stop: segment boundaries, plus the boundary of each syllable inside a Chinese segment (ascending, including 0 and the end)."""
         bounds = {0, len(self.keys)}
         for seg in self.segments():
             bounds.update((seg.start, seg.end))
             if seg.kind != "zh" or len(seg.reading) < 2:
                 continue
             pos, inner = seg.start, []
-            for syl in seg.reading:  # 照實際打的音節切按鍵：音節的符號數，後面接聲調鍵就一起算
+            for syl in seg.reading:  # cut the keystrokes by the syllables actually typed: a syllable's symbol count, plus a tone key typed after it, count together
                 pos += sum(1 for ch in syl if ch not in "ˉˊˇˋ˙")
                 if pos < seg.end and self.keys[pos] in KEY_TO_TONE:
                     pos += 1
                 inner.append(pos)
-            if pos == seg.end:  # 對不起來（理論上不會）就只用分段邊界
+            if pos == seg.end:  # if it does not line up (should not happen), use only the segment boundaries
                 bounds.update(inner)
         return sorted(bounds)
 
     def caret_text_pos(self) -> int:
-        """插入點在組字文字裡的位置（字元）。"""
+        """Position of the insertion point in the composition text (in characters)."""
         caret = self.caret_pos()
         segs = self.segments()
         policy = self.user.spacing_policy() if self.user is not None else SpacingPolicy()
         done = [s for s in segs if s.end <= caret]
         pos = len(render(done, self.keys, policy))
         inside = next((s for s in segs if s.start < caret < s.end), None)
-        if inside is not None and inside.kind == "zh":  # 中文分段一個音節一個字
+        if inside is not None and inside.kind == "zh":  # in a Chinese segment, one character per syllable
             if len(done) < len(segs) and done and render(segs[: len(done) + 1], self.keys, policy)[pos:pos + 1] == " ":
                 pos += 1
             pos += sum(1 for u in self.units() if inside.start < u <= caret)
@@ -159,7 +159,7 @@ class Session:
 
     def _set_caret(self, pos: int) -> None:
         self.caret = None if pos >= len(self.keys) else pos
-        self.cursor = max(pos - 1, 0)  # 目前分段：插入點前面那個字所在的分段
+        self.cursor = max(pos - 1, 0)  # current segment: the segment containing the character before the insertion point
 
     def view(self) -> View:
         return View(self.text, self.segments(), self.cursor_index(), self.candidates, self.highlight, self.picking)
@@ -179,7 +179,7 @@ class Session:
                 prev = s.text
         return prev
 
-    # ---- 輸入 ----
+    # ---- Input ----
 
     def type(self, key: str) -> None:
         self._backspacing = False
@@ -190,9 +190,9 @@ class Session:
         self._changed()
 
     def _shift(self, start: int, end: int, delta: int) -> None:
-        """按鍵 [start, end) 換成 end-start+delta 個鍵（插入時 start == end）：之後的約束跟著移，被碰到的丟掉。
+        """Replace keystrokes [start, end) with end-start+delta keystrokes (for an insertion, start == end): the constraints after it move along, and those touched are dropped.
 
-        插入點剛好在約束的結尾：約束不變（新鍵在它後面）；剛好在開頭：整段往後移。
+        If the insertion point is exactly at the end of a constraint, the constraint stays unchanged (the new keys come after it); exactly at its start, the whole thing moves later.
         """
         def keep(a: int, b: int) -> bool:
             return b <= start or a >= end
@@ -207,8 +207,8 @@ class Session:
         self.manual = {move(a, b) for a, b in self.manual if keep(a, b)}
 
     def backspace(self) -> None:
-        """在最後面：刪前一個字，打完聲調的音節整個刪（像一般注音），還在打的音節（最後沒有聲調鍵）一鍵一鍵刪。
-        在句中：插入點在詞的邊界（方向鍵停的地方）刪前一個詞；用 Ctrl+方向鍵停在詞中間時刪一個字。"""
+        """At the end: delete the previous character. A syllable whose tone has been typed is deleted whole (like ordinary Bopomofo); a syllable still being typed (no tone key yet) is deleted keystroke by keystroke.
+        In the middle of a sentence: with the insertion point at a word boundary (where the arrow keys stop), delete the previous word; with Ctrl+arrow stopped in the middle of a word, delete one character."""
         if not self.keys:
             return
         if not self._backspacing:
@@ -218,7 +218,7 @@ class Session:
         if at == 0:
             return
         if self.caret is None and self.keys[at - 1] not in KEY_TO_TONE:
-            start = at - 1  # 打到一半的音節、英文：一個鍵
+            start = at - 1  # a half-typed syllable or English: one keystroke
         else:
             bounds = self._word_bounds()
             if self.caret is not None and at in bounds:
@@ -232,7 +232,7 @@ class Session:
         self._delete(start, at)
 
     def delete_forward(self) -> None:
-        """Delete：刪掉插入點後面的詞（在詞中間時刪一個字）。"""
+        """Delete: delete the word after the insertion point (in the middle of a word, delete one character)."""
         at = self.caret_pos()
         if at >= len(self.keys):
             return
@@ -250,8 +250,8 @@ class Session:
         self._changed()
 
     def _freeze_away_from(self, start: int, end: int) -> None:
-        """在中間刪字重打：離修改處遠的分段固定成現在的字（不會因為重打而變掉）。
-        緊鄰的分段不固定：重打的字可能要和它組成詞。不算手選（不學）。"""
+        """Delete in the middle and retype: segments far from the edit are fixed to their current characters (they do not change because of the retyping).
+        Adjacent segments are not fixed: the retyped characters may form a word with them. Not counted as a manual pick (not learned)."""
         taken = [(c.start, c.end) for c in self.constraints]
         for seg in self.segments():
             if seg.end < start or seg.start > end:
@@ -260,11 +260,11 @@ class Session:
                 self.constraints.append(Constraint(seg.start, seg.end, seg.text))
 
     def _word_bounds(self) -> list[int]:
-        """插入點用方向鍵移動時停的位置：分段（詞）邊界。句中的退格／Delete 也一次一個詞。"""
+        """Where the insertion point stops when moved with the arrow keys: segment (word) boundaries. Backspace and Delete in the middle of a sentence also go one word at a time."""
         return sorted({0, len(self.keys), *(b for seg in self.segments() for b in (seg.start, seg.end))})
 
     def caret_left(self, word: bool = True) -> None:
-        """一次一個詞（分段）；word=False 一次一個字（中文一個音節）。"""
+        """One word (segment) at a time; word=False: one character at a time (one syllable for Chinese)."""
         at = self.caret_pos()
         before = [u for u in (self._word_bounds() if word else self.units()) if u < at]
         if before:
@@ -286,7 +286,7 @@ class Session:
         self._set_caret(len(self.keys))
         self.candidates = None
 
-    # ---- 分段移動與斷詞 ----
+    # ---- Segment movement and word breaking ----
 
     def cursor_left(self) -> None:
         i = self.cursor_index()
@@ -321,23 +321,23 @@ class Session:
         self._changed()
 
     def _boundaries_after(self, start: int, natural_only: bool = True) -> list[int]:
-        """從 start 起，可能的分段終點（詞／音節邊界、英文詞尾）；都沒有才用單一按鍵。"""
+        """From start, the possible segment end points (word or syllable boundaries, English word endings); if there are none, a single keystroke."""
         cands = self.engine.span_candidates(self.keys, start, scorer=self.user)
         ends = {s.end for s in cands if s.kind != "raw"} or {s.end for s in cands}
-        # 自然邊界：聲調鍵之後、非注音鍵之後、或組字區結尾。有打聲調時，切在音節中間的
-        # 「省略聲調」解讀（如 ㄐㄧ｜ㄚ）對使用者沒有意義；全部都沒打聲調時才退回所有邊界
+        # Natural boundaries: after a tone key, after a non-Bopomofo key, or at the end of the composition area. When tones are typed, a cut in the middle of a syllable
+        # (the "tone omitted" reading, e.g. ㄐㄧ|ㄚ) means nothing to the user; only when no tone is typed at all do we fall back to all boundaries
         natural = {
             e for e in ends
             if e == len(self.keys) or self.keys[e - 1] in KEY_TO_TONE or self.keys[e - 1] not in KEY_TO_SYMBOL
         }
         return sorted((natural if natural_only else set()) or ends)
 
-    # Shift+←／→：以插入點前面那個字為錨點選一段（錨點一定是範圍的一端）。
-    # 第一下先縮成錨點那個字；之後往一邊包，反方向先縮回錨點，再往另一邊包。
-    # 範圍不是一個詞也可以（範圍約束），↓ 列出整段的轉換。
+    # Shift+←/→: select a range anchored on the character before the insertion point (the anchor is always one end of the range).
+    # The first press shrinks to the anchor character; then it expands to one side, and in the opposite direction it first shrinks back to the anchor, then expands to the other side.
+    # The range need not be one word (range constraint); ↓ lists the whole-range conversions.
 
     def shrink(self) -> None:
-        """Shift+←（動作名稱沿用舊的，已自訂的按鍵照常有效）。"""
+        """Shift+← (the action name is kept from the old version; custom keys still work)."""
         self._select_move(-1)
 
     def extend(self) -> None:
@@ -346,28 +346,28 @@ class Session:
 
     @property
     def selection(self) -> tuple[int, int] | None:
-        """Shift+方向選的範圍（按鍵位置）；沒有在選就 None。"""
+        """Range selected by Shift+direction (keystroke positions); None if nothing is selected."""
         sel = self._active_selection()
         return (sel.units[sel.lo], sel.units[sel.hi]) if sel is not None else None
 
     def _active_selection(self) -> _Selection | None:
         sel = self._sel
-        if sel is None or sel.keys != self.keys or sel.caret != self.caret:  # 打字、刪字、移動插入點就結束
+        if sel is None or sel.keys != self.keys or sel.caret != self.caret:  # typing, deleting, or moving the insertion point ends the selection
             return None
         return sel
 
     def _select_units(self) -> list[int]:
-        """選取一次移動一個字：中文一個音節、英文與程式碼片段整段。校正過的單一音節（ㄨㄟㄓ 被當成「追」）
-        另外加上裡面可能的音節邊界，才切得開。"""
+        """Selection moves one character at a time: a Chinese syllable, or a whole English word or code snippet. A corrected single syllable (ㄨㄟㄓ read as 「追」)
+        additionally gets the possible syllable boundaries inside it, so it can be split."""
         bounds = set(self.units())
-        # 自然邊界（聲調鍵、非注音鍵之後）：有打聲調時就是字的邊界；目前的轉換切錯音節時，正解的邊界才選得到
+        # Natural boundaries (after tone keys and non-Bopomofo keys): when tones are typed these are character boundaries; when the current conversion cut the syllables wrongly, the correct boundary can be selected
         bounds.update(p for p in range(1, len(self.keys))
                       if self.keys[p - 1] in KEY_TO_TONE or self.keys[p - 1] not in KEY_TO_SYMBOL)
         for seg in self.segments():
             if seg.kind != "zh" or len(seg.reading) != 1:
                 continue
             typed = "".join(KEY_TO_SYMBOL.get(k, "") for k in self.keys[seg.start : seg.end])
-            if seg.typo or typed != seg.reading[0].rstrip("ˉˊˇˋ˙"):  # 校正過、或打的順序不同
+            if seg.typo or typed != seg.reading[0].rstrip("ˉˊˇˋ˙"):  # corrected, or the keys were typed in a different order
                 bounds.update(e for e in self._boundaries_after(seg.start, natural_only=False) if seg.start < e < seg.end)
         return sorted(bounds)
 
@@ -382,7 +382,7 @@ class Session:
             sel = self._sel = _Selection(self.keys, self.caret, units, a, a, a + 1)
             seg = self.current_segment()
             if seg is None or (seg.start, seg.end) != (units[a], units[a + 1]):
-                self._apply_selection(sel)  # 第一下：先縮成選中的那個字
+                self._apply_selection(sel)  # first press: shrink to the selected character
                 return
         if d < 0:
             if sel.hi > sel.anchor + 1:
@@ -402,7 +402,7 @@ class Session:
 
     def _apply_selection(self, sel: _Selection) -> None:
         lo, hi = sel.units[sel.lo], sel.units[sel.hi]
-        # 有詞剛好蓋住就當一個分段（像以前調整分段長度）；沒有就只固定兩端，裡面交給 lattice
+        # If a word exactly covers the range, make it one segment (as the segment length used to be adjusted); otherwise fix only both ends and leave the inside to the lattice
         whole = any(s.kind != "raw" for s in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user))
         self._rep.resizes += 1
         if self._seg_snapshot is None:
@@ -419,10 +419,10 @@ class Session:
     def _end_selection(self) -> None:
         self._sel = None
 
-    # ---- 選字 ----
+    # ---- Candidate selection ----
 
     def _range_segments(self) -> list[Segment] | None:
-        """選取範圍裡的分段；範圍剛好是一個分段（或沒在選）時 None，照一般的分段選字。"""
+        """Segments inside the selected range; None when the range is exactly one segment (or nothing is selected), in which case candidates are picked as usual."""
         rng = self.selection
         if rng is None:
             return None
@@ -430,7 +430,7 @@ class Session:
         return inside if len(inside) > 1 else None
 
     def _open_range(self, lo: int, hi: int, inside: list[Segment]) -> None:
-        """範圍不是一個詞：列出剛好蓋住的詞，再列這段的整句轉換（kind="phrase"，選了拆回各分段固定）。"""
+        """The range is not one word: list the words that exactly cover it, then list the whole-sentence conversions of this range (kind="phrase"; when picked, it splits back into fixed segments)."""
         prev = self._prev_of(inside[0])
         cands = [s for s in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user, prev=prev)
                  if s.kind != "raw"]
@@ -451,7 +451,7 @@ class Session:
         raw = self.keys[lo:hi]
         if raw.strip() and raw not in have:
             phrases.insert(min(8, len(phrases)), Segment(lo, hi, raw, "raw"))
-        self.candidates = phrases + cands  # 目前的轉換在第一個
+        self.candidates = phrases + cands  # the current conversion comes first
         self.highlight = 0
 
     def open_candidates(self) -> None:
@@ -465,13 +465,13 @@ class Session:
         cands = self.engine.span_candidates(
             self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg)
         )
-        # 照打的英數（如「1.」被當成 ㄅㄡ 時）放在第一頁最後一個（Tab 也可以直接換）
+        # Typed ASCII (e.g. "1." when it was read as ㄅㄡ) goes last on the first page (Tab can also replace it directly)
         raw = self.keys[seg.start : seg.end]
         if raw.strip() and all(c.text != raw for c in cands):
             cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
         chinese = bool(cands) and cands[0].kind in ("zh", "abbrev")
         if chinese and len(seg.reading) == 1 and seg.kind == "zh":
-            # 單字可能打成另一個合法音節（ㄨˇ「五」其實要 ㄨㄛˇ「我」）或聲調打錯：放在前 5 個同音字後面
+            # A single character may have been typed as another valid syllable (ㄨˇ, which should really be ㄨㄛˇ 「我」) or with the wrong tone: put it after the first 5 homophones
             have = {c.text for c in cands}
             fixes = [c for c in self.engine.single_typo_candidates(self.keys, seg.start, seg.end) if c.text not in have]
             at = min(5, sum(1 for c in cands if c.kind in ("zh", "abbrev")))
@@ -480,25 +480,25 @@ class Session:
         self._add_symbols(cands, seg, raw)
         zhuyin = keys_to_zhuyin(raw)
         if chinese and zhuyin and all(c.text != zhuyin for c in cands):
-            # 要打注音符號本身（ㄅㄆㄇ）：一般候選之後、後段符號之前（也可以用切換鍵：中文 → 按鍵原樣 → 注音）
-            # 第一頁不動（第一頁最後的符號照舊）；第二頁起放在後段符號前面
+            # Typing the Bopomofo symbols themselves (ㄅㄆㄇ): after the normal candidates and before the later-page symbols (the switch key also works: Chinese -> keys as typed -> Bopomofo)
+            # The first page is unchanged (the last symbol on it stays); from page 2 on they go before the later symbols
             tail = next(
                 (i for i in range(PAGE_SIZE, len(cands)) if all(c.kind == "sym" for c in cands[i:])), len(cands)
             )
             cands.insert(tail, Segment(seg.start, seg.end, zhuyin, "zhuyin"))
         if seg.kind in ("zhuyin", "sym", "raw") and cands and cands[0].text != seg.text:
-            # 換成了注音、照打的按鍵或符號：目前的文字放第一個（跟一般分段一樣「第一個＝現在的」；
-            # 不然按住 Alt 選字時反白停在第一個會被當成沒動，選不回原本的中文）
+            # When it has been converted to Bopomofo, the typed keys or symbols: put the current text first (as with normal segments, "first = the current one";
+            # otherwise holding Alt while picking, a highlight that stops on the first item looks like nothing changed, and the original Chinese cannot be picked back)
             cur = next((i for i, c in enumerate(cands) if c.text == seg.text), None)
             cands.insert(0, cands.pop(cur) if cur is not None else seg)
         self.candidates = cands
         self.highlight = 0
 
-    show_spelling = True  # 設定 spell_candidates（前端改）
+    show_spelling = True  # set by spell_candidates (changed by the frontend)
 
     def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
-        """目前分段是打錯的英文時，(打錯的字, 修正後的分段文字)（拼字提示：游標旁顯示、Tab 採用）；沒有就 None。
-        程式碼片段（DESGIN.md）修第一個打錯的英文字。ignored(字) 為真的不修（使用者連續不接受的寫法）。"""
+        """If the current segment is a misspelled English word: (the misspelled word, the corrected segment text) (spelling hint: shown next to the cursor, adopted with Tab); None if there is none.
+        A code snippet (DESGIN.md) fixes the first misspelled English word. A word for which ignored(word) is true is not fixed (a spelling the user keeps rejecting)."""
         seg = self.current_segment()
         if seg is None or seg.kind not in ("en", "code") or self.candidates is not None:
             return None
@@ -513,7 +513,7 @@ class Session:
         return None
 
     def completion(self, en: bool = True, zh: bool = True) -> str | None:
-        """補完（見 complete.py）：插入點在最後、最後一段是英文或中文時，要接在後面的文字；沒把握時 None。"""
+        """Completion (see complete.py): when the insertion point is at the end and the last segment is English or Chinese, the text to append; None when not confident."""
         from . import complete
 
         if self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
@@ -530,7 +530,7 @@ class Session:
             word = complete.complete_en(prefix, words)
             return word[len(prefix):] if word else None
         if zh and seg.kind == "zh" and self.user is not None:
-            # 學習的計數是加權過的（直接接受一次 accept_weight，同一情境再算 ctx_weight 倍）：換回「打過幾次」
+            # Learning counts are weighted (an accept counts accept_weight once; in the same context it counts ctx_weight times more): changed back to "typed N times"
             cfg = self.user.config
             once = cfg.accept_weight * (1.0 + cfg.ctx_weight)
             return complete.complete_zh(
@@ -539,7 +539,7 @@ class Session:
         return None
 
     def apply_completion(self, extra: str) -> None:
-        """按 Tab 採用補完：英文接在目前分段後面；中文反查成注音按鍵打進去、固定成補完的字（之後照常可以改）。"""
+        """Accept the completion with Tab: English is appended after the current segment; Chinese is reverse-looked-up to Bopomofo keystrokes and typed in, fixed to the completed characters (they can still be changed afterwards as usual)."""
         seg = self.segments()[-1]
         if seg.kind in ("en", "code"):
             self.apply_fix(seg.text + extra)
@@ -554,14 +554,14 @@ class Session:
         self._changed()
 
     def apply_fix(self, text: str) -> bool:
-        """目前分段換成 text（拼字提示按 Tab）：跟從選字清單選一樣，固定下來、照常學習。"""
+        """Replace the current segment with text (Tab on the spelling hint): same as picking from the candidate list: fixed and learned as usual."""
         seg = self.current_segment()
         if seg is None:
             return False
         self.open_candidates()
         cands = self.candidates if self.candidates is not None else []
         idx = next((i for i, c in enumerate(cands) if c.text == text and c.end == seg.end), None)
-        if idx is None:  # 選字清單的修正範圍不同（寬一點、每個字最多兩個）：沒列到就補進去
+        if idx is None:  # the correction range of the candidate list differs (looser, at most two per word): if it is not listed, add it
             idx = min(1, len(cands))
             cands.insert(idx, Segment(seg.start, seg.end, text, seg.kind))
             self.candidates = cands
@@ -569,13 +569,13 @@ class Session:
         return True
 
     def _add_spelling(self, cands: list[Segment], seg: Segment, raw: str) -> None:
-        """英文段打錯（teh、recieve）：修正放在首選後面。"""
+        """English segment misspelled (teh, recieve): the correction goes after the first candidate."""
         if not self.show_spelling or not cands or cands[0].kind not in ("en", "raw", "code"):
             return
         word = cands[0].text
         have = {c.text for c in cands}
         if cands[0].kind == "code":
-            # 檔名、路徑裡的英文字打錯（DESGIN.md、TYPINGLGO.py）：一次修一個字，其餘照打的
+            # Misspelled English words in file names and paths (DESGIN.md, TYPINGLGO.py): fix one word at a time, and type the rest as is
             fixes = []
             for m in re.finditer(r"[A-Za-z]+", word):
                 for w in self.engine.speller.candidates(m.group())[:2]:
@@ -586,16 +586,16 @@ class Session:
         fixes = [w for w in self.engine.speller.candidates(word) if w not in have]
         cands[1:1] = [Segment(seg.start, seg.end, w, "en") for w in fixes]
 
-    # 符號與 emoji 不能淹沒一般選字：第一頁最多 SYMBOLS_FIRST_PAGE 個、放在第一頁最後，其餘接在所有一般候選後面
-    show_symbols = True  # 設定 symbols（前端改）
-    symbol_off: frozenset = frozenset()  # 設定 symbol_off：關掉的類別（硬開關，選過的也不出現）
+    # Symbols and emoji must not drown out normal candidates: at most SYMBOLS_FIRST_PAGE on the first page, placed last on that page; the rest go after all normal candidates
+    show_symbols = True  # set by symbols (changed by the frontend)
+    symbol_off: frozenset = frozenset()  # set by symbol_off: disabled categories (a hard switch; even previously picked ones do not appear)
     SYMBOLS_FIRST_PAGE = 2
     SYMBOLS_TAIL = 30
 
     def _add_symbols(self, cands: list[Segment], seg: Segment, raw: str) -> None:
-        """名稱對得到的符號與 emoji（分數見 symbols.py；選過的另外加分）。
-        - 第一頁最後：首選（兩個字以上）或打的英文對到、分數到 EARLY 的最多兩個；首選是單字（度、火）只放名稱相同的一個
-        - 其餘（關鍵字、差比較多的、其他同音詞的名稱）接在所有一般候選後面"""
+        """Symbols and emoji whose names match (scores in symbols.py; previously picked ones get an extra bonus).
+        - Last on the first page: the first candidate (two or more characters) or the typed English that matches, up to two whose score reaches EARLY; if the first candidate is a single character (度, 火), only the one with the same name
+        - The rest (keywords, much lower scores, and names of other homophones) go after all normal candidates"""
         if not self.show_symbols or not cands:
             return
         from .symbols import EARLY, EXACT
@@ -617,7 +617,7 @@ class Session:
         for q in dict.fromkeys((top, raw)):
             if len(q) >= 2 or (q == top and single_top):
                 add(q)
-        for c in cands[1:10]:  # 同音詞的名稱：只收名稱相同的，分數打折
+        for c in cands[1:10]:  # names of homophones: only exact-name matches, with a discounted score
             add(c.text, EXACT, 0.5)
         have = {c.text for c in cands}
         off = self.symbol_off
@@ -626,7 +626,7 @@ class Session:
                   if s not in have and cat.get(s, "other") not in off]
         from .learning import symbol_class
 
-        # 第一頁放幾個：依使用者習慣（emoji、其他符號分開；一直不選的就不放，見 UserModel.symbol_slots）
+        # How many to show on the first page depends on the user's habit (emoji and other symbols counted separately; those never picked are not shown; see UserModel.symbol_slots)
         limit, threshold = (1, EXACT) if single_top else (self.SYMBOLS_FIRST_PAGE, EARLY)
         user = self.user
         slots = {c: (user.symbol_slots(c, limit) if user is not None else limit) for c in ("emoji", "symbol")}
@@ -652,7 +652,7 @@ class Session:
         self.highlight = 0
 
     def select(self, index: int) -> None:
-        """選第 index 個候選（0 起算；前端的 1–9 是目前頁的 0–8）。"""
+        """Pick candidate number index (0-based; the frontend's 1-9 are positions 0-8 on the current page)."""
         if not self.candidates or not (0 <= index < len(self.candidates)):
             return
         chosen = self.candidates[index]
@@ -662,7 +662,7 @@ class Session:
         self._end_selection()
         prev = self._prev_of(chosen)
         self._note_pick(index, chosen)
-        # 被改掉的自動結果（負回饋）：與選擇範圍重疊、且不是手選的分段。選符號、注音不算（想要 🐎 不代表「馬」錯）
+        # Automatic results that were changed (negative feedback): segments that overlap the chosen range and were not manually picked. Picking a symbol or Bopomofo does not count (wanting 🐎 does not mean 「馬」 was wrong)
         for s in self.segments() if chosen.kind not in ("sym", "zhuyin") else ():
             if s.end > chosen.start and s.start < chosen.end and (s.start, s.end) not in self.manual:
                 if s.text != chosen.text and s.kind not in ("space", "raw", "code"):
@@ -673,12 +673,12 @@ class Session:
         self.manual = {m for m in self.manual if m[1] <= chosen.start or m[0] >= chosen.end}
         self.manual.add((chosen.start, chosen.end))
         self.cursor = chosen.start
-        if self.caret is not None:  # 插入點移到選好的那段後面（還是同一段被選著）
+        if self.caret is not None:  # move the insertion point to after the chosen segment (or keep the same segment selected)
             self._set_caret(chosen.end)
         self._changed()
 
     def _select_phrase(self, index: int, chosen: Segment) -> None:
-        """選了範圍的整段轉換：拆回各分段，每段都當手選的固定下來。"""
+        """Picked the whole-range conversion: split it back into segments, each fixed as a manual pick."""
         parts = self._phrase_parts.get(chosen.text, [])
         self._end_selection()
         prev = self._prev_of(chosen)
@@ -699,7 +699,7 @@ class Session:
         self._changed()
 
     def _note_pick(self, index: int, chosen: Segment) -> None:
-        """打字紀錄：選字次數；第二頁以後才找到、打錯校正被換掉，記成問題。選符號、注音不算修正。"""
+        """Typing log: number of candidate picks; found only after page 2, or a typo correction that was replaced, is recorded as a problem. Picking symbols or Bopomofo does not count as a correction."""
         if chosen.kind in ("sym", "zhuyin"):
             return
         if chosen.kind == "raw":
@@ -726,7 +726,7 @@ class Session:
         self._rep.problems.append({"kind": kind, "sig": sig, "sample": sample})
 
     def toggle_raw(self) -> None:
-        """目前分段在「中文 → 原始英文（按鍵原樣）→ 注音符號 → 中文」間切換（不是注音鍵就沒有注音那一步）。"""
+        """Cycle the current segment among: Chinese -> raw English (keys as typed) -> Bopomofo symbols -> Chinese (if the keys are not Bopomofo keys, there is no Bopomofo step)."""
         seg = self.current_segment()
         if seg is None:
             return
@@ -748,7 +748,7 @@ class Session:
             self.manual.add((seg.start, seg.end))
         self._changed()
 
-    # ---- 按住選字（quasimode）----
+    # ---- Hold-to-pick (quasimode) ----
 
     def pick_begin(self) -> None:
         self.open_candidates()
@@ -763,7 +763,7 @@ class Session:
             self.highlight = index
 
     def pick_commit(self) -> None:
-        """放開：反白沒動過就等於取消。"""
+        """On release: if the highlight did not move, it is the same as cancelling."""
         if not self.picking:
             return
         if self.highlight == 0:
@@ -775,23 +775,23 @@ class Session:
         self.picking = False
         self.close_candidates()
 
-    # ---- 送出、取消、遺忘、撤銷 ----
+    # ---- Commit, cancel, forget, undo ----
 
     def commit(self, learn_phrase: bool = False) -> str:
-        """送出（Enter）；learn_phrase=True 時把整段存成使用者詞（Ctrl+Enter）。"""
+        """Commit (Enter); with learn_phrase=True, store the whole segment as a user word (Ctrl+Enter)."""
         best = self.best
         segs = best.segments
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
-        # 先依「送出前」的習慣決定輸出，再學習
+        # Decide the output first according to the habit from before the commit, then learn
         record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context)
         rate = getattr(self.engine, "typo_rate", None)
-        if rate is not None:  # 最近的打錯率：調整校正成本
+        if rate is not None:  # recent typo rate: adjust the correction cost
             zh = [s for s in segs if s.kind == "zh"]
             rate.observe(sum(len(s.reading) for s in zh), sum(len(s.typo) for s in zh), self._n_reverted)
         if self.report_sink is not None:
             self._finish_report(segs, record.text)
         if self.user is not None:
-            self.user.set_session(self.session_id)  # 使用者模型是共用的：標點習慣記在這個 session
+            self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
             self.user.observe_commit(
                 segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
                 retyped=self._retyped_typos(segs),
@@ -808,7 +808,7 @@ class Session:
         return record.text
 
     def predict_next(self, n: int = 5) -> list[str]:
-        """下一詞預測（送出後、還沒打字時顯示）：使用者自己的搭配優先，再補通用語言模型。"""
+        """Next-word prediction (shown after a commit, before typing): the user's own collocations first, then the general language model."""
         prev = self.prev_context
         if prev is None:
             return []
@@ -821,15 +821,15 @@ class Session:
                 scores[w] = math.log(c / total)  # <= 0
         if self.user is not None:
             for w, c in self.user.next_words(prev, 30):
-                # 使用者打過一次就排到通用搭配前面；越常打越前面
+                # A word the user has typed once goes ahead of the general collocations; the more often typed, the earlier
                 scores[w] = scores.get(w, -20.0) + 20.0 + 2.0 * math.log1p(c)
         return [w for w, _ in sorted(scores.items(), key=lambda x: -x[1])[:n]]
 
     def _retyped_typos(self, segs: list[Segment]) -> list[Segment]:
-        """打錯 -> 退格 -> 打對：找出退格前打錯的是哪個詞、哪種錯。
+        """Typo -> backspace -> correct: find out which word was typed wrong before the backspace, and which kind of typo it was.
 
-        退格前的按鍵若能用打錯校正轉出最後送出的詞（或它的開頭，因為使用者可能打到一半就發現），
-        就是一筆打錯習慣的證據。改變主意換了別的詞時，校正轉不出來，不會學到東西。
+        If the keystrokes before the backspace can be converted by typo correction into the final committed word (or its beginning, since the user may have noticed partway through),
+        that is evidence of a typo habit. If the user changed their mind and switched to a different word, the correction cannot produce it, so nothing is learned.
         """
         found: list[Segment] = []
         for old in self.retyped_from:
@@ -837,7 +837,7 @@ class Session:
             while p < min(len(old), len(self.keys)) and old[p] == self.keys[p]:
                 p += 1
             if p == len(old):
-                continue  # 退格後打回一樣的：沒有打錯
+                continue  # typed back to the same thing after the backspace: not a typo
             for seg in segs:
                 if seg.kind != "zh" or seg.typo or not (seg.start <= p < seg.end):
                     continue
@@ -855,12 +855,12 @@ class Session:
         try:
             self._retype_problems(segs)
             self._resegment_problem(segs)
-        except Exception:  # 紀錄出錯不能影響送出
+        except Exception:  # recording errors must not affect the commit
             pass
         self.report_sink(rep)  # type: ignore[misc]
 
     def _retype_problems(self, segs: list[Segment]) -> None:
-        """刪掉重打：退格前後的按鍵只差一點（≤ 2 個鍵）才算打錯；差很多是換了說法，不記。"""
+        """Delete and retype: count it as a typo only if the keystrokes before and after the backspace differ by only a little (≤ 2 keys); a big difference is a change of wording and is not recorded."""
         known = {(s.start, s.text): s.typo for s in self._retyped_typos(segs)}
         new = self.keys
         for old in self.retyped_from:
@@ -870,7 +870,7 @@ class Session:
             q = 0
             while q < min(len(old), len(new)) - p and old[-1 - q] == new[-1 - q]:
                 q += 1
-            # 差異擴大到整個音節（ㄨˇ → ㄨㄛˇ 只多一個鍵）：往前到上一個聲調鍵之後，往後到下一個聲調鍵
+            # The difference extends to the whole syllable (ㄨˇ → ㄨㄛˇ is only one extra key): go back to the previous tone key and forward to the next tone key
             while p > 0 and old[p - 1] not in KEY_TO_TONE:
                 p -= 1
             old_end, new_end = len(old) - q, len(new) - q
@@ -878,12 +878,12 @@ class Session:
                 old_end += 1
                 new_end += 1
             if old_end == p or old[old_end - 1] not in KEY_TO_TONE:
-                continue  # 還沒打完聲調就改掉：打字中的自我修正，太常見，不記
+                continue  # changed before the tone was typed: self-correction while typing, too common, not recorded
             old_mid = old[p:old_end]
             new_mid = new[p : max(new_end, p)]
             tones = sum(ch in KEY_TO_TONE for ch in old_mid)
             seen = 0
-            for i, ch in enumerate(new_mid):  # 重打後又繼續打：只比到同樣多的音節
+            for i, ch in enumerate(new_mid):  # retyped and then continued: compare only as many syllables as there are
                 seen += ch in KEY_TO_TONE
                 if seen == tones:
                     new_mid = new_mid[: i + 1]
@@ -897,7 +897,7 @@ class Session:
             if descs is not None and self.user is not None and all(
                 self.user._effective(self.user.typo_pat, d) >= 3 for d in descs
             ):
-                continue  # 已經學成習慣的錯：不用再分析
+                continue  # an already-learned habit: no need to analyze it again
             kind = "retype_known" if descs is not None else "retype_unknown"
             sample = {"typed": keys_to_display(old_mid), "fixed": keys_to_display(new_mid), "keys": f"{old_mid}→{new_mid}",
                       "final": seg.text}
@@ -934,14 +934,14 @@ class Session:
         self._changed()
 
     def cancel(self) -> None:
-        """Esc：有選字清單就關閉，否則清空組字區。"""
+        """Esc: close the candidate list if it is open; otherwise clear the composition area."""
         if self.candidates is not None:
             self.close_candidates()
         else:
             rep = self._rep
             if self.keys and self.report_sink is not None:
                 rep.committed = False
-                if not rep.first_ok:  # 改過還是放棄
+                if not rep.first_ok:  # changed but still gave up
                     keys = self.keys[-24:]
                     self._problem("abandon", f"{keys}",
                                   {"keys": keys, "reading": keys_to_display(keys), "auto": self.text[-12:]})
@@ -949,7 +949,7 @@ class Session:
             self.reset()
 
     def forget_candidate(self, index: int) -> None:
-        """Ctrl+Delete（候選中）：忘記這個學到的詞。"""
+        """Ctrl+Delete (in the candidate list): forget this learned word."""
         if self.user is not None and self.candidates and 0 <= index < len(self.candidates):
             self.user.forget(self.candidates[index].text)
             seg = self.current_segment()
@@ -958,7 +958,7 @@ class Session:
                 self.open_candidates()
 
     def undo_commit(self) -> str | None:
-        """Ctrl+Backspace（剛送出後）：撤銷這次的學習。回傳被撤銷的文字，前端負責刪掉它。"""
+        """Ctrl+Backspace (just after a commit): undo this learning. Returns the undone text; the frontend is responsible for deleting it."""
         if self.last_commit is None:
             return None
         if self.user is not None:

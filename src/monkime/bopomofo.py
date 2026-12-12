@@ -1,8 +1,8 @@
-"""大千（標準）鍵盤與注音音節。
+"""Dachen (standard) keyboard layout and Bopomofo syllables.
 
-音節在引擎內部表示成 (base, tone)：
-- base：不含聲調的注音字串，例如 "ㄇㄧㄥ"
-- tone：1–5（5 = 輕聲），或 None 表示使用者沒打聲調
+Inside the engine a syllable is represented as (base, tone):
+- base: the Bopomofo string without the tone, e.g. "ㄇㄧㄥ"
+- tone: 1-5 (5 = neutral tone), or None when the user did not type a tone
 """
 
 from __future__ import annotations
@@ -30,17 +30,17 @@ TONE_TO_MARK: dict[int, str] = {1: "", **{v: k for k, v in TONE_MARKS.items()}}
 
 BOPOMOFO_SYMBOLS = frozenset(KEY_TO_SYMBOL.values())
 
-# 一個音節最多 4 個注音符號（聲母 + 介音 + 韻母，ㄦ 化不算）
+# At most 4 Bopomofo symbols per syllable (initial + medial + final; the ㄦ erhua suffix is not counted)
 MAX_SYLLABLE_SYMBOLS = 4
 
 
 def parse_syllable(text: str) -> tuple[str, int] | None:
-    """把詞庫的注音（如 "ㄌㄜ˙"、"ㄊㄧㄢ"）拆成 (base, tone)。不合法就回傳 None。"""
+    """Split a dictionary Bopomofo reading (e.g. "ㄌㄜ˙", "ㄊㄧㄢ") into (base, tone). Returns None if it is not valid."""
     tone = 1
     if text and text[-1] in TONE_MARKS:
         tone = TONE_MARKS[text[-1]]
         text = text[:-1]
-    elif text and text[0] == "˙":  # 有些資料把輕聲放在前面
+    elif text and text[0] == "˙":  # some data puts the neutral tone first
         tone = 5
         text = text[1:]
     if not text or len(text) > MAX_SYLLABLE_SYMBOLS:
@@ -51,12 +51,12 @@ def parse_syllable(text: str) -> tuple[str, int] | None:
 
 
 def format_syllable(base: str, tone: int | None) -> str:
-    """(base, tone) -> 注音字串；tone 為 None 時只輸出 base。"""
+    """(base, tone) -> Bopomofo string; when tone is None, only base is output."""
     return base + (TONE_TO_MARK[tone] if tone is not None else "")
 
 
 def syllable_to_keys(base: str, tone: int | None) -> str:
-    """(base, tone) -> 大千按鍵；tone 為 None 時不打聲調鍵。"""
+    """(base, tone) -> Dachen keystrokes; when tone is None, no tone key is typed."""
     keys = "".join(SYMBOL_TO_KEY[ch] for ch in base)
     if tone is not None:
         keys += TONE_TO_KEY[tone]
@@ -64,7 +64,7 @@ def syllable_to_keys(base: str, tone: int | None) -> str:
 
 
 def keys_to_zhuyin(keys: str) -> str | None:
-    """按鍵串當成要輸出的注音符號（ㄨㄟˋㄓ）：一聲不標、空白去掉；有不是注音的鍵就回傳 None。"""
+    """Treat the keystrokes as Bopomofo symbols to output (ㄨㄟˋㄓ): first tone unmarked, spaces removed; returns None if a key is not a Bopomofo key."""
     out = []
     for k in keys:
         if k in KEY_TO_SYMBOL:
@@ -82,7 +82,7 @@ def is_zhuyin_text(text: str) -> bool:
 
 
 def keys_to_display(keys: str) -> str:
-    """把按鍵串轉成看得懂的注音（給除錯與預編輯區顯示用）。"""
+    """Convert keystrokes to readable Bopomofo (for debugging and the pre-edit display)."""
     out = []
     for k in keys:
         if k in KEY_TO_SYMBOL:

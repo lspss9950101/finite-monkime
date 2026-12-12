@@ -1,4 +1,4 @@
-"""Rust 版熱點（monkime_core）必須和 Python 版結果完全一樣：分段、成本、順序。"""
+"""Rust version of the hot path (monkime_core) must give exactly the same results as the Python version: segmentation, cost and order."""
 
 import pytest
 
@@ -33,7 +33,7 @@ def _keys():
     for s in SENTENCES:
         k = sentence_to_keys(s, d)
         out += [k, sentence_to_keys(s, d, with_tones=False)]
-    # 打錯、聲調錯、空白
+    # typo, wrong tone, space
     out += ["ji3cp4u.4 ", "su3cl3 ", "5j4su6 ", "ru04wu0 "]
     return out
 

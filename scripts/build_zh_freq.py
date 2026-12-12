@@ -1,19 +1,19 @@
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["wordfreq==3.1.1"]  # 鎖版本，讓每個人產生的資料相同
+# pinned version, so everyone generates the same data
 # ///
-"""產生 data/chinese/char_freq.tsv：單字「單獨成詞」的頻率（每十億詞出現次數）。
+"""Generate data/chinese/char_freq.tsv: the frequency of single characters standing alone as a word (occurrences per billion words).
 
-用法：uv run scripts/build_zh_freq.py
+Usage: uv run scripts/build_zh_freq.py
 
-libchewing 的單字頻率是人工排序用的數值，很多同音字完全相同（尤／油／游／由／遊 都是 8963），
-解碼時只能隨便挑一個。這份資料用來在同音同調的單字之間重新分配頻率（見 dictionary.py）。
+libchewing's character frequencies are hand-set ranking numbers, and many homophones have exactly the same value (尤／油／游／由／遊 are all 8963),
+so at decoding time one of them can only be picked at random. This data is used to redistribute frequency among homophones of the same tone (see dictionary.py).
 
-資料來源 wordfreq（程式 Apache-2.0；詞頻資料 CC-BY-SA 4.0），產生的檔案依 CC-BY-SA 4.0 散布。
-wordfreq 的中文是先斷詞（jieba）再計數的簡體字頻率，所以：
-- 「尤」單獨成詞很少（多半在「尤其」裡），正好是單字邊需要的
-- 繁體字先轉成簡體再查，繁簡多對一的字（後／后）會拿到相同的值，由原詞庫的頻率決勝
-- 簡體專用字（却、从）不給頻率
+Data source: wordfreq (program: Apache-2.0; word frequency data: CC-BY-SA 4.0); the generated file is distributed under CC-BY-SA 4.0.
+wordfreq's Chinese counts are simplified-character frequencies counted after word segmentation (jieba), so:
+- 「尤」 rarely stands alone (mostly inside 「尤其」), which is exactly what single-character edges need
+- Traditional characters are converted to simplified before lookup; characters that merge (後／后) get the same value, and the frequency in the original dictionary decides between them
+- simplified-only characters (却、从) get no frequency
 """
 
 from __future__ import annotations
@@ -44,8 +44,8 @@ def main() -> None:
         if len(word) == 1:
             chars.add(word)
 
-    # 簡體專用字（某個別的字轉簡體後是它，例如 却、从、发）不給頻率：詞庫是繁體用的，
-    # 而 wordfreq 是簡體頻率，不排除的話簡體字會被灌到最高
+    # simplified-only characters (a character that is the simplified form of another, e.g. 却、从、发) get no frequency: the dictionary is for Traditional characters,
+    # and wordfreq gives simplified frequencies, so without this exclusion simplified characters would be inflated to the top
     simplified_only = {s for t, s in trad_to_simp.items() if chr(t) != s}
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -60,7 +60,7 @@ def main() -> None:
             if per_billion > 0:
                 f.write(f"{ch}\t{per_billion:.1f}\n")
                 n += 1
-    print(f"寫入 {OUT.relative_to(ROOT)}：{n} 字（詞庫單字 {len(chars)} 個）")
+    print(f"wrote {OUT.relative_to(ROOT)}: {n} characters (single characters in the dictionary: {len(chars)})")
 
 
 if __name__ == "__main__":

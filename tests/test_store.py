@@ -1,4 +1,4 @@
-"""SQLite 儲存：存了讀回一樣、只寫變動的鍵、刪除會同步、轉移舊 JSON、壞檔改用備份。"""
+"""SQLite storage: what is saved reads back the same, only changed keys are written, deletes are synced, old JSON is migrated, and a broken file falls back to the backup."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_roundtrip(tmp_path):
 def test_only_dirty_keys_written(tmp_path):
     m = sample()
     store = UserStore(tmp_path / "u.sqlite")
-    assert store.save(m) == 3  # uni 我們、bi、typo_word 各一個鍵（spacing 等沒動）
+    assert store.save(m) == 3  # one key each for uni 我們, bi, typo_word (spacing etc. did not change)
     assert store.save(m) == 0
     m._add(m.uni, "你好", 1.0)
     assert store.save(m) == 1
@@ -59,7 +59,7 @@ def test_migrate_legacy_json(tmp_path):
     assert got.to_json() == m.to_json()
     assert not legacy.exists() and (tmp_path / "user_model.migrated.json").exists()
     store.close()
-    # 第二次直接讀資料庫
+    # second time: read straight from the database
     _, again = open_user_model(tmp_path / "u.sqlite", legacy)
     assert again.to_json() == m.to_json()
 
@@ -80,9 +80,9 @@ def test_backup_rotation(tmp_path):
     store = UserStore(tmp_path / "u.sqlite")
     store.save(sample())
     start = date(2026, 1, 1)
-    for i in range(60):  # 連續 60 天
+    for i in range(60):  # 60 days in a row
         assert store.daily_backup(start + timedelta(days=i)) is not None
-    assert store.daily_backup(start + timedelta(days=59)) is None  # 同一天不重複
+    assert store.daily_backup(start + timedelta(days=59)) is None  # same day: not repeated
     names = sorted(p.name for p in store.backups())
     days = [date.fromisoformat(n[6:16]) for n in names]
     last = start + timedelta(days=59)

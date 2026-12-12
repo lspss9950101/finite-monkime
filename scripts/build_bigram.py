@@ -1,15 +1,15 @@
-"""從維基句子（scripts/build_wiki_corpus.py 的輸出）統計詞的 unigram／bigram。
+"""Count unigrams and bigrams of words from the wiki sentences (the output of scripts/build_wiki_corpus.py).
 
-用法：uv run python scripts/build_bigram.py [--max-chars 200000000] [--min-count 3] [--jobs 10]
+Usage: uv run python scripts/build_bigram.py [--max-chars 200000000] [--min-count 3] [--jobs 10]
 
-- 斷詞用本專案的詞庫（unigram 最佳斷詞），所以「詞」的定義跟引擎一致
-- 非漢字（標點、數字、英文）當成斷點：bigram 只算同一段漢字裡相鄰的兩個詞，加上段首 <s>
-- 只留出現 >= min-count 次的 bigram（控制大小）
+- Segmentation uses this project's dictionary (best unigram segmentation), so the definition of a "word" matches the engine
+- Non-Chinese characters (punctuation, digits, English) act as breakpoints: bigrams are counted only for adjacent words within one run of Chinese, plus the run start <s>
+- Keep only bigrams that occur at least min-count times (to control size)
 
-輸出 data/chinese/bigram.tsv（CC-BY-SA 4.0：由維基百科統計，不進版控）：
-    #total<TAB>總詞數
-    詞<TAB><TAB>次數          （unigram）
-    前一詞<TAB>詞<TAB>次數    （bigram；前一詞 <s> 表示段首）
+Output data/chinese/bigram.tsv (CC-BY-SA 4.0: computed from Wikipedia, not in version control):
+    #total<TAB>total word count
+    word<TAB><TAB>count          (unigram)
+    previous word<TAB>word<TAB>count    (bigram; previous word <s> means the start of a run)
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def _init() -> None:
 
 
 def segment(run: str) -> list[str]:
-    """一段漢字的最佳斷詞；詞庫沒有的字單獨成詞（高成本）。"""
+    """Best segmentation of a run of Chinese characters; characters not in the dictionary become single words on their own (high cost)."""
     n = len(run)
     best_cost = [math.inf] * (n + 1)
     back = [0] * (n + 1)
@@ -56,7 +56,7 @@ def segment(run: str) -> list[str]:
         base = best_cost[i]
         if base == math.inf:
             continue
-        # 未知字保底
+        # fallback for unknown characters
         c = base + 30.0
         if c < best_cost[i + 1]:
             best_cost[i + 1] = c
@@ -122,8 +122,8 @@ def main() -> None:
             uni.update(u)
             bi.update(b)
             if i % 50 == 0:
-                print(f"{i + 1}/{len(futures)} 批，{len(bi)} 種 bigram，{time.perf_counter() - t0:.0f} 秒", flush=True)
-            # 控制記憶體：中途去掉只出現一次的 bigram（之後不可能到 min-count 的大多數）
+                print(f"{i + 1}/{len(futures)} batches, {len(bi)} kinds of bigram, {time.perf_counter() - t0:.0f} s", flush=True)
+            # memory control: drop bigrams seen only once partway through (most of them can never reach min-count later)
             if len(bi) > 40_000_000:
                 bi = Counter({k: v for k, v in bi.items() if v > 1})
 
@@ -138,8 +138,8 @@ def main() -> None:
         for (p, w), c in sorted(kept.items(), key=lambda x: -x[1]):
             out.write(f"{p}\t{w}\t{c}\n")
     print(
-        f"完成：{chars / 1e6:.0f}M 字，{total} 詞，unigram {sum(1 for c in uni.values() if c >= args.min_count)}，"
-        f"bigram {len(kept)}（>= {args.min_count} 次），{time.perf_counter() - t0:.0f} 秒 -> {args.out}"
+        f"done: {chars / 1e6:.0f}M characters, {total} words, unigrams {sum(1 for c in uni.values() if c >= args.min_count)}, "
+        f"bigrams {len(kept)} (>= {args.min_count} times), {time.perf_counter() - t0:.0f} s -> {args.out}"
     )
 
 

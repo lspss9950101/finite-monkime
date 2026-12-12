@@ -1,4 +1,4 @@
-"""聰明標點：[ ] ' , . ; 依前文選全形或半形；選字清單找得到另一種寫法，選過會學起來（全域、程式、session）。"""
+"""Smart punctuation: [ ] ' , . ; choose full-width or half-width based on the preceding text; if the candidate list has the other form, picking it is learned (global, program, session)."""
 
 import pytest
 
@@ -19,18 +19,18 @@ def conv(engine, keys, user=None) -> str:
 @pytest.mark.parametrize(
     "keys, text",
     [
-        ("su3cl3[ji3]", "你好「我」"),  # 中文裡：「」
-        ("ji3ap'su3cl3", "我們、你好"),  # 中文裡：、
-        ("[YouTube]", "「YouTube」"),  # 括號配對：「 開頭就用 」 結尾
-        ("arr[0]", "arr[0]"),  # 接在英文後面：索引，裡面的數字照原樣
+        ("su3cl3[ji3]", "你好「我」"),  # in Chinese: 「」
+        ("ji3ap'su3cl3", "我們、你好"),  # in Chinese: 、
+        ("[YouTube]", "「YouTube」"),  # bracket pairing: an opening 「 is closed with 」
+        ("arr[0]", "arr[0]"),  # after English: an index, the digits inside are kept as-is
         ("list[str]", "list[str]"),
-        ("don't", "don't"),  # 縮寫的撇號
+        ("don't", "don't"),  # apostrophe in a contraction
         ("I'm ok", "I'm ok"),
-        ("su3 'foo' ji3", "你 'foo' 我"),  # 引號包住英文字
-        ("session.py'g;4", "session.py、上"),  # 程式碼後面、沒有開頭引號：頓號
-        ("hello, world", "hello, world"),  # 英文後的逗號、句點
+        ("su3 'foo' ji3", "你 'foo' 我"),  # quotes around an English word
+        ("session.py'g;4", "session.py、上"),  # after code, no opening quote: enumeration comma
+        ("hello, world", "hello, world"),  # comma and period after English
         ("test.", "test."),
-        ("su,", "捏"),  # 一般注音不受影響
+        ("su,", "捏"),  # ordinary Bopomofo is unaffected
     ],
 )
 def test_defaults(engine, keys, text):
@@ -54,7 +54,7 @@ def test_both_forms_in_candidates(engine):
 
 
 def pick(engine, user, keys, at, text) -> str:
-    """打 keys，把第 at 個按鍵那一段改成 text，送出；回傳送出的文字。"""
+    """Type keys, change the segment at the key number "at" to text, commit; returns the committed text."""
     s = Session(engine, user)
     for k in keys:
         s.type(k)
@@ -76,13 +76,13 @@ def test_learns_full_width_after_english(engine):
 
 def test_app_and_session_layers(engine):
     user = UserModel()
-    # 在 chat.exe 一直選全形
+    # keeps choosing full-width in chat.exe
     user.set_scope("chat.exe")
     for _ in range(6):
         pick(engine, user, "Python, ji3", 6, "，")
     user.set_session(None)
     assert conv(engine, "Python, ji3", user).startswith("Python，")
-    # 編輯器打字量大，chat.exe 的習慣只打折算入；在編輯器選兩次半形，編輯器就用半形
+    # the editor gets a lot of typing, so chat.exe's habits count only at a discount; picking half-width twice in the editor makes the editor use half-width
     user.set_scope("code.exe")
     user.volume.add("", ("code.exe", ""), 5000.0, user.clock, user.decay)
     for _ in range(2):
@@ -90,10 +90,10 @@ def test_app_and_session_layers(engine):
     user.set_session(None)
     assert conv(engine, "Python, ji3", user).startswith("Python,")
     user.set_scope("chat.exe")
-    assert conv(engine, "Python, ji3", user).startswith("Python，")  # chat.exe 照舊
+    assert conv(engine, "Python, ji3", user).startswith("Python，")  # chat.exe unchanged
     user.set_scope("code.exe")
-    # 這個 session 選了一次全形：這個 session 馬上跟著用（session 的計數加倍算）；
-    # 這次選擇也記進編輯器的習慣，但一次還不夠翻過來
+    # this session picked full-width once: this session follows right away (the session's count is doubled);
+    # this choice is also recorded in the editor's habits, but one is not enough to flip it
     s = Session(engine, user)
     for k in "Python, ji3":
         s.type(k)
@@ -103,7 +103,7 @@ def test_app_and_session_layers(engine):
     s.commit()
     user.set_session(s.session_id)
     assert conv(engine, "Python, ji3", user).startswith("Python，")
-    user.set_session(None)  # 別的 session：還是編輯器的半形
+    user.set_session(None)  # another session: still the editor's half-width
     assert conv(engine, "Python, ji3", user).startswith("Python,")
 
 

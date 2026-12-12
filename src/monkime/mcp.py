@@ -1,26 +1,26 @@
-"""MCP 橋接（stdio）：讓 agent 教輸入法專案裡的用詞。
+"""MCP bridge (stdio): lets an agent teach the input method the terms used in a project.
 
     claude mcp add --scope user monkime -- <repo>\\.venv\\Scripts\\python.exe -m monkime.mcp
 
-agent 在專案資料夾啟動這個程式（工作目錄就是專案）；它透過本機 API（named pipe）轉給輸入法的後端。
-輸入法的設定裡要打開「允許 agent 呼叫輸入法」（mcp_enabled），不然後端會拒絕。
+An agent starts this program in the project folder (the working directory is the project); it passes requests through the local API (named pipe) to the input method's backend.
+The input method's settings must have "allow agent calls" (mcp_enabled) turned on, or the backend will refuse.
 
-專案用詞的正本是專案裡的 .monkime/terms.txt（跟著 git 走，隊友也能用；不想進版控就加進 .gitignore）：
+The master copy of the project terms is .monkime/terms.txt inside the project (it follows git, so teammates can use it too; add it to .gitignore if you do not want it under version control):
 
-    # 一行一個詞；讀音可省略（從詞庫反查），要給的話用 Tab 隔開，音節之間空白
+    # one term per line; the reading may be omitted (it is looked up in the dictionary); if given, separate it from the term with a Tab, with spaces between syllables
     候選視窗
     組字區
     猴子	ㄏㄡˊ ㄗ˙
 
-- 英文詞也可以放進檔案（不用讀音）；另外每次同步都會掃 git 追蹤的檔名、資料夾名與程式裡定義的名稱
-  （projectscan.py），一起當成這個專案的用詞——pime、monkime 這種詞表沒有的詞接著中文打也不會被轉成注音
-- 啟動時（和每次呼叫工具前，如果還沒成功過）把檔案同步給輸入法：檔案裡有的加入，檔案拿掉的移除
-  （只移除因為這個專案才加的詞；你自己學到的不動）
-- add_terms 同時寫進檔案和輸入法；輸入法沒在跑也會寫進檔案，下次同步
-- 同步時也向輸入法報到（agent.attach：專案與往上的行程鏈），輸入法就知道哪個視窗裡的 agent 在做這個專案，
-  因專案才加的詞只在那裡有效（pime/agents.py）；每次呼叫工具時再報到一次（輸入法重開過也接得上）
+- English words can also go in the file (no reading needed); each sync also scans the git-tracked file names, folder names and the names defined in the code
+  (projectscan.py) and adds them to this project's terms. Words such as pime or monkime that are not in the word list are then not converted to Bopomofo when typed in Chinese text
+- At startup (and before each tool call, if no sync has succeeded yet) the file is synced to the input method: terms in the file are added, and terms removed from the file are removed
+  (only words added because of this project are removed; words you learned yourself are left alone)
+- add_terms writes to both the file and the input method; if the input method is not running it still writes to the file, which is synced next time
+- Sync also registers with the input method (agent.attach: the project and the chain of parent processes), so the input method knows which window's agent is working on this project,
+  and words added only for the project are valid only there (pime/agents.py); it registers again on each tool call (so it reconnects even if the input method was restarted)
 
-協定：JSON-RPC 2.0，一行一個訊息（MCP stdio transport）。只實作 initialize、ping、tools/list、tools/call。
+Protocol: JSON-RPC 2.0, one message per line (MCP stdio transport). Only initialize, ping, tools/list and tools/call are implemented.
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ TOOLS = [
 
 
 def find_project(start: Path) -> Path:
-    """往上找 .monkime 或 .git；都沒有就用工作目錄。"""
+    """Search upward for .monkime or .git; if neither exists, use the working directory."""
     for d in (start, *start.parents):
         if (d / ".monkime").is_dir() or (d / ".git").exists():
             return d
@@ -110,7 +110,7 @@ def read_terms(path: Path) -> list[dict]:
 
 
 def append_terms(path: Path, terms: list[dict]) -> list[str]:
-    """加進檔案（已經有的不重複）；回傳真的新加的詞。"""
+    """Add to the file (existing terms are not duplicated); returns the terms that were really newly added."""
     have = {t["word"] for t in read_terms(path)}
     new = [t for t in terms if t["word"] not in have]
     if not new:
@@ -130,10 +130,10 @@ class Bridge:
         self.terms_path = project / TERMS_FILE
         self.call = call or self._call
         self.synced = False
-        self._chain = chain  # 測試用；None 就在報到時查（pime.winctx.process_chain）
+        self._chain = chain  # for tests; None means look it up at registration time (pime.winctx.process_chain)
 
     def attach(self) -> None:
-        """向輸入法報到：這個專案的 agent 跑在哪些行程底下。"""
+        """Register with the input method: which processes the project's agent runs under."""
         chain = self._chain
         if chain is None:
             from .pime.winctx import process_chain
@@ -146,7 +146,7 @@ class Bridge:
         try:
             self.attach()
         except Exception:
-            pass  # 報到失敗只是不知道視窗，詞照常同步
+            pass  # if registration fails we only don't know the window; the words still sync as usual
 
     @staticmethod
     def _call(method: str, **params):
@@ -176,14 +176,14 @@ class Bridge:
         return "。".join(parts)
 
     def try_sync(self) -> str | None:
-        """回傳錯誤說明（成功就 None）。"""
+        """Return an error description (None on success)."""
         try:
             self.sync()
             return None
         except Exception as e:
             return describe_error(e)
 
-    # ---- 工具 ----
+    # ---- Tools ----
 
     def add_terms(self, terms: list) -> tuple[str, bool]:
         clean = []
@@ -229,7 +229,7 @@ class Bridge:
 
     def handle(self, msg: dict) -> dict | None:
         method, mid = msg.get("method"), msg.get("id")
-        if mid is None:  # 通知（notifications/initialized 等）不回
+        if mid is None:  # notifications (notifications/initialized etc.) get no reply
             return None
         try:
             if method == "initialize":
@@ -265,7 +265,7 @@ class Bridge:
                 result = {"content": [{"type": "text", "text": text}], "isError": err}
             else:
                 return _error(mid, -32601, f"不支援：{method}")
-        except Exception as e:  # 不讓單一請求弄掛整個橋接
+        except Exception as e:  # a single request must not crash the whole bridge
             return _error(mid, -32603, f"內部錯誤：{e}")
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
@@ -306,7 +306,7 @@ def serve(bridge: Bridge, stdin, stdout) -> None:
 def main() -> None:
     stdin = open(sys.stdin.fileno(), encoding="utf-8", errors="replace", closefd=False)
     stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", newline="\n", closefd=False)
-    sys.stdout = sys.stderr  # 協定只用原本的 stdout
+    sys.stdout = sys.stderr  # the protocol uses the original stdout only
     project = Path(os.environ.get("MONKIME_PROJECT") or os.getcwd()).resolve()
     bridge = Bridge(find_project(project))
     bridge.try_sync()

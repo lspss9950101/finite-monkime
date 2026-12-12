@@ -33,6 +33,24 @@ index acdc04f..3ee5ee4 100644
  
  include(CTest)
  
+diff --git a/PIMELauncher/src/main.rs b/PIMELauncher/src/main.rs
+index 887bab4..2e30cf8 100644
+--- a/PIMELauncher/src/main.rs
++++ b/PIMELauncher/src/main.rs
+@@ -330,7 +330,13 @@ async fn run_worker() {
+     let registry = BackendRegistry::load(&pime_root);
+     print_diagnostics(&registry);
+ 
++    // finite-monkime: start the backends now instead of on the first client, so the
++    // engine is already loaded when the user first types after signing in.
++    let backend_names: Vec<String> = registry.backends.keys().cloned().collect();
+     let backend_manager = BackendManager::new(registry);
++    for name in backend_names {
++        let _ = backend_manager.get_backend_input(&name).await;
++    }
+     let server = pipe_server::PipeServer::new(pipe_name, backend_manager);
+     server.run().await;
+ }
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
 index 8b4e4a7..89015c4 100644
 --- a/PIMETextService/PIMEClient.cpp
@@ -221,7 +239,7 @@ index feb9813..2579a71 100644
  
  private:
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..54ee1d4 100644
+index 3e09587..0a5d9da 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -20,6 +20,7 @@
@@ -314,6 +332,47 @@ index 3e09587..54ee1d4 100644
  }
  
  }
+@@ -55,15 +125,31 @@ static std::vector<Ime::ComPtr<Ime::DisplayAttributeInfo>> createDisplayAttrInfo
+ ImeModule::ImeModule(HMODULE module):
+ 	Ime::ImeModule(module, g_textServiceClsid, createDisplayAttrInfos()) {
+ 	wchar_t path[MAX_PATH];
+-	HRESULT result;
+-	// get the program data directory
+-	// try C:\program files (x86) first
+-	result = ::SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILESX86, NULL, 0, path);
+-	if(result != S_OK) // failed, fall back to C:\program files
+-		result = ::SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILES, NULL, 0, path);
+-	if(result == S_OK) { // program files folder is found
+-		programDir_ = path;
+-		programDir_ += L"\\PIME";
++	HRESULT result = E_FAIL;
++	// finite-monkime：安裝資料夾就是 DLL 所在資料夾（x64、x86）的上一層，可以裝在 PIME 以外的地方
++	DWORD len = ::GetModuleFileNameW(module, path, MAX_PATH);
++	if (len > 0 && len < MAX_PATH) {
++		std::wstring dir(path, len);
++		for (int up = 0; up < 2; ++up) {  // 去掉檔名、再去掉 x64／x86
++			const auto slash = dir.find_last_of(L'\\');
++			if (slash != std::wstring::npos)
++				dir.resize(slash);
++		}
++		if (::GetFileAttributesW((dir + L"\\backends.json").c_str()) != INVALID_FILE_ATTRIBUTES) {
++			programDir_ = dir;
++			result = S_OK;
++		}
++	}
++	if (result != S_OK) {  // 找不到就照原本：C:\Program Files (x86)\PIME
++		result = ::SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILESX86, NULL, 0, path);
++		if (result != S_OK)
++			result = ::SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILES, NULL, 0, path);
++		if (result == S_OK) {
++			programDir_ = path;
++			programDir_ += L"\\PIME";
++		}
++	}
++	if(result == S_OK) { // program folder is found
+ 
+ 		// load backend information
+ 		std::ifstream fp(programDir_ + L"\\backends.json", std::ifstream::binary);
 diff --git a/PIMETextService/PIMEImeModule.h b/PIMETextService/PIMEImeModule.h
 index 08b07f7..2e7a5c9 100644
 --- a/PIMETextService/PIMEImeModule.h
@@ -328,6 +387,26 @@ index 08b07f7..2e7a5c9 100644
  }
  
  #endif
+diff --git a/PIMETextService/PIMELangBarButton.cpp b/PIMETextService/PIMELangBarButton.cpp
+index f76ff73..6a4ab55 100644
+--- a/PIMETextService/PIMELangBarButton.cpp
++++ b/PIMETextService/PIMELangBarButton.cpp
+@@ -154,6 +154,15 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT* prcA
+ 			::DestroyMenu(popupMenu);
+ 			return S_OK;
+ 		}
++		// finite-monkime: the backend is still starting or reconnecting; say so instead of ignoring the click.
++		if (HMENU waitMenu = ::CreatePopupMenu()) {
++			::AppendMenuW(waitMenu, MF_STRING | MF_GRAYED, 0, L"\x8F38\x5165\x6CD5\x555F\x52D5\x4E2D\xFF0C\x8ACB\x7A0D\x5019\x518D\x8A66");
++			Ime::Window window;
++			window.create(HWND_DESKTOP, 0);
++			::TrackPopupMenu(waitMenu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, window.hwnd(), NULL);
++			::DestroyMenu(waitMenu);
++			return S_OK;
++		}
+ 	}
+ 	return Ime::LangBarButton::OnClick(click, pt, prcArea);
+ }
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
 index 4ac7637..d4a2853 100644
 --- a/PIMETextService/PIMETextService.cpp

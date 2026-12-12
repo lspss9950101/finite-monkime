@@ -1,7 +1,7 @@
-"""前景程式名稱：使用者學習的「程式」層（learning.UserModel.set_scope）。
+"""Foreground program name: the "program" layer of user learning (learning.UserModel.set_scope).
 
-PIME 不會告訴後端目前在哪個程式打字；開始組字時查前景視窗所屬的執行檔即可（打字當下前景視窗就是目標程式）。
-只取執行檔名稱（例如 discord.exe），不取視窗標題：標題可能含信件主旨、對話對象等私人內容，而使用者模型會存檔。
+PIME does not tell the backend which program is being typed in, so when composition starts we look up the executable that owns the foreground window (at typing time, the foreground window is the target program).
+Only the executable name is taken (e.g. discord.exe), not the window title: titles can contain private content such as email subjects or the person you are talking to, and the user model is saved to disk.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ def foreground_window() -> int:
 
 
 def foreground_app() -> str:
-    """前景程式的執行檔名稱（小寫）；取不到時回傳空字串。"""
+    """Executable name (lowercase) of the foreground program; empty string if it cannot be read."""
     if sys.platform != "win32":
         return ""
     try:
@@ -57,7 +57,7 @@ def foreground_app() -> str:
 
 
 def foreground_pid() -> int:
-    """前景視窗所屬的行程；取不到時 0。"""
+    """Process that owns the foreground window; 0 if unavailable."""
     if sys.platform != "win32":
         return 0
     try:
@@ -75,7 +75,7 @@ def foreground_pid() -> int:
 
 
 def process_chain(pid: int, limit: int = 16) -> list[tuple[int, str]]:
-    """pid 自己和往上的父行程 [(pid, 執行檔名稱小寫)]（MCP 橋接程式報到用：找出 agent 跑在哪個終端機／編輯器裡）。"""
+    """pid itself and its parent processes upward: [(pid, executable name in lowercase)]. Used when the MCP bridge registers, to find which terminal/editor the agent runs in."""
     if sys.platform != "win32":
         return []
     try:
@@ -118,7 +118,7 @@ def process_chain(pid: int, limit: int = 16) -> list[tuple[int, str]]:
 
 
 def process_alive(pid: int, name: str = "") -> bool:
-    """行程還在（給了 name 就還要是同一個執行檔：行程編號會被重複使用）。"""
+    """The process is still running. If name is given, it must also be the same executable (process IDs get reused)."""
     if sys.platform != "win32":
         return False
     try:

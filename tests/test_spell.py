@@ -35,7 +35,7 @@ def test_leaves_real_words_and_identifiers(speller, word):
 
 def test_candidates_are_looser(speller):
     assert speller.correction("cant") is None and speller.candidates("cant")[0] == "can't"
-    assert speller.candidates("monkey") == []  # 拼對的字：鄰居要常見很多才給
+    assert speller.candidates("monkey") == []  # correctly spelled: neighbors must be much more common before a suggestion is given
 
 
 def test_spelling_in_candidate_list():
@@ -69,13 +69,13 @@ def test_project_words_are_known_and_suggested():
     s = Speller(EnglishLexicon.load())
     assert s.candidates("monkmie") == []
     s.set_extra(["monkime", "typinglog"])
-    assert s.known("monkime") and s.suggestions("monkime") == []  # 拼對的專案用詞不修
+    assert s.known("monkime") and s.suggestions("monkime") == []  # correctly spelled project word: not corrected
     assert "monkime" in s.candidates("monkmie")
-    assert "TYPINGLOG" in s.candidates("TYPINGLGO")  # 全大寫照樣修，保留大寫
+    assert "TYPINGLOG" in s.candidates("TYPINGLGO")  # all-uppercase is still corrected, and the uppercase is kept
 
 
 def test_spelling_inside_code_segment():
-    """檔名、路徑裡的英文字打錯：選字清單一次修一個字，選了保留修正後的寫法。"""
+    """English words in file names and paths that are misspelled: the candidate list fixes one character at a time, and picking keeps the corrected spelling."""
     engine = Engine(Dictionary.load(), EnglishLexicon.load())
     engine.set_project_words(["typinglog"])
     s = Session(engine, UserModel())

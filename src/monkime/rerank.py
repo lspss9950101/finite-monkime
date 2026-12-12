@@ -1,10 +1,10 @@
-"""候選重排（第 6 階段）：用蒸餾出的小型字級語言模型，依前文重新排序引擎的前幾名候選。
+"""Candidate reranking (stage 6): uses the distilled small character-level language model to re-sort the engine's top candidates according to the preceding text.
 
-模型由 train/ 在 GPU 機器上訓練、匯出；先找 data/reranker/，沒有就用版控裡的 train/out_pt_s13/。
-需要選用依賴：uv sync --extra rerank（onnxruntime、numpy）；沒有模型或依賴時 load() 回傳 None，引擎照常運作。
+The model is trained and exported by train/ on a GPU machine. It looks in data/reranker/ first; if that is missing it uses the copy under version control at train/out_pt_s13/.
+Optional dependencies: uv sync --extra rerank (onnxruntime, numpy). Without a model or the dependencies, load() returns None and the engine works as usual.
 
-最終成本 = 引擎成本 - weight * 學生分數（候選字在前文之下的 log 機率總和）。
-輸入編碼必須和 train/student.py 的 build_packed 一致：同一組候選打包成一條序列，前文只算一次。
+Final cost = engine cost - weight * student score (the sum of the log probabilities of the candidate characters given the preceding text).
+The input encoding must match build_packed in train/student.py: the candidates are packed into one sequence, and the preceding text is computed only once.
 """
 
 from __future__ import annotations
@@ -26,9 +26,10 @@ class Reranker:
     def __init__(self, session, itos: list[str], weight: float = 0.3, top_k: int = 8, share_prefix: bool = True):
         self.session = session
         self.share_prefix = share_prefix
-        self.margin: float | None = 4.0  # 評測：3–6 準確率都一樣，4 中位延遲最低
-        # 長度補償：每多一個中文字（log 機率單位），見 length_bonus。s6 模型用 4（多對 1 句）；
-        # s13 模型 0–8 評測都一樣、巴哈模擬 4 反而錯 1 句，所以關掉（換模型時再量）
+        self.margin: float | None = 4.0  # evaluation: accuracy is the same for 3-6; 4 has the lowest median latency
+        # Length compensation: per extra Chinese character (in log-probability units), see length_bonus. The s6 model
+        # uses 4 (many-to-one sentences); for the s13 model 0-8 evaluate the same, but the Bahamut simulation with 4
+        # gets one more sentence wrong, so it is off (re-measure when the model changes)
         self.cjk_bonus = 0.0
         self.stoi = {c: i for i, c in enumerate(itos)}
         self.weight = weight
@@ -46,14 +47,14 @@ class Reranker:
         except ImportError:
             return None
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 1  # 輸入法裡：單執行緒、低延遲
+        opts.intra_op_num_threads = 1  # inside the input method: single thread, low latency
         sess = ort.InferenceSession(str(model), opts, providers=["CPUExecutionProvider"])
         itos = json.loads(vocab.read_text(encoding="utf-8"))["itos"]
         return cls(sess, itos, weight)
 
     def _pack(self, ctx: str, cands: list[str]) -> dict:
-        """與 train/student.py 的 build_packed 相同：<bos> 前文 候選1 候選2 …；
-        每個候選只看得到前文與自己前面的字，位置編號在前文之後重新起算。"""
+        """Same as build_packed in train/student.py: <bos> context candidate1 candidate2 ...;
+        each candidate sees only the context and the characters before it in its own candidate, and its position numbers restart after the context."""
         import numpy as np
 
         enc = self.stoi
@@ -93,23 +94,23 @@ class Reranker:
         return self.session.run(None, self._pack(ctx, cands))[0][0].tolist()
 
     def rerank(self, ctx: str, cands: list) -> list:
-        """cands：引擎的 Candidate（依成本排序）。只重排前 top_k 個，回傳新順序（cost 改成合併後的成本）。"""
+        """cands: the engine's Candidate objects (sorted by cost). Only the first top_k are reranked; returns the new order (cost is replaced by the merged cost)."""
         if len(cands) < 2:
             return cands
         head, tail = cands[: self.top_k], cands[self.top_k :]
         if self.margin is not None:
-            # 只重排成本和第一名接近的：差太多的模型也翻不過來，不用算（第一名遙遙領先時整個跳過）
+            # Only rerank candidates whose cost is close to the first one's: a model that is far apart cannot flip them, so skip them (when the first is far ahead, skip everything)
             near = [c for c in head if c.cost <= head[0].cost + self.margin]
             head, tail = near, head[len(near):] + tail
             if len(head) < 2:
                 return cands
         texts = [c.text for c in head]
         if self.share_prefix:
-            # 共同開頭對每個候選的分數都一樣（模型由左往右），併進前文，只算不同的部分：快很多
+            # A shared prefix gives every candidate the same score (the model reads left to right), so fold it into the context and score only the differing parts: much faster
             n = len(_common_prefix(texts))
             if 0 < n:
                 ctx, texts = ctx + texts[0][:n], [t[n:] for t in texts]
-        # 剩下空字串的（整個就是共同開頭）沒有要評分的字：分數 0
+        # Empty strings (the whole candidate is the shared prefix) have no characters to score: score 0
         scored = [i for i, t in enumerate(texts) if t]
         s = [0.0] * len(texts)
         if scored:
@@ -121,9 +122,9 @@ class Reranker:
         return head + tail
 
     def length_bonus(self, texts: list[str]) -> list[float]:
-        """分數是每個字 log 機率的總和：字少的天生分數高（伺服器 → 夫妻、時候 → 後）。
-        只在英數字內容相同的候選之間補：每多一個中文字補 cjk_bonus。英數字和中文之間（fhr ↔ 此之、
-        2.42.4 ↔ 豆豆）字數本來就不能比，不補，照模型原本的判斷。"""
+        """The score is the sum of per-character log probabilities, so short candidates score higher by nature (伺服器 → 夫妻, 時候 → 後).
+        The compensation is applied only between candidates with the same ASCII/alphanumeric content: each extra Chinese character adds cjk_bonus.
+        Between alphanumeric and Chinese candidates (fhr ↔ 此之, 2.42.4 ↔ 豆豆) the character counts are not comparable, so nothing is added and the model's own judgment is kept."""
         if not self.cjk_bonus:
             return [0.0] * len(texts)
         sig = ["".join(ch for ch in t if ch.isascii() and not ch.isspace()) for t in texts]

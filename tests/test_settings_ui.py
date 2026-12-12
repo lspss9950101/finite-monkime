@@ -1,4 +1,4 @@
-"""設定視窗：後端沒在跑時直接讀寫檔案；JsApi 給頁面的資料與教學進度；頁面組得起來。"""
+"""Settings window: reads and writes the file directly when the backend is not running; the data JsApi gives the page and tutorial progress; the page can be assembled."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def test_call_is_limited_and_reports_offline(js):
 
 def test_tutorial_progress_keeps_best(js):
     js.save_progress("first", 2, 12.3)
-    js.save_progress("first", 1, 30)  # 比較差：不覆蓋
+    js.save_progress("first", 1, 30)  # worse result: does not overwrite
     assert js.progress()["first"]["stars"] == 2
     js.save_progress("first", 3, 5)
     assert js.progress()["first"]["stars"] == 3
@@ -81,5 +81,5 @@ def test_keymap_info_and_check(js):
     assert {a["id"] for a in info["actions"]} >= {"commit", "toggle_raw", "pick_hold", "toggle_english"}
     assert "Shift" in info["taps"]
     assert js.check_keys({}) == []
-    assert js.check_keys({"toggle_raw": ["Enter"]})  # 和送出衝突
+    assert js.check_keys({"toggle_raw": ["Enter"]})  # conflicts with commit
     assert js.set_settings({"keys": {"toggle_raw": ["Ctrl+R"]}}) == {"ok": True, "online": False}

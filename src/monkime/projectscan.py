@@ -1,10 +1,9 @@
-"""專案的英文詞：從 git 追蹤的檔案讀出檔名、資料夾名，以及程式裡定義的名稱（函式、類別…）。
+"""Project English words: read from the git-tracked files: file names, folder names, and the names defined in the code (functions, classes, ...).
 
-給輸入法當英文詞（Engine.set_project_words）：pime、monkime、typinglog 這種詞表沒有的專案用詞，
-接著中文打（`pime的dll`）也不會被轉成注音。只取英文字母開頭、3–24 個字元的詞；
-snake_case／camelCase 拆成各段（askrate、typo、scale），完整的識別字本來就會被認成程式碼。
+Fed to the input method as English words (Engine.set_project_words). Project words that are not in the word list (pime, monkime, typinglog) then also stay unconverted when typed in Chinese text (`pime的dll`). Only words that start with an English letter and are 3-24 characters long are taken.
+snake_case / camelCase names are split into parts (askrate, typo, scale), since complete identifiers are already recognized as code.
 
-只在本機讀檔，詞只送給本機的輸入法（存在 %APPDATA%\\finite-monkime\\project_words.json）。
+Files are read only locally, and the words go only to the local input method (stored in %APPDATA%\\finite-monkime\\project_words.json).
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ MAX_BYTES = 200_000
 
 
 def split_identifier(name: str) -> list[str]:
-    """askRate_v2Scale → ask、rate、v2、scale；全小寫的整個也算一個（typinglog）。"""
+    """askRate_v2Scale -> ask, rate, v2, scale. An all-lowercase name is also kept as one word (typinglog)."""
     parts: list[str] = []
     for chunk in re.split(r"[^A-Za-z0-9]+", name):
         if not chunk:
@@ -50,7 +49,7 @@ def git_files(project: Path) -> list[str]:
 
 
 def scan_words(project: Path, limit: int = 2000) -> list[str]:
-    """依出現次數排序的專案英文詞（最多 limit 個）。不是 git 專案就回傳空的。"""
+    """Project English words sorted by occurrence count (at most limit). Returns an empty list if this is not a git project."""
     counts: Counter[str] = Counter()
     files = git_files(project)[:MAX_FILES]
     for rel in files:

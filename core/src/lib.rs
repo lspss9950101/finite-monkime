@@ -1,7 +1,7 @@
-//! 有限猴子輸入法：轉換引擎的熱點（Rust）。
+//! finite-monkime: hot spots of the conversion engine (Rust).
 //!
-//! 第一步：從某個起點沿著音節邊找詞（engine.Engine._compute_words_from）。
-//! 結果必須和 Python 版完全一樣（包含同分時的順序與浮點加法的順序），由 tests/test_core.py 比對。
+//! Step one: find words along the syllable edges from a starting point (engine.Engine._compute_words_from).
+//! The results must match the Python version exactly (including the order on ties and the order of floating-point additions); checked by tests/test_core.py.
 
 use std::collections::HashMap;
 
@@ -16,13 +16,13 @@ const NO_TONE: u8 = 255;
 struct Entry {
     word: Py<PyString>,
     text: String,
-    tones: Vec<u8>, // 0 = 任何聲調
+    tones: Vec<u8>, // 0 = any tone
     cost: f64,
 }
 
 #[derive(Default)]
 struct Node {
-    kids: Vec<(u32, u32)>, // (音節, 子節點)，依音節排序
+    kids: Vec<(u32, u32)>, // (syllable, child node), sorted by syllable
     entries: Vec<Entry>,
 }
 
@@ -60,7 +60,7 @@ impl Trie {
     }
 }
 
-/// 一組詞（詞庫或使用者新詞）：音節 base 序列 -> 詞（依原本的順序）。成本由 Python 算好傳進來。
+/// A set of words (dictionary or user new words): syllable base sequence -> word (in the original order). The costs are computed by Python and passed in.
 #[pyclass(frozen)]
 struct Lexicon {
     syl_id: HashMap<String, u32>,
@@ -92,7 +92,7 @@ fn build_trie(
             } else if let Some(&id) = syl_id.get(b.as_str()) {
                 path.push(id);
             } else {
-                known = false; // 詞庫沒有的音節：解碼時不會出現
+                known = false; // a syllable not in the dictionary: never appears when decoding
                 break;
             }
         }
@@ -111,7 +111,7 @@ fn build_trie(
 
 #[pymethods]
 impl Lexicon {
-    /// groups：[(bases, [(詞, 聲調, 成本)])]
+    /// groups: [(bases, [(word, tone, cost)])]
     #[new]
     fn new(groups: &Bound<'_, PyList>) -> PyResult<Self> {
         let mut syl_id = HashMap::new();
@@ -119,14 +119,14 @@ impl Lexicon {
         Ok(Lexicon { syl_id, trie })
     }
 
-    /// 使用者新詞：音節編號和詞庫共用（詞庫沒有的音節略過）
+    /// User new words: syllable indices are shared with the dictionary (syllables not in the dictionary are skipped)
     fn user(&self, groups: &Bound<'_, PyList>) -> PyResult<UserLexicon> {
         let mut syl_id = self.syl_id.clone();
         let trie = build_trie(&mut syl_id, false, groups)?;
         Ok(UserLexicon { trie })
     }
 
-    /// 音節邊：[[(結束位置, base, tone 或 None, 校正成本, 校正描述或 None, 合法音節, 讀音字串)]]
+    /// syllable edges: [[(end position, base, tone or None, correction cost, correction description or None, valid syllable, reading string)]]
     fn edges(&self, py: Python<'_>, syl: &Bound<'_, PyList>) -> PyResult<SylEdges> {
         let mut out = Vec::with_capacity(syl.len());
         for row in syl.iter() {
@@ -182,7 +182,7 @@ struct SylEdges {
     rows: Vec<Vec<Edge>>,
 }
 
-/// _compute_words_from 用到的設定
+/// settings used by _compute_words_from
 #[pyclass(frozen)]
 #[derive(Clone)]
 struct Params {
@@ -214,7 +214,7 @@ impl Params {
     }
 }
 
-/// CPython 3.12+ 的 sum()（Neumaier 補償加法），從整數 0 開始
+/// CPython 3.12+ sum() (Neumaier compensated addition), starting from integer 0
 fn py_sum(xs: impl Iterator<Item = f64>) -> f64 {
     let mut it = xs;
     let Some(first) = it.next() else { return 0.0 };
@@ -237,11 +237,11 @@ fn py_sum(xs: impl Iterator<Item = f64>) -> f64 {
 
 struct Found<'a> {
     end: usize,
-    path: Vec<u32>, // 音節邊在 rows 裡的位置：(row, idx) 壓成 row<<12 | idx
+    path: Vec<u32>, // position of the syllable edge in rows: (row, idx) packed as row<<12 | idx
     entry: &'a Entry,
     cost: f64,
     typo_cost: f64,
-    wrong: Vec<(u8, u8)>, // 聲調校正 (詞的聲調, 打的聲調)
+    wrong: Vec<(u8, u8)>, // tone correction (the word's tone, the tone typed)
 }
 
 fn edge_at(rows: &[Vec<Edge>], code: u32) -> &Edge {
@@ -265,7 +265,7 @@ fn words_from_impl<'py, 'a>(
     let dict = &lex.trie;
     let mut found: Vec<Found<'a>> = Vec::new();
     let mut index: HashMap<(usize, &'a str), usize> = HashMap::new();
-    // DFS：(位置, 路徑, 詞庫節點, 使用者節點, 已校正的音節數)
+    // DFS: (position, path, dictionary node, user node, number of corrected syllables)
     let mut stack: Vec<(usize, Vec<u32>, Option<u32>, Option<u32>, usize)> = vec![(start, vec![], Some(0), Some(0), 0)];
     let knows_fn = |word: &Py<PyString>| -> PyResult<bool> {
         match knows {
@@ -385,7 +385,7 @@ fn words_from_impl<'py, 'a>(
             }
         }
     }
-    // 同一段的同音詞只留最好的幾個（依 end 第一次出現的順序分組，組內依成本穩定排序）
+    // among homophones with the same span only the best few are kept (grouped in the order end first appears; stable sort by cost within each group)
     let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
     for (i, f) in found.iter().enumerate() {
         match groups.iter_mut().find(|g| g.0 == f.end) {
@@ -429,7 +429,7 @@ fn words_from_impl<'py, 'a>(
     Ok(out)
 }
 
-/// 從 start 開始的詞（engine.Engine._compute_words_from）
+/// words starting at start (engine.Engine._compute_words_from)
 #[pyfunction]
 #[pyo3(signature = (lex, edges, start, cap, params, user, knows, seg_cls))]
 #[allow(clippy::too_many_arguments)]
@@ -447,7 +447,7 @@ fn words_from<'py>(
     words_from_impl(py, lex, edges, start, cap, params, user.as_deref(), knows.as_ref(), &seg_cls)
 }
 
-/// 每個起點的詞（engine.Engine.word_edges）
+/// words for each starting point (engine.Engine.word_edges)
 #[pyfunction]
 #[pyo3(signature = (lex, edges, cap, params, user, knows, seg_cls))]
 #[allow(clippy::too_many_arguments)]

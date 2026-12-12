@@ -1,4 +1,4 @@
-"""程式碼片段邊：路徑、網址、識別字、旗標、版本號原樣保留；正常的注音輸入不能被誤判。"""
+"""Code-snippet edges: paths, URLs, identifiers, flags and version numbers are kept as-is; normal Bopomofo input must not be misjudged."""
 
 import pytest
 
@@ -25,27 +25,27 @@ def code_texts(cand) -> list[str]:
     return [s.text for s in cand.segments if s.kind == "code"]
 
 
-# ---- 各模式原樣保留 ----
+# ---- Kept as-is in each mode ----
 
 SNIPPETS = [
-    "https://github.com/EasyIME/PIME",  # 網址
-    "src/monkime/session.py",  # 路徑
+    "https://github.com/EasyIME/PIME",  # URL
+    "src/monkime/session.py",  # path
     "origin/main",
     "frontend/pime/patches/pime.patch",
-    "session.py",  # 檔名
+    "session.py",  # file name
     "uv.lock",
     "caret_left",  # snake_case
     "__init__",
     "minChance",  # camelCase
-    "--dll",  # 旗標
+    "--dll",  # flag
     "--no-separator",
-    "/ship",  # 斜線指令
-    "@uv.lock",  # @ 開頭
+    "/ship",  # slash command
+    "@uv.lock",  # starts with @
     "@src/monkime/session.py",
-    "`caret_left`",  # 反引號
-    "v2.0.0-beta6",  # 版本號
+    "`caret_left`",  # backticks
+    "v2.0.0-beta6",  # version number
     "3.13",
-    "HEAD~1",  # git 參照
+    "HEAD~1",  # git reference
 ]
 
 
@@ -64,7 +64,7 @@ def test_snippet_between_chinese_with_spaces(engine, d, snippet):
 
 @pytest.mark.parametrize("snippet", [s for s in SNIPPETS if s not in ("3.13", "@uv.lock")])
 def test_snippet_glued_to_chinese(engine, d, snippet):
-    """片段直接黏在中文旁邊，不打空白。"""
+    """Snippets stuck directly next to Chinese, with no space typed."""
     keys = sentence_to_keys(f"我們{snippet}好嗎", d, separators=False)
     assert best(engine, keys).text == f"我們{snippet}好嗎"
 
@@ -94,7 +94,7 @@ def test_code_segment_kind_and_cost(engine):
     assert seg.kind == "code" and seg.text == "origin/main" and seg.reading == ()
 
 
-# ---- 反例：正常的注音輸入不能被當成程式碼 ----
+# ---- Counterexamples: normal Bopomofo input must not be treated as code ----
 
 @pytest.mark.parametrize(
     "keys, expected",
@@ -103,7 +103,7 @@ def test_code_segment_kind_and_cost(engine):
         ("su3cl3", "你好"),
         ("2k7meeting", "的meeting"),
         ("rup wu0 ", "今天"),
-        ("ji3ap6/review", None),  # 不期望特定輸出，只檢查沒有被吞成程式碼
+        ("ji3ap6/review", None),  # no specific output expected; only checks it was not swallowed as code
     ],
 )
 def test_zhuyin_not_code(engine, keys, expected):
@@ -124,7 +124,7 @@ def test_normal_sentences_have_no_code(engine, d):
 
 
 def test_normal_sentences_unchanged_without_code(d):
-    """沒有程式碼證據的句子，開關程式碼邊結果一樣。"""
+    """A sentence with no code evidence gives the same result whether the code edge is on or off."""
     from monkime.engine import EngineConfig
 
     en = EnglishLexicon.load()
@@ -144,7 +144,7 @@ def test_camel_prefix_must_be_word(engine):
     assert code_texts(best(engine, "setValue")) == ["setValue"]
 
 
-# ---- 其他元件的行為 ----
+# ---- Behavior of other components ----
 
 def test_code_not_learned_as_word():
     from monkime.learning import _SKIP_KINDS

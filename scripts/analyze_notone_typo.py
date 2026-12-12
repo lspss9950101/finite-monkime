@@ -1,4 +1,4 @@
-"""沒打聲調、沒打錯時，打錯校正把哪些句子改壞了：統計首選裡的校正種類（巴哈語料前 10 位使用者各 150 句）。
+"""When no tone was typed and nothing was mistyped: which sentences did the typo correction spoil? Counts the correction kinds in the first candidates (the top 10 users of the Bahamut corpus, 150 sentences each).
 
     uv run python scripts/analyze_notone_typo.py
 """
@@ -37,7 +37,7 @@ for u in users:
                         ex[t[0]].append(f"{s.text}{s.reading}{t}  ← {text[:30]}")
         elif a and not b:
             better += 1
-print(f"句子 {n}：校正改壞 {worse}、救回 {better}")
+print(f"sentence {n}: typo correction spoiled {worse}, rescued {better}")
 for k, c in kinds.most_common():
     print(k, c)
     for x in ex[k]: print("   ", x)

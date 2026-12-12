@@ -1,4 +1,4 @@
-"""學習紀錄（逐筆撤銷）與候選說明。"""
+"""Learning history (undo one by one) and candidate explanations."""
 
 from monkime import Dictionary, Engine, EnglishLexicon
 from monkime.history import describe, describe_typo, entry_from_journal, explain
@@ -17,7 +17,7 @@ def engine() -> Engine:
 
 
 def pick_commit(engine, user, keys, want):
-    """打 keys，把第一段換成 want（親自選字）再送出。"""
+    """Type keys, replace the first segment with want (picked by hand), then commit."""
     s = Session(engine, user)
     s.type(keys)
     s.cursor = 0
@@ -31,7 +31,7 @@ def test_only_meaningful_learning_is_recorded(engine):
     u.history_on = True
     s = Session(engine, u)
     s.type(sentence_to_keys("我們", engine.dict))
-    s.commit()  # 直接接受：不記（依序列出來等於整句話）
+    s.commit()  # accepted directly: not recorded (listed in order, it equals the whole sentence)
     assert u.history_new == []
     pick_commit(engine, u, sentence_to_keys("是", engine.dict), "事")
     assert len(u.history_new) == 1
@@ -52,14 +52,14 @@ def test_undo_items_removes_learning(engine):
     pick_commit(engine, u, sentence_to_keys("是", engine.dict), "事")
     before = u._effective(u.uni, "事")
     assert before > 0
-    for _ in range(5):  # 之後又打了別的：撤銷照時間衰減扣
+    for _ in range(5):  # typed something else afterward: undo deducts with time decay
         s = Session(engine, u)
         s.type(sentence_to_keys("我們", engine.dict))
         s.commit()
     e = u.history_new[0]
     u.undo_items(e["items"], e["words"])
     assert u._effective(u.uni, "事") == pytest.approx(0, abs=1e-6)
-    u.undo_items(e["items"], e["words"])  # 再撤一次不會變成負的
+    u.undo_items(e["items"], e["words"])  # undoing again does not make it negative
     assert u._effective(u.uni, "事") >= 0
 
 
@@ -82,7 +82,7 @@ def test_explain_uses_learning_only():
     for _ in range(5):
         u._add(u.uni, "天賦", u.config.accept_weight)
         u._add(u.bi, ("異界", "天賦"), u.config.accept_weight)
-    assert explain(u, "天賦", "異界") == "接在「異界」後 5 次"  # 只給最主要的一個
+    assert explain(u, "天賦", "異界") == "接在「異界」後 5 次"  # only the main one is given
     assert explain(u, "天賦") == "打過 5 次"
 
 
@@ -122,7 +122,7 @@ def test_service_explains_highlighted_candidate(engine):
     svc = MonkimeService(Session(engine, u), app_lookup=lambda: "test.exe")
     type_keys(svc, "ji3ap")
     press(svc, ev(VK_DOWN))
-    assert svc.spell.shown == ""  # 設定預設關
+    assert svc.spell.shown == ""  # off by default
     svc.cfg.explain_candidates = True
-    svc._update(True)  # 反白在「我們」：學過
-    assert svc.spell.shown.startswith("打過 ")  # 在別的程式學的：次數打折
+    svc._update(True)  # highlight is on "我們": learned
+    assert svc.spell.shown.startswith("打過 ")  # learned in another program: count discounted

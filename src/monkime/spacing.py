@@ -1,13 +1,12 @@
-"""中英交界的空白：判斷交界、學習使用者習慣、決定輸出。
+"""Spaces at the Chinese-English boundary: detect boundaries, learn the user's habit, decide the output.
 
-- **必要分隔**：空白兩側的按鍵都是字母（例如 YT␣g;4 = YT上），不打空白字母會黏在一起，
-  所以使用者「必須」打，不代表他想要輸出空白。
-- **自由交界**：其餘的中英交界（例如 2k7meeting = 的meeting），打不打空白都轉得出來，
-  使用者的選擇才代表習慣。
+- **Required separator**: the keys on both sides of the space are letters (e.g. YT␣g;4 = YT上). Without the space the letters would stick together, so the user must type it; this does not mean they want a space in the output.
 
-學習只看自由交界；輸出時：
-- 必要分隔：依習慣保留或拿掉
-- 沒打空白的自由交界：習慣很明確（證據夠、比例高）時自動補上空白
+- **Free boundary**: other Chinese-English boundaries (e.g. 2k7meeting = 的meeting) convert correctly with or without a typed space, so the user's choice reflects their habit.
+
+Learning looks only at free boundaries. On output:
+- Required separator: kept or dropped according to the habit
+- Free boundary with no typed space: when the habit is clear (enough evidence, high ratio), a space is inserted automatically
 """
 
 from __future__ import annotations
@@ -21,20 +20,20 @@ LANG_KINDS = {"zh", "abbrev", "en", "code", "user"}
 
 @dataclass(frozen=True, slots=True)
 class Boundary:
-    left: int  # 左邊分段的索引
-    right: int  # 右邊分段的索引
-    space: int | None  # 中間的空白分段索引（沒有則 None）
-    required: bool  # 空白是不是必要分隔
+    left: int  # index of the segment on the left
+    right: int  # index of the segment on the right
+    space: int | None  # index of the space segment between them (None if there is none)
+    required: bool  # whether the space is a required separator
 
 
 @dataclass(frozen=True, slots=True)
 class SpacingPolicy:
-    keep_required: bool = True  # 必要分隔的空白要不要輸出
-    auto_insert: bool = False  # 沒打空白的自由交界要不要自動補
+    keep_required: bool = True  # whether to output required-separator spaces
+    auto_insert: bool = False  # whether to auto-insert spaces at free boundaries typed without one
 
 
 def _lang(seg: Segment) -> str | None:
-    if seg.kind in ("en", "code"):  # 程式碼片段的空白習慣照英文
+    if seg.kind in ("en", "code"):  # spacing habits for code snippets follow English
         return "en"
     if seg.kind in ("zh", "abbrev", "user"):
         return "en" if seg.text.isascii() else "zh"
@@ -42,7 +41,7 @@ def _lang(seg: Segment) -> str | None:
 
 
 def find_boundaries(segments: list[Segment], keys: str) -> list[Boundary]:
-    """找出中英交界（中間最多隔一個空白分段）。"""
+    """Find Chinese-English boundaries (at most one space segment between the two sides)."""
     out = []
     i = 0
     n = len(segments)
@@ -71,7 +70,7 @@ def find_boundaries(segments: list[Segment], keys: str) -> list[Boundary]:
 
 
 def render(segments: list[Segment], keys: str, policy: SpacingPolicy) -> str:
-    """依習慣輸出文字。"""
+    """Output the text according to the habit."""
     drop: set[int] = set()
     insert_after: set[int] = set()
     for b in find_boundaries(segments, keys):

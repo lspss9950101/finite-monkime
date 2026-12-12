@@ -1,9 +1,9 @@
-"""設定視窗：uv run python -m monkime.pime.settings_ui [--page 教學]（之後從語言列選單的「設定…」開）。
+"""Settings window: uv run python -m monkime.pime.settings_ui [--page 教學] (later opened from the language-bar menu's 「設定…」).
 
-pywebview（系統的 WebView2 畫 HTML/CSS；選用依賴：uv sync --extra ui）。頁面在 ui/settings.html，
-用 html= 直接載入（不開本機 HTTP 伺服器、不開任何 TCP 埠）。
-獨立行程，透過本機 API（named pipe，見 api.py）和後端溝通；後端沒在跑時只能改設定與中英模式（直接寫檔）。
-JS 透過 window.pywebview.api 呼叫下面 JsApi 的方法。
+pywebview (the system's WebView2 draws the HTML/CSS; optional dependency: uv sync --extra ui). The page is ui/settings.html,
+loaded with html= directly (no local HTTP server, no TCP port opened).
+A separate process that talks to the backend through the local API (named pipe, see api.py); when the backend is not running, only settings and the Chinese/English mode can be changed (written directly to the file).
+JS calls the methods of JsApi below through window.pywebview.api.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def system_is_dark() -> bool:
         return False
 
 
-# ---- 和後端溝通（後端沒在跑時直接讀寫檔案）----
+# ---- Talking to the backend (when it is not running, read and write the files directly) ----
 
 
 class Backend:
@@ -69,7 +69,7 @@ class Backend:
         return self.online
 
     def call(self, method: str, **params):
-        """要後端才能做的事；連不上丟 RuntimeError（訊息給使用者看）。"""
+        """Things that need the backend; if it cannot be reached, raises RuntimeError (the message is shown to the user)."""
         try:
             return pipe.call(method, **params)
         except pipe.BackendNotRunning as e:
@@ -116,14 +116,14 @@ class Backend:
         m.remove(app) if mode is None else m.set(app, mode == "en")
 
 
-# ---- 給 JS 的 API ----
+# ---- API for JS ----
 
 
 class JsApi:
-    """window.pywebview.api.*：每個方法回傳可轉 JSON 的值；失敗回 {"error": 說明}（JS 顯示給使用者）。"""
+    """window.pywebview.api.*: each method returns a JSON-convertible value; on failure returns {"error": description} (JS shows it to the user)."""
 
     def __init__(self, backend: Backend, progress_path: Path):
-        self._backend = backend  # 底線開頭：pywebview 不會把它暴露給 JS
+        self._backend = backend  # leading underscore: pywebview does not expose it to JS
         self._progress_path = progress_path
         self._window = None
 
@@ -144,21 +144,21 @@ class JsApi:
         }
 
     def preview_style(self, values: dict) -> dict:
-        """預覽用的完整外觀（和後端一樣：主題色推出預設值，再套上使用者的 style）。"""
+        """Full appearance for preview (same as the backend: theme color gives the defaults, with the user's style applied on top)."""
         accent = values.get("accent_color") if _valid("accent_color", values.get("accent_color")) else Settings().accent_color
         theme = values.get("theme") if _valid("theme", values.get("theme")) else "system"
         style = values.get("style") if isinstance(values.get("style"), dict) else {}
         return merge(default_style(accent, theme), style)
 
     def composition(self) -> dict | None:
-        """試打區：輸入法目前的組字（WebView 不畫組字的底色，由頁面自己畫）。"""
+        """Trial box: the current composition of the input method (WebView does not draw the composition background; the page draws it itself)."""
         try:
             return self._backend.call("composition.preview", pid=os.getpid())
         except Exception:
             return None
 
     def fonts(self) -> list[dict]:
-        """系統安裝的字型（中文的在前）。"""
+        """Fonts installed on the system (Chinese ones first)."""
         from .fonts import installed_fonts
 
         try:
@@ -167,8 +167,12 @@ class JsApi:
             return []
 
     def mcp_command(self) -> str:
-        """加到 Claude Code 的指令（用這個環境的 Python；工作目錄就是專案）。"""
-        py = Path(sys.prefix) / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        """The command to add to Claude Code (uses this environment's Python; the working directory is the project)."""
+        if sys.platform == "win32":  # .venv is Scripts\python.exe; the installer's embedded Python sits directly under the prefix
+            py = next((p for p in (Path(sys.prefix) / "Scripts/python.exe", Path(sys.prefix) / "python.exe") if p.exists()),
+                      Path(sys.executable))
+        else:
+            py = Path(sys.prefix) / "bin/python"
         return f'claude mcp add --scope user monkime -- "{py}" -m monkime.mcp'
 
     def keymap_info(self) -> dict:
@@ -177,7 +181,7 @@ class JsApi:
         return {"actions": describe(), "contexts": CONTEXTS, "taps": list(TAP_KEYS)}
 
     def check_keys(self, keys: dict) -> list[str]:
-        """快捷鍵設定的問題（寫錯、衝突）；空的表示可以存。"""
+        """Problem with the keyboard shortcut settings (wrong, conflicting); empty means it can be saved."""
         from .keymap import validate
 
         return validate(keys)
@@ -197,7 +201,7 @@ class JsApi:
             return self._err(e)
 
     def call(self, method: str, params: dict | None = None) -> dict:
-        """要後端才能做的事（資料、診斷）。"""
+        """Things that need the backend (data, diagnostics)."""
         if method not in {"data.backups", "data.export", "data.import", "data.restore", "data.reset", "diag",
                           "terms.projects", "terms.remove_project", "stats.summary", "stats.problems", "stats.clear",
                           "history.list", "history.undo", "history.clear"}:
@@ -222,7 +226,7 @@ class JsApi:
             return None
         return os.path.abspath(got if isinstance(got, str) else got[0])
 
-    # ---- 視窗（無邊框：標題列與按鈕是頁面自己畫的）----
+    # ---- Window (borderless: the title bar and buttons are drawn by the page itself) ----
 
     def win_minimize(self) -> None:
         if self._window is not None:
@@ -239,7 +243,7 @@ class JsApi:
             self._window.destroy()
 
     def win_resize_start(self, edge: str) -> None:
-        """拖邊緣調整大小（無邊框視窗沒有原生邊框）：讓 Windows 進入一般的調整大小模式。"""
+        """Drag the edge to resize (a borderless window has no native border): makes Windows enter the normal resize mode."""
         ht = RESIZE_HIT.get(edge)
         if ht is None or self._window is None or getattr(self, "_maximized", False):
             return
@@ -249,7 +253,7 @@ class JsApi:
         if sys.platform == "win32":
             os.startfile(data_dir())  # noqa: S606
 
-    # ---- 教學進度（data_dir/tutorial.json：{課程 id: {"stars": 1-3, "time": 秒}}）----
+    # ---- Tutorial progress (data_dir/tutorial.json: {course id: {"stars": 1-3, "time": seconds}}) ----
 
     def progress(self) -> dict:
         try:
@@ -279,12 +283,12 @@ class JsApi:
 
 
 def build_html(page: str = "") -> str:
-    """把 ui/settings.html 的 CSS、JS 內嵌成一份（pywebview 用 html= 載入，不需要伺服器）。"""
+    """Inline the CSS and JS of ui/settings.html into one document (loaded with html=, so no server is needed)."""
     html = (UI_DIR / "settings.html").read_text(encoding="utf-8")
     css = (UI_DIR / "settings.css").read_text(encoding="utf-8")
     js = (UI_DIR / "settings.js").read_text(encoding="utf-8")
     boot = f"<script>window.START_PAGE={json.dumps(page)};</script>"
-    logo = UI_DIR / "logo.svg"  # scripts/make_icons.py 產生
+    logo = UI_DIR / "logo.svg"  # generated by scripts/make_icons.py
     if logo.exists():
         html = html.replace('src="logo.svg"', f'src="data:image/svg+xml;base64,{base64.b64encode(logo.read_bytes()).decode()}"')
     return (html.replace('<link rel="stylesheet" href="settings.css">', f"<style>{css}</style>")
@@ -292,7 +296,7 @@ def build_html(page: str = "") -> str:
 
 
 def round_corners(window) -> None:
-    """無邊框視窗也要 Windows 11 的圓角（DWMWA_WINDOW_CORNER_PREFERENCE = 圓角）；舊版 Windows 沒有就算了。"""
+    """The borderless window also needs Windows 11 rounded corners (DWMWA_WINDOW_CORNER_PREFERENCE = round); older Windows versions just skip it."""
     if sys.platform != "win32":
         return
     try:
@@ -303,15 +307,15 @@ def round_corners(window) -> None:
         pass
 
 
-RESIZE_HIT = {"l": 10, "r": 11, "t": 12, "tl": 13, "tr": 14, "b": 15, "bl": 16, "br": 17}  # WM_NCHITTEST 的 HT*
+RESIZE_HIT = {"l": 10, "r": 11, "t": 12, "tl": 13, "tr": 14, "b": 15, "bl": 16, "br": 17}  # HT* for WM_NCHITTEST
 
 
 def start_native_resize(window, ht: int) -> None:
-    """在視窗的 UI 執行緒放開滑鼠擷取（WebView 拿著），再送 WM_NCLBUTTONDOWN：Windows 接手調整大小（會遵守最小尺寸）。"""
+    """Release the mouse capture on the window's UI thread (WebView holds it), then send WM_NCLBUTTONDOWN: Windows takes over the resize (it respects the minimum size)."""
     if sys.platform != "win32":
         return
     try:
-        from System import Action  # pythonnet（pywebview 的 WinForms 後端）
+        from System import Action  # pythonnet (pywebview's WinForms backend)
 
         form = window.native
         hwnd = int(form.Handle.ToInt64())
@@ -323,25 +327,25 @@ def start_native_resize(window, ht: int) -> None:
 
         form.BeginInvoke(Action(go))
     except Exception:
-        log.exception("調整視窗大小失敗")
+        log.exception("Window resize failed")
 
 
 def bring_to_front(hwnd: int) -> None:
-    """設定視窗是背景的輸入法後端開的，Windows 不讓它自己搶到前景（會開在別的視窗後面）。
-    先暫時設成最上層把它拉上來，再用「按一下 Alt」解開前景鎖定後 SetForegroundWindow。"""
+    """The settings window is opened by the backend input method in the background, and Windows does not let it take the foreground itself (it opens behind other windows).
+    First set it temporarily topmost to bring it up, then unlock the foreground lock with a single Alt press and call SetForegroundWindow."""
     user32 = ctypes.windll.user32
     user32.ShowWindow(hwnd, 9)  # SW_RESTORE
     flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
     user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)  # HWND_TOPMOST
-    user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)  # HWND_NOTOPMOST：留在最前面，但不一直蓋住別人
+    user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)  # HWND_NOTOPMOST: stay in front, but do not cover other windows all the time
     if user32.GetForegroundWindow() != hwnd:
-        user32.keybd_event(0x12, 0, 0, 0)  # VK_MENU 按下
-        user32.keybd_event(0x12, 0, 2, 0)  # 放開（KEYEVENTF_KEYUP）
+        user32.keybd_event(0x12, 0, 0, 0)  # VK_MENU down
+        user32.keybd_event(0x12, 0, 2, 0)  # up (KEYEVENTF_KEYUP)
         user32.SetForegroundWindow(hwnd)
 
 
 def window_icon(window) -> None:
-    """工作列和 Alt+Tab 用猴子圖示（不然是 Python 的）。"""
+    """The taskbar and Alt+Tab use the monkey icon (otherwise it would be Python's)."""
     if sys.platform != "win32":
         return
     try:
@@ -353,7 +357,7 @@ def window_icon(window) -> None:
             form = window.native
             form.BeginInvoke(Action(lambda: setattr(form, "Icon", Icon(str(icon)))))
     except Exception:
-        log.exception("設定視窗圖示失敗")
+        log.exception("Settings window icon failed")
 
 
 def on_shown(window) -> None:
@@ -363,11 +367,11 @@ def on_shown(window) -> None:
         try:
             bring_to_front(int(window.native.Handle.ToInt64()))
         except Exception:
-            log.exception("帶到前面失敗")
+            log.exception("Bringing to front failed")
 
 
 def focus_existing() -> bool:
-    """已經開著就帶到前面，不開第二個。"""
+    """If already open, bring it to the front instead of opening a second one."""
     if sys.platform != "win32":
         return False
     hwnd = ctypes.windll.user32.FindWindowW(None, TITLE)
@@ -384,7 +388,7 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     if focus_existing():
         return
-    if sys.platform == "win32":  # 自己一組工作列按鈕（不跟其他 Python 程式擠在一起、用自己的圖示）
+    if sys.platform == "win32":  # its own taskbar button (not mixed with other Python programs; uses its own icon)
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FiniteMonkime.Settings")
     try:
         import webview

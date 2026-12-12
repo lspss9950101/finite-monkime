@@ -1,24 +1,24 @@
-"""第 6 階段一鍵流程：在有 GPU 的機器上，從下載語料到匯出 ONNX 重排模型。
+"""Stage 6 one-click pipeline: on a machine with a GPU, from downloading the corpus to exporting the ONNX reranking model.
 
-用法（在 train/ 底下）：
-    uv run python pipeline.py                     # 全部步驟；做完的自動跳過
-    uv run python pipeline.py --from teacher      # 從某一步開始（之前的視為已完成）
-    uv run python pipeline.py --only student      # 只跑某一步
+Usage (inside train/):
+    uv run python pipeline.py                     # all steps; finished steps are skipped automatically
+    uv run python pipeline.py --from teacher      # start from a given step (earlier steps are treated as done)
+    uv run python pipeline.py --only student      # run only one step
     uv run python pipeline.py --jobs 32 --examples 3000000 --teacher Qwen/Qwen2.5-7B
 
-步驟（輸出都在 repo 的 user_data/、data/、train/out/，不進版控）：
-    english     英文詞頻表 data/english/words.tsv（wordfreq）
-    charfreq    中文單字頻率 data/chinese/char_freq.tsv（wordfreq）
-    wiki        維基 -> 台灣繁體句子 user_data/wiki/sentences.txt（HF wikimedia/wikipedia）
-    newwords    新詞發現 data/chinese/wiki_words.tsv（詞庫沒有的詞，例如 賽季、聲優）
-    bigram      詞 bigram data/chinese/bigram.tsv
-    data        模擬打字 + 引擎前 K 名候選 user_data/rerank/
-    teacher     老師評分 user_data/rerank_teacher/
-    student     訓練學生 train/out/student.pt
+Steps (outputs are in the repo's user_data/, data/, train/out/, not in version control):
+    english     English word frequency table data/english/words.tsv (wordfreq)
+    charfreq    Chinese character frequency data/chinese/char_freq.tsv (wordfreq)
+    wiki        Wikipedia -> Taiwanese Traditional sentences user_data/wiki/sentences.txt (HF wikimedia/wikipedia)
+    newwords    new word discovery data/chinese/wiki_words.tsv (words not in the dictionary, e.g. 賽季、聲優)
+    bigram      word bigrams data/chinese/bigram.tsv
+    data        simulated typing + the engine's top-K candidates user_data/rerank/
+    teacher     teacher scoring user_data/rerank_teacher/
+    student     training the student train/out/student.pt
     export      ONNX train/out/reranker*.onnx
 
-要帶回開發機的檔案：data/chinese/wiki_words.tsv、data/chinese/bigram.tsv、train/out/reranker.int8.onnx、train/out/vocab.json
-兩台機器請用同一個 commit（候選由引擎產生，引擎版本要一致）。
+Files to bring back to the development machine: data/chinese/wiki_words.tsv, data/chinese/bigram.tsv, train/out/reranker.int8.onnx, train/out/vocab.json
+Use the same commit on both machines (candidates come from the engine, so the engine version must match).
 """
 
 from __future__ import annotations
@@ -77,14 +77,14 @@ def main() -> None:
                                                     eight_bit=False, epochs=0))]
     ap.add_argument("--from", dest="start", choices=names)
     ap.add_argument("--only", choices=names)
-    ap.add_argument("--force", action="store_true", help="即使輸出已存在也重跑")
+    ap.add_argument("--force", action="store_true", help="rerun even if the output already exists")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--newword-chars", type=int, default=300_000_000)
     ap.add_argument("--bigram-chars", type=int, default=400_000_000)
     ap.add_argument("--examples", type=int, default=2_000_000)
     ap.add_argument("--teacher", default="Qwen/Qwen2.5-7B")
     ap.add_argument("--teacher-batch", type=int, default=64)
-    ap.add_argument("--8bit", dest="eight_bit", action="store_true", help="老師用 8-bit 載入（16 GB 顯示卡記憶體放 7B）")
+    ap.add_argument("--8bit", dest="eight_bit", action="store_true", help="the teacher loads in 8-bit (fits the 7B model in 16 GB of GPU memory)")
     ap.add_argument("--epochs", type=int, default=2)
     args = ap.parse_args()
 
@@ -97,16 +97,16 @@ def main() -> None:
             if not active:
                 continue
         if is_done() and not args.force:  # type: ignore[operator]
-            print(f"== {name}：已完成，跳過", flush=True)
+            print(f"== {name}: already done, skipped", flush=True)
             continue
         print(f"== {name}：{' '.join(cmd)}", flush=True)
         t0 = time.perf_counter()
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
         r = subprocess.run(cmd, cwd=cwd, env=env)
         if r.returncode != 0:
-            sys.exit(f"{name} 失敗（exit {r.returncode}）")
-        print(f"== {name}：完成，{(time.perf_counter() - t0) / 60:.1f} 分鐘", flush=True)
-    print("\n要帶回開發機：data/chinese/wiki_words.tsv、data/chinese/bigram.tsv、train/out/reranker.int8.onnx、train/out/vocab.json")
+            sys.exit(f"{name} failed (exit {r.returncode})")
+        print(f"== {name}: done, {(time.perf_counter() - t0) / 60:.1f} min", flush=True)
+    print("\nBring back to the development machine: data/chinese/wiki_words.tsv, data/chinese/bigram.tsv, train/out/reranker.int8.onnx, train/out/vocab.json")
 
 
 if __name__ == "__main__":

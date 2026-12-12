@@ -1,17 +1,17 @@
-"""抓巴哈姆特哈啦區討論串，作為評測／調參數用語料（不進產品，見 DESIGN.md「評測」）。
+"""Fetch Bahamut forum threads (the Lounge board etc.) as corpus for evaluation and parameter tuning (not part of the product; see 「評測」 in DESIGN.md).
 
-用法：
+Usage:
     uv run python scripts/crawl_bahamut.py --boards 7506 60030 ... [--list-pages 20] [--threads 40]
 
-流程：
-1. 每個看板掃前 N 頁文章列表，記下每串的樓層數（tnum），略過置頂
-2. 依樓層數由高到低（討論度高的先抓），各板輪流抓討論串的每一頁
-3. 每樓存成一行 JSON：看板、串、樓層、作者代號、時間、內文
+Procedure:
+1. For each board, scan the article lists of the first N pages and note each thread's floor count (tnum), skipping pinned threads
+2. Order by floor count from high to low (more discussed first); the boards take turns fetching each page of their threads
+3. Each floor is saved as one JSON line: board, thread, floor, author code, time, body
 
-規矩：
-- 每次請求間隔 --delay 秒（預設 3）；遵守 robots.txt（只用 B.php／C.php）
-- 作者 ID 在抓取當下就以本機隨機鹽值雜湊成代號，硬碟上不存真實 ID
-- 輸出在 user_data/（不進版控），可中斷後續抓（已抓完的串會略過）
+Rules:
+- wait --delay seconds between requests (default 3); obey robots.txt (only B.php / C.php are used)
+- the author ID is hashed into a code with a random local salt at fetch time, so real IDs are not stored on disk
+- output goes to user_data/ (not in version control); an interrupted fetch can be resumed (threads already fetched are skipped)
 """
 
 from __future__ import annotations
@@ -56,12 +56,12 @@ class Fetcher:
                 if e.code in (403, 404, 410):
                     return None
             except (urllib.error.URLError, TimeoutError) as e:
-                print(f"  連線錯誤（{e}）：{url}", file=sys.stderr)
-            time.sleep(self.delay * (2 ** (attempt + 1)))  # 退避
+                print(f"  connection error ({e}): {url}", file=sys.stderr)
+            time.sleep(self.delay * (2 ** (attempt + 1)))  # back off
         return None
 
 
-# ---- 解析 ----
+# ---- Parsing ----
 
 _ROW = re.compile(r'<tr class="b-list__row(?P<cls>[^"]*)".*?</tr>', re.S)
 _THREAD = re.compile(r'href="C\.php\?bsn=(\d+)&(?:amp;)?snA=(\d+)&(?:amp;)?tnum=(\d+)[^"]*"[^>]*class="b-list__main__title[^"]*">([^<]*)<')
@@ -90,7 +90,7 @@ _URL = re.compile(r"https?://\S+")
 
 
 def extract_text(fragment: str) -> str:
-    s = _DROP_BLOCKS.sub("\n", fragment)  # 引言、程式碼
+    s = _DROP_BLOCKS.sub("\n", fragment)  # quotes, code blocks
     s = _BREAKS.sub("\n", s)
     s = _TAGS.sub("", s)
     s = html.unescape(s)
@@ -116,7 +116,7 @@ def parse_thread_page(page: str) -> list[dict]:
     return posts
 
 
-# ---- 匿名化 ----
+# ---- Anonymization ----
 
 
 class Pseudonymizer:
@@ -130,7 +130,7 @@ class Pseudonymizer:
         return "u_" + hashlib.sha256(self.salt + user_id.lower().encode()).hexdigest()[:12]
 
 
-# ---- 主流程 ----
+# ---- Main flow ----
 
 
 def scan_board(fetcher: Fetcher, bsn: int, pages: int, out: Path) -> list[dict]:
@@ -143,14 +143,14 @@ def scan_board(fetcher: Fetcher, bsn: int, pages: int, out: Path) -> list[dict]:
         if page is None:
             break
         if "兒少保護" in page[:5000] and "b-list__row" not in page:
-            print(f"看板 {bsn} 需要登入（兒少保護），略過", file=sys.stderr)
+            print(f"board {bsn} requires login (minors protection), skipped", file=sys.stderr)
             return []
         rows = parse_board_page(page)
         if not rows:
             break
         for t in rows:
             threads.setdefault(t["snA"], t)
-        print(f"看板 {bsn} 列表第 {p} 頁：累計 {len(threads)} 串")
+        print(f"board {bsn} list page {p}: {len(threads)} threads so far")
     result = sorted(threads.values(), key=lambda t: -t["tnum"])
     index_file.parent.mkdir(parents=True, exist_ok=True)
     index_file.write_text(json.dumps(result, ensure_ascii=False, indent=0), encoding="utf-8")
@@ -173,18 +173,18 @@ def crawl_thread(fetcher: Fetcher, bsn: int, thread: dict, max_pages: int, out: 
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".tmp")
     tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    tmp.replace(target)  # 寫完才改名，中斷時不會留下半個檔
+    tmp.replace(target)  # rename only after writing completes, so an interruption does not leave a half-written file
     return len(rows)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--boards", type=int, nargs="+", required=True)
-    ap.add_argument("--list-pages", type=int, default=20, help="每板掃幾頁文章列表（每頁約 30 串）")
-    ap.add_argument("--threads", type=int, default=40, help="每板抓樓層數最多的幾串")
-    ap.add_argument("--max-thread-pages", type=int, default=10, help="每串最多抓幾頁（每頁 20 樓）")
-    ap.add_argument("--delay", type=float, default=3.0, help="請求間隔秒數")
-    ap.add_argument("--max-requests", type=int, default=0, help="總請求上限（0 = 不限）")
+    ap.add_argument("--list-pages", type=int, default=20, help="how many pages of article lists to scan per board (about 30 threads per page)")
+    ap.add_argument("--threads", type=int, default=40, help="fetch the threads with the most floors on each board")
+    ap.add_argument("--max-thread-pages", type=int, default=10, help="fetch at most this many pages per thread (20 floors per page)")
+    ap.add_argument("--delay", type=float, default=3.0, help="seconds between requests")
+    ap.add_argument("--max-requests", type=int, default=0, help="upper limit of total requests (0 = no limit)")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = ap.parse_args()
 
@@ -196,20 +196,20 @@ def main() -> None:
     for bsn in args.boards:
         queues[bsn] = scan_board(fetcher, bsn, args.list_pages, args.out)[: args.threads]
 
-    # 各板輪流，每板依樓層數由高到低
+    # boards take turns; within each board, ordered by floor count from high to low
     total_posts = 0
     for i in range(max((len(q) for q in queues.values()), default=0)):
         for bsn, q in queues.items():
             if i >= len(q):
                 continue
             if args.max_requests and fetcher.requests >= args.max_requests:
-                print(f"達到請求上限 {args.max_requests}，停止")
+                print(f"reached the request limit {args.max_requests}, stopping")
                 return
             n = crawl_thread(fetcher, bsn, q[i], args.max_thread_pages, args.out, anon)
             if n:
                 total_posts += n
-                print(f"[{fetcher.requests} 次請求] 看板 {bsn} 第 {i + 1} 串（{q[i]['tnum']} 樓）：{n} 樓，累計 {total_posts}")
-    print(f"完成：{fetcher.requests} 次請求，{total_posts} 樓")
+                print(f"[{fetcher.requests} requests] board {bsn} thread {i + 1} ({q[i]['tnum']} floors): {n} floors, total {total_posts}")
+    print(f"done: {fetcher.requests} requests, {total_posts} floors")
 
 
 if __name__ == "__main__":

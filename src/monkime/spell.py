@@ -1,12 +1,11 @@
-"""英文拼字修正：打錯的英文字給修正建議（teh → the、recieve → receive、dont → don't）。
+"""English spelling correction: suggests fixes for mistyped English words (teh -> the, recieve -> receive, dont -> don't).
 
-兩份資料分工：
-- 字典（data/english/spell.txt，SCOWL）判斷拼得對不對：在字典裡的字英數模式不修；修正只修成字典裡的字
-- 詞頻表（EnglishLexicon）排序：從網路文字統計，也收了常見錯字，所以不拿來判斷對錯
-只看差一個字母的修正（替換、多打、少打、相鄰對調；少打撇號的另外優先），依「修正後的詞頻 + 打錯的成本」排序，
-而且要比打的那個字常見很多（成本差 margin 以上）才建議。
+The two data sources have separate jobs:
+- the dictionary (data/english/spell.txt, SCOWL) decides whether a word is spelled correctly: a word in the dictionary is not corrected in English mode, and corrections only go to dictionary words
+- the frequency list (EnglishLexicon) is used for ranking: it is counted from web text and also contains common misspellings, so it is not used to judge right or wrong
+Only one-letter corrections are considered (substitution, extra letter, missing letter, swapping adjacent letters; a missing apostrophe is handled separately and first). Results are ranked by "corrected word's frequency + cost of the typo", and a suggestion is made only when the corrected word is much more common than the typed one (cost difference of at least margin).
 
-不修正：太短、有數字或大寫在中間（camelCase、識別字）、使用者自己常打的字、使用者連續不接受的建議。
+Not corrected: words that are too short, words with digits or capitals in the middle (camelCase, identifiers), words the user types often on purpose, and suggestions the user keeps rejecting.
 """
 
 from __future__ import annotations
@@ -17,14 +16,14 @@ from pathlib import Path
 from .english import DATA_DIR, EnglishLexicon
 
 DICT_FILE = DATA_DIR / "spell.txt"
-SEED_FILE = DATA_DIR / "seed.txt"  # 中英混打常見詞：也當拼對的字
-TECH_FILE = DATA_DIR / "tech.txt"  # 程式與科技用語（config、repo、json）：也當拼對的字
+SEED_FILE = DATA_DIR / "seed.txt"  # common words for mixed Chinese-English typing: also treated as correctly spelled
+TECH_FILE = DATA_DIR / "tech.txt"  # programming and tech terms (config, repo, json): also treated as correctly spelled
 
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 _ROWS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
 _POS = {c: (r, i + 0.5 * r) for r, row in enumerate(_ROWS) for i, c in enumerate(row)}
-UNKNOWN_COST = 17.0  # 不在詞表的字：當成很少見
-WORD_COST = 13.0  # 在字典、不在詞頻表的字
+UNKNOWN_COST = 17.0  # word not in the list: treated as very rare
+WORD_COST = 13.0  # word in the dictionary but not in the frequency list
 
 
 def _adjacent(a: str, b: str) -> bool:
@@ -35,22 +34,22 @@ def _adjacent(a: str, b: str) -> bool:
 @dataclass
 class SpellConfig:
     min_len: int = 3
-    adjacent_sub: float = 1.0  # 打到隔壁鍵
-    vowel_sub: float = 1.0  # 母音互換（definately、seperate：拼字常錯）
+    adjacent_sub: float = 1.0  # typed a neighboring key
+    vowel_sub: float = 1.0  # vowel swap (definately, seperate: commonly misspelled)
     other_sub: float = 2.5
     transpose: float = 1.0
-    insert: float = 2.0  # 多打一個字母
-    delete: float = 2.0  # 少打一個字母
-    double: float = 1.0  # 重複字母多打或少打一個（occured、untill）
-    first_letter: float = 2.5  # 動到第一個字母（很少打錯；避免 json → son、async → sync）
-    unknown_min_len: int = 5  # 不在詞表的字太短：只收兩個字母對調（hte、adn），其他不修（cfg、ctx 多半是縮寫）
-    margin: float = 2.5  # 英數模式（Tab 直接替換）：修正後要比打的常見這麼多（-log）才建議
-    candidate_margin: float = 1.5  # 注音模式的選字清單：寬一點，反正要使用者自己選
-    apostrophe: float = 0.3  # 一個錯再加少打撇號（dnot → don't）
-    two_edits: float = 4.5  # 差兩個字母的成本（兩個錯，比一個錯貴；選字清單裡一律排在差一個的後面）
-    tech_cost: float = 10.0  # 程式用語的詞頻（詞頻表低估了：json 和少見字一樣）
+    insert: float = 2.0  # an extra letter was typed
+    delete: float = 2.0  # a letter was missed
+    double: float = 1.0  # a repeated letter typed extra or missed (occured, untill)
+    first_letter: float = 2.5  # touches the first letter (rarely mistyped; avoids json -> son, async -> sync)
+    unknown_min_len: int = 5  # word not in the list and too short: only accept two adjacent letters swapped (hte, adn); other fixes are skipped (cfg, ctx are usually abbreviations)
+    margin: float = 2.5  # English mode (Tab replaces directly): the correction must be this much more common (-log) than the typed word to be suggested
+    candidate_margin: float = 1.5  # Bopomofo-mode candidate list: a bit looser, since the user picks from it anyway
+    apostrophe: float = 0.3  # one error plus a missing apostrophe (dnot -> don't)
+    two_edits: float = 4.5  # cost of two letter errors (more expensive than one; always ranked after one-error fixes in the candidate list)
+    tech_cost: float = 10.0  # frequency of programming terms (underestimated by the frequency list: json is as rare as an uncommon word)
     two_edit_min_len: int = 5
-    known_margin: float = 2.5  # 拼對的字（選字清單才看）：鄰居要常見這麼多（form → from；monkey 不給 money）
+    known_margin: float = 2.5  # correctly spelled word (only checked in the candidate list): a neighbor must be this much more common (form -> from; monkey does not give money)
 
 
 def load_dictionary(paths=(DICT_FILE, SEED_FILE, TECH_FILE)) -> set[str]:
@@ -60,7 +59,7 @@ def load_dictionary(paths=(DICT_FILE, SEED_FILE, TECH_FILE)) -> set[str]:
             for line in Path(path).read_text(encoding="utf-8").splitlines():
                 line = line.split("\t")[0].strip().lower()
                 if line and not line.startswith("#"):
-                    words.update(line.split())  # tech.txt 一行好幾個
+                    words.update(line.split())  # several per line in tech.txt
     return words
 
 
@@ -68,17 +67,17 @@ class Speller:
     def __init__(self, lexicon: EnglishLexicon, config: SpellConfig | None = None, words: set[str] | None = None):
         self.lex = lexicon
         self.config = config or SpellConfig()
-        # 字典沒有（還沒產生 spell.txt）時退回用詞頻表當字典
+        # If the dictionary is missing (spell.txt not generated yet), fall back to the frequency list as the dictionary
         self.words = words if words is not None else load_dictionary()
         self.has_dict = len(self.words) > 10000
         self.tech = load_dictionary((TECH_FILE,))
-        self.extra: frozenset[str] = frozenset()  # 專案用詞、使用者的英文詞（monkime、typinglog）：也當拼對的字
+        self.extra: frozenset[str] = frozenset()  # project words and the user's English words (monkime, typinglog): also treated as correctly spelled
 
     def set_extra(self, words) -> None:
         self.extra = frozenset(w.lower() for w in words if len(w) >= 3 and w.isalpha())
 
     def _within_two(self, w: str):
-        """字典裡和 w 差兩個以內（含相鄰對調）的字；依開頭兩個字母與長度分組，只比附近的。"""
+        """Dictionary words within two edits of w (including adjacent swaps). Grouped by the first two letters and length, so only nearby ones are compared."""
         if not hasattr(self, "_buckets"):
             buckets: dict[tuple[str, int], list[tuple[str, int]]] = {}
             for x in self.words:
@@ -88,7 +87,7 @@ class Speller:
         mw = _mask(w)
         for L in range(len(w) - 2, len(w) + 3):
             for x, mx in self._buckets.get((w[:2], L), ()):
-                if (mw ^ mx).bit_count() > 4:  # 兩個錯最多改變四個字母的有無：先用位元篩掉
+                if (mw ^ mx).bit_count() > 4:  # two edits can change at most four letter-presence bits: filter by bits first
                     continue
                 d = _dl2(w, x)
                 if d <= 2:
@@ -114,7 +113,7 @@ class Speller:
         for i in range(len(w) + 1):
             left, right = w[:i], w[i:]
             first = c.first_letter if i == 0 else 0.0
-            if right:  # 多打的刪掉
+            if right:  # delete the extra one
                 dup = (left and left[-1] == right[0]) or (len(right) > 1 and right[1] == right[0])
                 yield left + right[1:], (c.double if dup else c.insert) + first
                 for ch in ALPHABET:
@@ -128,40 +127,40 @@ class Speller:
                         yield left + ch + right[1:], pen + first
             if len(right) > 1 and right[0] != right[1]:
                 yield left + right[1] + right[0] + right[2:], c.transpose + first
-            for ch in ALPHABET:  # 少打的補上
+            for ch in ALPHABET:  # insert the missing one
                 dup = (left and left[-1] == ch) or (right and right[0] == ch)
                 yield left + ch + right, (c.double if dup else c.delete) + first
 
     def suggestions(self, word: str, margin: float | None = None, n: int = 3) -> list[str]:
-        """由好到壞的修正建議（保留大小寫樣式）；不像打錯就回傳空的。"""
+        """Corrections from best to worst (case pattern kept); returns an empty list if the word does not look mistyped."""
         c = self.config
         if not word.isascii() or not word.isalpha():
             return []
         w = word.lower()
         loose = margin is not None and margin < c.margin
-        # 少打撇號（dont、im、thats）：字典有加撇號的寫法就是它。拼對的字（cant、its）只在選字清單給
+        # Missing apostrophe (dont, im, thats): if the dictionary has the apostrophe form, that is the fix. Correctly spelled words (cant, its) are only offered in the candidate list
         if len(w) >= 2 and (loose or not self.known(w)):
             fixes = [x for x in (w[:i] + "'" + w[i:] for i in range(1, len(w))) if self.known(x)]
             if fixes:
                 return [_match_case(word, x) for x in fixes[:n]]
         if len(word) < c.min_len:
             return []
-        if any(ch.isupper() for ch in word[1:]) and not word.isupper():  # camelCase、GitHub 之類
+        if any(ch.isupper() for ch in word[1:]) and not word.isupper():  # camelCase, GitHub, and the like
             return []
         margin = c.margin if margin is None else margin
         known = self.known(w)
         if known:
             if margin >= c.margin:
-                return []  # 拼對的字：英數模式不修（選字清單才看有沒有更常見的鄰居，form → from）
+                return []  # correctly spelled: English mode does not correct it (the candidate list checks for a more common neighbor, form -> from)
             margin = c.known_margin
         typed = self.lex.cost(w)
-        # 三個字母以下（env、tsx 多半是縮寫）、不在詞表的短字：只收對調與補撇號（teh、adn、im）
+        # Up to three letters (env, tsx are usually abbreviations), and short words not in the list: only swaps and a missing apostrophe are accepted (teh, adn, im)
         swaps_only = len(w) <= 3
         if typed is None:
             swaps_only = swaps_only or len(w) < c.unknown_min_len
             typed = UNKNOWN_COST
         elif not known:
-            typed = max(typed, WORD_COST)  # 字典沒有：詞頻表裡的多半是常見錯字
+            typed = max(typed, WORD_COST)  # not in the dictionary: frequency-list words are often common misspellings
         best: dict[str, float] = {}
         def consider(cand: str, penalty: float, edits: int = 1) -> None:
             if swaps_only and sorted(cand.replace("'", "")) != sorted(w):
@@ -174,13 +173,13 @@ class Speller:
 
         for cand, penalty in self._edits(w):
             consider(cand, penalty)
-            if "'" not in cand and len(cand) >= 2 and not self.known(cand):  # 再補撇號：dnot → dont → don't
+            if "'" not in cand and len(cand) >= 2 and not self.known(cand):  # add an apostrophe: dnot -> dont -> don't
                 for i in range(1, len(cand)):
                     consider(cand[:i] + "'" + cand[i:], penalty + c.apostrophe)
         tab_mode = margin >= c.margin
         if not swaps_only and len(w) >= c.two_edit_min_len and not known and not (tab_mode and best):
-            # 差兩個字母（tommorow、recieev、definatly → definitely）：只比開頭兩個字母相同、長度差不多的字。
-            # 英數模式只在差一個的都對不到時才試（Tab 直接換，要保守）
+            # Two letters off (tommorow, recieev, definatly -> definitely): only words with the same first two letters and a similar length are tried.
+            # English mode tries this only when no one-letter fix matched (Tab replaces directly, so be conservative)
             for cand, d in self._within_two(w):
                 if d == 2:
                     consider(cand, c.two_edits, edits=2)
@@ -188,25 +187,25 @@ class Speller:
         return [_match_case(word, x) for x in out]
 
     def correction(self, word: str) -> str | None:
-        """有把握的修正（英數模式 Tab 直接替換用）。"""
+        """A confident correction (used for direct Tab replacement in English mode)."""
         s = self.suggestions(word, n=1)
         return s[0] if s else None
 
     def candidates(self, word: str) -> list[str]:
-        """注音模式選字清單用（寬一點）。"""
+        """Candidates for the Bopomofo-mode candidate list (looser)."""
         return self.suggestions(word, margin=self.config.candidate_margin)
 
 
 def _match_case(typed: str, word: str) -> str:
     if typed.isupper() and len(typed) > 1:
         return word.upper()
-    if typed[0].isupper() or word.startswith("i'"):  # I'm、I'll 一定大寫
+    if typed[0].isupper() or word.startswith("i'"):  # I'm and I'll are always capitalized
         return word[0].upper() + word[1:]
     return word
 
 
 def _dl2(a: str, b: str) -> int:
-    """Damerau-Levenshtein 距離（相鄰對調算一次），超過 2 就回傳 3（提早結束）。"""
+    """Damerau-Levenshtein distance (an adjacent swap counts as one edit); returns 3 when it exceeds 2 (exits early)."""
     la, lb = len(a), len(b)
     if abs(la - lb) > 2:
         return 3

@@ -1,41 +1,41 @@
-"""本機 API：設定視窗、命令列工具、MCP 橋接透過 named pipe（monkime.pipe）呼叫後端。
+"""Local API: the settings window, the command-line tools and the MCP bridge call the backend through a named pipe (monkime.pipe).
 
-請求 {"method": "...", "params": {...}, "origin": "local" | "mcp"}，回應 {"ok": true, "result": ...}
-或 {"ok": false, "error": "說明"}。每個請求都拿 Shared.lock（和按鍵處理同一把），不會和打字互相干擾。
+Request {"method": "...", "params": {...}, "origin": "local" | "mcp"}; response {"ok": true, "result": ...}
+or {"ok": false, "error": "description"}. Every request takes Shared.lock (the same lock as key handling), so it cannot interfere with typing.
 
-MCP（agent）來的請求另外檢查設定：mcp_enabled 關著全部拒絕；開著也只能用 MCP_WRITE 裡低風險的方法，
-讀學習資料（MCP_READ）還要 mcp_read。origin 是呼叫端自己報的：這道關卡是限制「agent 透過 MCP 工具能做什麼」，
-不是防同一個帳號下的惡意程式（那種程式本來就能直接改資料夾裡的檔案）。
+Requests from MCP (agents) are also checked against the settings: with mcp_enabled off, everything is refused; with it on, only the low-risk methods in MCP_WRITE can be used,
+and reading learning data (MCP_READ) also needs mcp_read. origin is reported by the caller itself. This gate limits what an agent can do through the MCP tools;
+it is not a defense against malicious programs under the same account (those could already change the files in the folder directly).
 
-| 方法 | 參數 | 說明 |
+| Method | Params | Description |
 |---|---|---|
-| ping | | 版本、行程 |
-| settings.get | | 目前的設定值、預設值、完整外觀 |
-| settings.set | values | 改設定（值為 null 表示回到預設），寫回 settings.json |
-| modes.list | | 各程式記住的中英模式 |
-| modes.set | app, mode | mode："en"、"zh"，或 null 忘記 |
-| words.list | query?, limit? | 使用者詞（明確加入／自動學到）與常用詞 |
-| words.add | word, reading? | 加詞；reading 是注音音節的陣列，省略時從詞庫反查 |
-| words.forget | word | 忘記一個詞（計數、搭配、使用者詞） |
-| terms.add | project, terms | 專案用詞（MCP）：terms 是 [{"word", "reading"?}]，reading 是注音音節陣列或用空白分開的字串 |
-| terms.sync | project, terms | 讓這個專案的用詞剛好等於 terms（多的加、少的移除；只移除因專案才加的詞） |
-| terms.projects | | 各專案的用詞 |
-| terms.remove_project | project | 拿掉一個專案的所有用詞 |
-| agent.attach | project, pid, chain | MCP 橋接程式報到：chain 是往上的行程 [[pid, 執行檔], …]（pime/agents.py） |
-| agent.list | | 目前記得的 agent（專案、在哪個程式裡） |
-| composition.preview | pid | 目前的組字文字與目前分段（設定視窗的試打區自己畫底色）；只有前景視窗是 pid 這個行程時才回傳 |
-| history.list | limit? | 學習紀錄（設定 learn_history；新的在前）：每筆的時間、程式、學到什麼、撤銷了沒 |
-| history.undo | id | 撤銷一筆學習紀錄 |
-| history.clear | | 清掉所有學習紀錄（學到的東西不變） |
-| data.export | path | 匯出成 JSON |
-| data.import | path | 從匯出的 JSON 或備份檔匯入（先留一份備份） |
-| data.backups | | 備份列表 |
-| data.restore | name | 從備份還原（先留一份備份） |
-| data.reset | confirm="reset" | 清空學習資料（先留一份備份） |
-| diag | lines? | 版本、資料夾、DLL、最近的記錄 |
-| stats.summary | days? | 打字統計：各版本、每天、最近 7 天與全部（首選直接送出率、每句修正…） |
-| stats.problems | limit?, kind? | 值得分析的問題（同樣的合併計數，次數多的在前） |
-| stats.clear | confirm="clear" | 清除打字紀錄 |
+| ping | | version, process |
+| settings.get | | current settings values, defaults, full appearance |
+| settings.set | values | change settings (a null value returns to the default), written back to settings.json |
+| modes.list | | Chinese/English modes remembered per program |
+| modes.set | app, mode | mode: "en", "zh", or null to forget |
+| words.list | query?, limit? | user words (explicitly added / learned automatically) and common words |
+| words.add | word, reading? | add a word; reading is an array of Bopomofo syllables; if omitted, it is looked up in the dictionary |
+| words.forget | word | forget a word (counts, collocations, user word) |
+| terms.add | project, terms | project terms (MCP): terms is [{"word", "reading"?}]; reading is an array of Bopomofo syllables or a space-separated string |
+| terms.sync | project, terms | make this project's terms exactly equal terms (add missing ones, remove extra ones; only words added because of the project are removed) |
+| terms.projects | | terms of each project |
+| terms.remove_project | project | remove all terms of a project |
+| agent.attach | project, pid, chain | MCP bridge registration: chain is the parent processes [[pid, executable], ...] (pime/agents.py) |
+| agent.list | | agents currently remembered (project, and which program they are in) |
+| composition.preview | pid | current composition text and segments (the settings window's test box draws its own background); only returned when the foreground window is process pid |
+| history.list | limit? | learning history (setting learn_history; newest first): per entry, the time, program, what was learned, and whether it was undone |
+| history.undo | id | undo one learning entry |
+| history.clear | | clear all learning history (what was learned is kept) |
+| data.export | path | export to JSON |
+| data.import | path | import from an exported JSON or a backup file (keeps a backup first) |
+| data.backups | | list of backups |
+| data.restore | name | restore from a backup (keeps a backup first) |
+| data.reset | confirm="reset" | clear learning data (keeps a backup first) |
+| diag | lines? | version, folders, DLL, recent log |
+| stats.summary | days? | typing statistics: per version, per day, the last 7 days and all time (first-candidate commit rate, corrections per sentence, ...) |
+| stats.problems | limit?, kind? | problems worth analyzing (identical problems merged and counted; highest counts first) |
+| stats.clear | confirm="clear" | clear typing records |
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ MCP_READ = {"words.list"}
 
 
 class ApiError(Exception):
-    """給呼叫端看的錯誤（訊息原樣回傳）。"""
+    """Error shown to the caller (the message is returned as is)."""
 
 
 class Api:
@@ -110,7 +110,7 @@ class Api:
     def settings(self) -> Settings:
         return self.server.settings
 
-    # ---- 分派 ----
+    # ---- Dispatch ----
 
     def dispatch(self, req: dict) -> dict:
         method = req.get("method")
@@ -125,16 +125,16 @@ class Api:
             if origin != "local":
                 denied = self._check_mcp(method)
                 if denied:
-                    log.info("拒絕 %s 的 %s：%s", origin, method, denied)
+                    log.info("rejected %s's %s: %s", origin, method, denied)
                     return {"ok": False, "error": denied}
             try:
                 return {"ok": True, "result": fn(**params)}
             except ApiError as e:
                 return {"ok": False, "error": str(e)}
-            except TypeError as e:  # 參數不對
+            except TypeError as e:  # wrong arguments
                 return {"ok": False, "error": f"參數錯誤：{e}"}
             except Exception as e:
-                log.exception("本機 API %s 失敗", method)
+                log.exception("Local API %s failed", method)
                 return {"ok": False, "error": f"內部錯誤：{e}"}
 
     def _check_mcp(self, method: str) -> str | None:
@@ -148,12 +148,12 @@ class Api:
             return None if self.settings.mcp_read else "讀取學習資料要另外開啟（設定裡的 mcp_read）"
         return f"agent 不能用 {method}"
 
-    # ---- 一般 ----
+    # ---- General ----
 
     def ping(self) -> dict:
         return {"version": VERSION, "pid": os.getpid()}
 
-    # ---- 設定 ----
+    # ---- Settings ----
 
     def settings_get(self) -> dict:
         d = Settings()
@@ -176,7 +176,7 @@ class Api:
         self.server.sync_engine()
         return self.settings_get()
 
-    # ---- 中英模式 ----
+    # ---- Chinese/English modes ----
 
     def modes_list(self) -> dict:
         return dict(sorted(self.server.modes.modes.items()))
@@ -192,7 +192,7 @@ class Api:
             raise ApiError('mode 要是 "en"、"zh" 或 null')
         return self.modes_list()
 
-    # ---- 詞 ----
+    # ---- Words ----
 
     def words_list(self, query: str = "", limit: int = 200) -> dict:
         u = self.shared.user
@@ -214,7 +214,7 @@ class Api:
         return {"user_words": user_words[:limit], "frequent": counts[:limit]}
 
     def _reading(self, word: object, reading: object) -> list[str]:
-        """檢查詞並決定讀音（沒給就從詞庫反查）；不合就丟 ApiError。英文詞不需要讀音（回傳空的）。"""
+        """Check the word and decide its reading (if not given, look it up in the dictionary); raise ApiError if it does not fit. English words need no reading (returns empty)."""
         if isinstance(word, str) and is_english_word(word):
             return []
         if not isinstance(word, str) or not 2 <= len(word) <= 12:
@@ -242,7 +242,7 @@ class Api:
             u.add_en_word(word)
         else:
             u.add_word(word, tuple(reading), explicit=True)
-        u.claim(word)  # 自己加的專案用詞：到處都有效
+        u.claim(word)  # a project word the user added themselves: valid everywhere
         if not u.has_word(word):
             raise ApiError("讀音無法解析")
         self.shared.sync_words()
@@ -250,7 +250,7 @@ class Api:
         return {"word": word, "reading": reading, "added": u.version != before}
 
     def _terms(self, project: object, terms: object) -> list[tuple[str, list[str] | None, str | None]]:
-        """[(詞, 讀音, 錯誤)]"""
+        """[(word, reading, error)]"""
         if not isinstance(project, str) or not project.strip():
             raise ApiError("project 要是專案名稱或路徑")
         if not isinstance(terms, list) or len(terms) > 2000:
@@ -309,7 +309,7 @@ class Api:
         return {"agents": self.server.agents.describe(), "current": sorted(self.server.current_projects())}
 
     def composition_preview(self, pid: int) -> dict | None:
-        """試打區（WebView 不畫組字的底色）：回傳 {text, highlight}。只給正在前景的那個行程，別的程式打的字不外流。"""
+        """Trial typing box (WebView does not draw the composition background): returns {text, highlight}. Only for the process in the foreground, so text typed in other programs does not leak out."""
         from . import winctx
 
         svc = self.server.focus
@@ -338,7 +338,7 @@ class Api:
         self.shared.mark_dirty()
         return {"word": word, "existed": existed}
 
-    # ---- 學習紀錄（history.py）----
+    # ---- Learning history (history.py) ----
 
     def history_list(self, limit: int = 300) -> list[dict]:
         from ..history import describe
@@ -367,7 +367,7 @@ class Api:
         return {"id": id, "undone": True}
 
     def _flush_history(self) -> None:
-        """還在記憶體的紀錄先寫進資料庫。"""
+        """Write records still in memory to the database first."""
         if self.shared.user.history_new:
             self.shared.dirty = True
         self.shared.maybe_save(force=True)
@@ -377,7 +377,7 @@ class Api:
         self._store().history_clear()
         return {}
 
-    # ---- 資料 ----
+    # ---- Data ----
 
     def _store(self):
         if self.shared.store is None:
@@ -432,7 +432,7 @@ class Api:
         self.shared.replace_user(UserModel(self.shared.user.config))
         return {"backup": snap.name}
 
-    # ---- 打字紀錄 ----
+    # ---- Typing log ----
 
     def stats_summary(self, days: int = 30) -> dict:
         out = self.shared.typing_log.summary(days=max(1, min(int(days), 365)))
@@ -450,7 +450,7 @@ class Api:
         self.shared.typing_log.clear()
         return {"cleared": True}
 
-    # ---- 診斷 ----
+    # ---- Diagnostics ----
 
     def diag(self, lines: int = 50) -> dict:
         dlls = dll_kinds()

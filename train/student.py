@@ -1,11 +1,11 @@
-"""學生模型：小型字級因果 Transformer。
+"""Student model: a small character-level causal Transformer.
 
-分數 = 候選每個字在「前文」之下的 log 機率總和：
-    <bos> 前文 候選  ->  sum log P(候選第 i 字 | <bos> 前文 候選前 i-1 字)
-同一組候選共用前文，只比較彼此的分數高低（listwise），所以不需要長度正規化。
+Score = the sum of log probabilities of each candidate's characters given the preceding text:
+    <bos> context candidate  ->  sum log P(candidate char i | <bos> context, candidate chars 1..i-1)
+All candidates of one case share the same preceding text, and only their relative scores are compared (listwise), so no length normalization is needed.
 
-推論（score_packed）把同一組候選打包成一條序列：<bos> 前文 候選1 候選2 ...，前文只算一次。
-每個候選只看得到前文與自己前面的字，位置編號在前文之後重新起算，所以分數與逐一計算（score）相同。
+Inference (score_packed) packs all candidates of one case into one sequence: <bos> context candidate1 candidate2 ..., and the context is computed only once.
+Each candidate sees only the context and the characters before it within its own candidate; position numbers restart after the context, so the scores are the same as the one-by-one computation (score).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import torch.nn.functional as F
 PAD, BOS, UNK = 0, 1, 2
 SPECIALS = ["<pad>", "<bos>", "<unk>"]
 CTX_CHARS = 32
-MAX_LEN = 72  # 1 + 前文 32 + 候選（最多約 30 字，含英文時更長就截斷前文）
+MAX_LEN = 72  # 1 + context 32 + candidate (up to about 30 characters; when English makes it longer, the context is truncated)
 
 
 @dataclass
@@ -61,7 +61,7 @@ class Vocab:
 
 
 def build_sequence(vocab: Vocab, ctx: str, cand: str, max_len: int = MAX_LEN) -> tuple[list[int], list[int]]:
-    """(ids, 候選位置遮罩)。太長時先截前文。"""
+    """(ids, candidate position mask). When too long, the context is truncated first."""
     c = vocab.encode(cand)[: max_len - 1]
     x = vocab.encode(ctx[-CTX_CHARS:])
     x = x[max(0, len(x) + len(c) + 1 - max_len) :]
@@ -72,18 +72,18 @@ def build_sequence(vocab: Vocab, ctx: str, cand: str, max_len: int = MAX_LEN) ->
 
 @dataclass
 class Packed:
-    """一組候選打包成一條序列（numpy 陣列，batch 維 = 1）。"""
+    """Pack one case's candidates into one sequence (numpy arrays, batch dimension = 1)."""
 
-    ids: np.ndarray  # (1, T) int64：<bos> 前文 候選1 候選2 ...
-    pos: np.ndarray  # (1, T) int64：位置編號，每個候選從前文長度重新起算
-    attn_bias: np.ndarray  # (1, T, T) float32：0 = 看得到，-inf = 看不到
-    pred_idx: np.ndarray  # (1, N) int64：預測第 n 個候選字的位置（候選字的前一個位置）
-    tgt: np.ndarray  # (1, N) int64：第 n 個候選字
-    assign: np.ndarray  # (1, K, N) float32：第 n 個候選字屬於第 k 個候選時為 1
+    ids: np.ndarray  # (1, T) int64: <bos> context candidate1 candidate2 ...
+    pos: np.ndarray  # (1, T) int64: position numbers; each candidate restarts from the context length
+    attn_bias: np.ndarray  # (1, T, T) float32: 0 = visible, -inf = not visible
+    pred_idx: np.ndarray  # (1, N) int64: position that predicts the n-th candidate character (the position before it)
+    tgt: np.ndarray  # (1, N) int64: the n-th candidate character
+    assign: np.ndarray  # (1, K, N) float32: 1 when the n-th candidate character belongs to the k-th candidate
 
 
 def build_packed(vocab: Vocab, ctx: str, cands: list[str], max_len: int = MAX_LEN) -> Packed:
-    """把同一組候選打包。前文依最長的候選截斷（與 build_sequence 相同規則，只是以最長候選為準）。"""
+    """Pack the candidates of one case. The context is truncated according to the longest candidate (same rule as build_sequence, but based on the longest candidate)."""
     cs = [vocab.encode(c)[: max_len - 1] for c in cands]
     x = vocab.encode(ctx[-CTX_CHARS:])
     longest = max((len(c) for c in cs), default=0)
@@ -132,9 +132,9 @@ class Block(nn.Module):
         return x + self.ff(self.ln2(x))
 
     def _attend(self, h: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        """與 nn.MultiheadAttention 相同的計算（同一組權重），但明確寫出來：
-        nn.MultiheadAttention 匯出 ONNX 時會把形狀寫死，換個候選數或長度就無法執行。
-        mask：(T, T) 或 (B * heads, T, T) 的加法遮罩（0 / -inf）。"""
+        """Same computation as nn.MultiheadAttention (same weights), but written out explicitly:
+        nn.MultiheadAttention fixes its shapes when exported to ONNX, so changing the number of candidates or their length would make it fail to run.
+        mask: (T, T) or (B * heads, T, T) additive mask (0 / -inf)."""
         a = self.attn
         b, t, d = h.shape
         nh = a.num_heads
@@ -172,16 +172,16 @@ class Student(nn.Module):
         causal = torch.triu(torch.full((t, t), float("-inf"), device=ids.device), diagonal=1)
         for b in self.blocks:
             x = b(x, causal)
-        return self.ln(x) @ self.tok.weight.T  # 輸出層與輸入 embedding 共用
+        return self.ln(x) @ self.tok.weight.T  # the output layer shares weights with the input embedding
 
     def token_logprobs(self, ids: torch.Tensor) -> torch.Tensor:
-        """每個位置（從第 2 個 token 起）的 log P(該 token | 之前)。shape (B, T-1)。"""
+        """log P(this token | the tokens before it) at each position (from the 2nd token on). shape (B, T-1)."""
         logp = F.log_softmax(self.logits(ids[:, :-1]).float(), dim=-1)
         return logp.gather(-1, ids[:, 1:].unsqueeze(-1)).squeeze(-1)
 
     def score_packed(self, ids: torch.Tensor, pos: torch.Tensor, attn_bias: torch.Tensor, pred_idx: torch.Tensor,
                      tgt: torch.Tensor, assign: torch.Tensor) -> torch.Tensor:
-        """打包後的候選分數（見 Packed）。shape (B, K)。"""
+        """Scores of the packed candidates (see Packed). shape (B, K)."""
         x = self.drop(self.tok(ids) + self.pos(pos))
         mask = attn_bias.repeat_interleave(self.cfg.n_heads, dim=0)  # (B * heads, T, T)
         for b in self.blocks:
@@ -193,7 +193,7 @@ class Student(nn.Module):
         return (assign @ lp.unsqueeze(-1)).squeeze(-1)
 
     def score(self, ids: torch.Tensor, cand_mask: torch.Tensor) -> torch.Tensor:
-        """候選分數 = 候選字的 log 機率總和。shape (B,)。"""
+        """Candidate score = sum of the log probabilities of the candidate's characters. shape (B,)."""
         return (self.token_logprobs(ids) * cand_mask[:, 1:]).sum(-1)
 
     def save(self, path: Path) -> None:

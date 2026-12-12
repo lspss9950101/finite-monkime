@@ -1,6 +1,6 @@
-"""互動測試：uv run python -m monkime [按鍵串]
+"""Interactive test: uv run python -m monkime [keys]
 
-不給參數就進入互動模式，一行一串按鍵。
+With no arguments, starts interactive mode: one key sequence per line.
 """
 
 from __future__ import annotations

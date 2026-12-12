@@ -1,7 +1,7 @@
-"""系統安裝的字型（設定視窗的字型清單）：GDI EnumFontFamiliesExW，含使用者自己安裝的字型。
+"""Fonts installed on the system (the font list for the settings window): GDI EnumFontFamiliesExW, including fonts the user installed.
 
-名稱用 GDI 的字型家族名稱（中文系統上是「微軟正黑體」這類在地化名稱），PIME DLL 與設定視窗的預覽都認得。
-能顯示繁體中文的（字元集有 Big5）排在前面；直書用的「@」開頭字型、點陣字型（Fixedsys、Terminal：放大會糊）不列。
+Names are GDI font family names (on a Chinese-language system these are localized names such as 微軟正黑體 / Microsoft JhengHei). The PIME DLL and the settings window preview both recognize them.
+Fonts that can display Traditional Chinese (charset includes Big5) are listed first. Fonts starting with "@" (used for vertical writing) and bitmap fonts (Fixedsys, Terminal: blurry when enlarged) are excluded.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ CHINESEBIG5_CHARSET = 136
 
 
 def installed_fonts() -> list[dict]:
-    """[{"name": 字型家族, "cjk": 能不能顯示繁體中文}]：中文的在前，各自依名稱排序；不是 Windows 回傳空的。"""
+    """[{"name": font family, "cjk": can display Traditional Chinese}]: Chinese-capable fonts first, each group sorted by name; returns an empty list if not on Windows."""
     if sys.platform != "win32":
         return []
     import ctypes
@@ -42,7 +42,7 @@ def installed_fonts() -> list[dict]:
     hdc = user32.GetDC(None)
     try:
         lf = LOGFONTW()
-        lf.lfCharSet = 1  # DEFAULT_CHARSET：所有字型、每個支援的字元集各回一次
+        lf.lfCharSet = 1  # DEFAULT_CHARSET: every font, each supported charset returned once
         gdi32.EnumFontFamiliesExW(hdc, ctypes.byref(lf), callback, 0, 0)
     finally:
         user32.ReleaseDC(None, hdc)

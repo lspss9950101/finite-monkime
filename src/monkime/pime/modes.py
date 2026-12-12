@@ -1,6 +1,6 @@
-"""依程式記住中英模式：在某個程式切換過模式，下次在這個程式打字就從那個模式開始。
+"""Remembers the Chinese/English mode per program: after switching modes in a program, the next time you type in that program it starts in that mode.
 
-存在 %APPDATA%\\finite-monkime\\app_modes.json（{"程式執行檔名稱": "en" | "zh"}），只記執行檔名稱。
+Stored in %APPDATA%\\finite-monkime\\app_modes.json ({"program executable name": "en" | "zh"}); only executable names are recorded.
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ class ModeMemory:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 self.modes = {k: v for k, v in data.items() if isinstance(k, str) and v in ("en", "zh")}
             except Exception as e:
-                log.warning("中英模式記錄讀取失敗，從頭開始：%s", e)
+                log.warning("Failed to read the mode memory, starting fresh: %s", e)
 
     def get(self, app: str) -> bool | None:
-        """這個程式上次的模式：True 英數、False 中文、None 沒記錄。"""
+        """This program's last mode: True = English, False = Chinese, None = nothing recorded."""
         mode = self.modes.get(app)
         return None if mode is None else mode == "en"
 
@@ -36,7 +36,7 @@ class ModeMemory:
         self._save()
 
     def remove(self, app: str) -> bool:
-        """忘記這個程式的模式；回傳原本有沒有記錄。"""
+        """Forget this program's mode; returns whether a record existed."""
         if self.modes.pop(app, None) is None:
             return False
         self._save()
@@ -51,4 +51,4 @@ class ModeMemory:
             tmp.write_text(json.dumps(self.modes, ensure_ascii=False, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
         except OSError as e:
-            log.warning("中英模式記錄存檔失敗：%s", e)
+            log.warning("Failed to save the mode memory: %s", e)

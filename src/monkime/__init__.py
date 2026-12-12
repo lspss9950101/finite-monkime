@@ -1,4 +1,4 @@
-"""有限猴子輸入法：智慧注音轉換引擎。"""
+"""Finite-monkime: smart Bopomofo conversion engine."""
 
 from .dictionary import Dictionary
 from .engine import Candidate, Engine, EngineConfig, Segment

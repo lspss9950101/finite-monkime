@@ -1,4 +1,4 @@
-"""Windows 虛擬鍵碼與 PIME 的按鍵事件。"""
+"""Windows virtual key codes and PIME key events."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ VK_RSHIFT = 0xA1
 VK_LMENU = 0xA4
 VK_RMENU = 0xA5
 
-# TSF 修飾鍵旗標（msctf.h），給 addPreservedKey 用
+# TSF modifier flags (msctf.h), for addPreservedKey
 TF_MOD_ALT = 0x0001
 TF_MOD_CONTROL = 0x0002
 TF_MOD_SHIFT = 0x0004
@@ -68,7 +68,7 @@ class KeyEvent:
 
     @property
     def char(self) -> str:
-        """可列印字元（含空白）；沒有時回傳空字串。"""
+        """Printable character (including space); empty string if there is none."""
         c = self.char_code
         return chr(c) if 0x20 <= c < 0x7F or c > 0xA0 else ""
 
@@ -78,7 +78,7 @@ class KeyEvent:
 
 
 def key_states(*down: int, toggled: tuple[int, ...] = ()) -> list[int]:
-    """測試用：產生 256 個鍵的狀態。"""
+    """Test helper: builds a 256-entry key-state array."""
     s = [0] * 256
     for vk in down:
         s[vk] |= 0x80

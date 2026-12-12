@@ -1,14 +1,12 @@
-"""補完：只在很有把握時，把使用者正在打的東西補完（游標旁提示、Tab 採用；見 pime/service.py）。
+"""Completion: completes what the user is typing, only when very confident (a hint next to the cursor, accepted with Tab; see pime/service.py).
 
-兩種，各有開關（設定 complete_en、complete_zh）：
-- 英文與識別字：正在打的字是專案用詞或使用者英文詞的開頭（set_pro → set_project_words）：補最短的那個。
-  跟拼字修正放在同一個池子比：離打的字近的（編輯距離）優先，一樣近時記過的詞優先
-  （composit：composite 差 1、composition 差 3 → 修正成 composite；bop → bopomofo，沒有修正）。
-- 中文詞組：使用者自己打過的搭配。目前分段後面，使用者打過 ≥ MIN_COUNT 次、而且佔那個詞後面所有搭配的
-  ≥ MIN_SHARE（天賦 → 樹、超分 → 演算法），可以連續接幾個詞。
+Two kinds, each with its own switch (settings complete_en and complete_zh):
+- English and identifiers: the word being typed is the start of a project word or a user English word (set_pro -> set_project_words): complete it to the shortest such word.
+  It competes in the same pool as spelling correction: the one closer to what was typed (edit distance) wins, and when they are equally close, a word the user has typed before wins
+  (composit: composite is 1 away, composition is 3 away -> corrected to composite; bop -> bopomofo, no correction).
+- Chinese phrases: collocations the user has typed. After the current segment, if the user has typed the next word >= MIN_COUNT times and it makes up >= MIN_SHARE of all collocations after the previous word (天賦 -> 樹, 超分 -> 演算法), several words can be chained.
 
-門檻是巴哈模擬量出來的（DESIGN.md「補完」）：看過 3 次以上、佔八成以上時，推薦的幾乎都對，
-但很少出現（保守：猜錯比沒提示煩）。
+The thresholds were measured with the Bahamut simulation (DESIGN.md, 「補完」): with 3 or more sightings and an 80% or higher share, the suggestions are almost always right, but they rarely appear (conservative: a wrong guess is more annoying than no hint).
 """
 
 from __future__ import annotations
@@ -16,28 +14,27 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-MIN_PREFIX = 3  # 英文至少打了幾個字才補
-MIN_EXTRA = 2  # 至少要補幾個字（只差一個字不值得按 Tab）
-MIN_COUNT = 2.9  # 中文：這個搭配至少打過 3 次（隨時間衰減，剛打過的 3 次略少於 3）
-MIN_SHARE = 0.8  # 中文：佔前一個詞後面所有搭配的比例
-MIN_PREV = 2  # 中文：前面的詞至少幾個字（單字後面接什麼太雜：吃 → 舊、多 → 個）
-MIN_ZH_EXTRA = 2  # 中文：至少補幾個字（補一個字省不了什麼：選 → 字）
-MAX_WORDS = 3  # 中文：最多連續補幾個詞
+MIN_PREFIX = 3  # minimum number of letters typed before English completion is offered
+MIN_EXTRA = 2  # minimum number of letters to add (adding just one is not worth a Tab)
+MIN_COUNT = 2.9  # Chinese: the collocation must have been typed at least 3 times (counts decay over time, so 3 recent uses are slightly under 3)
+MIN_SHARE = 0.8  # Chinese: share of all collocations that follow the previous word
+MIN_PREV = 2  # Chinese: the previous word must be at least this many characters (what follows a single character is too varied: 吃 -> 舊, 多 -> 個)
+MIN_ZH_EXTRA = 2  # Chinese: complete at least this many characters (adding one character saves nothing: 選 -> 字)
+MAX_WORDS = 3  # Chinese: at most this many words chained
 MAX_CHARS = 8
 
-_TOKEN = re.compile(r"[A-Za-z0-9_.\-]+$")  # 程式碼片段的最後一段（src/monkime/eng 的 eng）
+_TOKEN = re.compile(r"[A-Za-z0-9_.\-]+$")  # the last segment of a code snippet (eng in src/monkime/eng)
 _HAN = re.compile(r"^[一-鿿]+$")
 
 
 def en_prefix(text: str) -> str:
-    """分段文字結尾正在打的字（路徑取最後一段）。"""
+    """The word being typed at the end of the segment text (for a path, the last part of the path)."""
     m = _TOKEN.search(text)
     return m.group() if m else ""
 
 
 def complete_en(prefix: str, words: Iterable[str]) -> str | None:
-    """prefix 補完成哪個詞（回傳整個詞，大小寫照詞表）：對得上的詞裡最短的（補最少字）；
-    最短的有兩個以上、或打的本身就是記過的詞時 None。"""
+    """The word that prefix completes to (returns the whole word, case as in the word list): the shortest matching word (fewest letters added). Returns None if there are two or more shortest matches, or if what was typed is already a remembered word."""
     if len(prefix) < MIN_PREFIX or not prefix[0].isalpha():
         return None
     low = prefix.lower()
@@ -45,9 +42,9 @@ def complete_en(prefix: str, words: Iterable[str]) -> str | None:
     for w in words:
         lw = w.lower()
         if lw == low:
-            return None  # 打的就是記過的詞：不補
+            return None  # what was typed is already a remembered word: do not complete
         if lw.startswith(low) and len(w) >= len(prefix) + MIN_EXTRA:
-            # 同一個字不同大小寫（專案原文、使用者小寫）：留有大寫的原文
+            # the same word in different cases (project original vs. the user's lowercase): keep the original with capitals
             if lw not in seen or (seen[lw] == lw and w != lw):
                 seen[lw] = w
     if not seen:
@@ -58,7 +55,7 @@ def complete_en(prefix: str, words: Iterable[str]) -> str | None:
 
 
 def edit_distance(a: str, b: str) -> int:
-    """不分大小寫的編輯距離（插入、刪除、替換各算 1）。"""
+    """Case-insensitive edit distance (insertion, deletion and substitution each count as 1)."""
     a, b = a.lower(), b.lower()
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
@@ -70,7 +67,7 @@ def edit_distance(a: str, b: str) -> int:
 
 
 def prefer_completion(typed: str, completed: str | None, fixed: str | None) -> bool:
-    """補完和拼字修正放在同一個池子比：離打的字近的（編輯距離）優先，一樣近時記過的詞（補完）優先。"""
+    """Compete with spelling correction in the same pool: the one closer to what was typed (edit distance) wins; when equally close, the remembered word (completion) wins."""
     if completed is None:
         return False
     if fixed is None:
@@ -79,7 +76,7 @@ def prefer_completion(typed: str, completed: str | None, fixed: str | None) -> b
 
 
 def complete_zh(prev: str, next_words) -> str | None:
-    """prev（目前分段的文字）後面接什麼：next_words(詞) -> [(下一個詞, 次數)]，依次數排序。"""
+    """What follows prev (the text of the current segment): next_words(word) -> [(next word, count)], sorted by count."""
     if len(prev) < MIN_PREV:
         return None
     out = ""

@@ -1,15 +1,15 @@
-"""產生 src/monkime/symbols_unicode.txt：Unicode CLDR 的符號與 emoji 名稱（台灣正體中文＋英文）。
+"""Generate src/monkime/symbols_unicode.txt: symbol and emoji names from Unicode CLDR (Taiwanese Traditional Chinese plus English).
 
     uv run python scripts/build_symbols.py [--cache user_data/cldr]
 
-來源（Unicode License v3，可以隨產品散布，授權全文一起放在 symbols_unicode.LICENSE）：
-- CLDR annotations／annotationsDerived（cldr-json）：每個符號的名稱（tts）與關鍵字
-- emoji-test.txt：把 emoji 補成完整形式（加 U+FE0F，才會顯示成彩色 emoji 而不是文字符號）
-- GitHub gemoji（MIT）：大家熟悉的英文短名（smile、joy、+1、tada、fire，Slack、Discord 也用），當主要名稱；tags 當關鍵字
+Sources (Unicode License v3; can be distributed with the product, the full license goes together in symbols_unicode.LICENSE):
+- CLDR annotations / annotationsDerived (cldr-json): the name (tts) and keywords of each symbol
+- emoji-test.txt: fills in emoji with their full form (adds U+FE0F, so they display as colored emoji instead of text symbols)
+- GitHub gemoji (MIT): the familiar English short names (smile, joy, +1, tada, fire, also used by Slack and Discord), used as the primary name; tags as keywords
 
-輸出一行一個符號：符號<Tab>主要名稱（逗號分隔）<Tab>關鍵字（逗號分隔）。
-主要名稱在選字清單排在前面；關鍵字（例如「臉」對到上百個 emoji）排在最後。
-不收膚色變化（太多，選基本的就好）。
+Output one symbol per line: symbol<Tab>primary names (comma separated)<Tab>keywords (comma separated).
+Primary names come first in the candidate list; keywords (for example "臉" matches hundreds of emoji) come last.
+Skin-tone variants are not included (too many; the basic ones are enough).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ SOURCES = {
     "gemoji-LICENSE": "https://raw.githubusercontent.com/github/gemoji/master/LICENSE",
 }
 SKIN = re.compile("[\U0001f3fb-\U0001f3ff]")
-# 打得出來的名稱：中文字、英數、空白與少數連接符號
+# names that can be typed: Chinese characters, letters, digits, spaces, and a few connector symbols
 TYPABLE = re.compile(r"^[\w㐀-鿿豈-﫿' &+\-.]+$")
 
 
@@ -45,7 +45,7 @@ def fetch(cache: Path) -> None:
     for name, url in SOURCES.items():
         path = cache / name
         if not path.exists():
-            print("下載", url)
+            print("downloading", url)
             req = urllib.request.Request(url, headers={"User-Agent": "finite-monkime-build"})
             with urllib.request.urlopen(req, timeout=60) as r:
                 path.write_bytes(r.read())
@@ -64,7 +64,7 @@ EMOJI_GROUPS = {
     "Animals & Nature": "emoji_nature", "Food & Drink": "emoji_food", "Travel & Places": "emoji_travel",
     "Activities": "emoji_activity", "Objects": "emoji_objects", "Symbols": "emoji_symbols", "Flags": "flags",
 }
-# 不是 emoji 的符號：依 Unicode 區塊分類
+# non-emoji symbols: classified by Unicode block
 BLOCKS = [
     ("arrows", [(0x2190, 0x21FF), (0x27F0, 0x27FF), (0x2900, 0x297F), (0x2B00, 0x2B4F)]),
     ("math", [(0x2200, 0x22FF), (0x2A00, 0x2AFF), (0x27C0, 0x27EF), (0x2980, 0x29FF), (0x2070, 0x209F),
@@ -89,7 +89,7 @@ def block_category(sym: str) -> str:
 
 
 def qualified(cache: Path) -> tuple[dict[str, str], list[str], dict[str, str]]:
-    """未加 FE0F 的形式 -> 完整形式；emoji 的標準順序；emoji -> 類別。"""
+    """Form without FE0F -> full form; standard order of emoji; emoji -> category."""
     full: dict[str, str] = {}
     order: list[str] = []
     group: dict[str, str] = {}
@@ -112,7 +112,7 @@ def names_from(entry: dict | None, english: bool) -> tuple[list[str], list[str]]
         return [], []
     primary, keywords = [], []
     for tts in entry.get("tts", []):
-        if "：" in tts or ":" in tts:  # 「旗子：台灣」→「台灣國旗」「台灣旗」；其他組合的名稱當關鍵字
+        if "：" in tts or ":" in tts:  # 「旗子：台灣」→「台灣國旗」「台灣旗」; names of other combinations are used as keywords
             head, _, tail = re.split(r"[：:]\s*", tts, maxsplit=1)[0], "", re.split(r"[：:]\s*", tts, maxsplit=1)[1]
             if head in ("旗子", "flag"):
                 primary += [f"{tail}國旗", f"{tail}旗"] if not english else [f"{tail} flag", f"flag {tail}"]
@@ -122,7 +122,7 @@ def names_from(entry: dict | None, english: bool) -> tuple[list[str], list[str]]
         else:
             primary.append(tts)
     keywords += entry.get("default", [])
-    if english:  # 多字的英文名稱另外收不含空白的寫法（thumbs up → thumbsup）
+    if english:  # multi-word English names also get a form without spaces (thumbs up → thumbsup)
         primary += [n.replace(" ", "") for n in primary if " " in n]
         keywords += [n.replace(" ", "") for n in keywords if " " in n]
 
@@ -169,7 +169,7 @@ def main() -> None:
         if primary or keywords:
             cat = group.get(shown) or block_category(shown)
             rows.append((rank.get(shown, -1), ord(sym[0]), shown, primary, keywords, cat))
-    # 非 emoji 的符號照碼位排在前面，emoji 照標準順序（表情、人、動物…）
+    # non-emoji symbols first by code point; emoji in the standard order (expressions, people, animals...)
     rows.sort(key=lambda r: (r[0] >= 0, r[0], r[1]))
     version = json.loads((args.cache / "package.json").read_text(encoding="utf-8"))["version"]
     header = (
@@ -185,7 +185,7 @@ def main() -> None:
         + b"\n\n---------------------------------------------------------------------\n\ngemoji\n\n"
         + (args.cache / "gemoji-LICENSE").read_bytes()
     )
-    print(f"{OUT.relative_to(ROOT)}：{len(rows)} 個符號（{sum(r[0] >= 0 for r in rows)} 個 emoji）")
+    print(f"{OUT.relative_to(ROOT)}: {len(rows)} symbols ({sum(r[0] >= 0 for r in rows)} emoji)")
 
 
 if __name__ == "__main__":

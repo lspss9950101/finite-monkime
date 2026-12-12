@@ -1,15 +1,15 @@
-"""編譯 finite-monkime 版的 PIME TSF DLL（PIMETextService.dll，x64 與 x86）。
+"""Build the finite-monkime version of the PIME TSF DLL (PIMETextService.dll, x64 and x86).
 
     uv run python scripts/build_pime_dll.py
 
-從官方 PIME（PIME_TAG，要和安裝的 PIME 同版）的原始碼套上 frontend/pime/patches/ 的修改：
-- 候選／訊息視窗改成 Windows 11 風格（圓角、跟系統深淺色、主題色 #279165、不閃）
-- 選字鍵只畫數字（不畫「1.」），全部是空白時不留選字鍵欄（原始輸入）
-- 組字區：還沒確認的字淡主題色底，目前分段主題色底（由後端的 compositionHighlight: [起, 迄] 指定）；候選視窗和文字留間距
-- CMake 加 PIME_DLL_ONLY：只編 DLL，不需要 Rust
+Applies the changes in frontend/pime/patches/ to the official PIME source (PIME_TAG, must match the installed PIME version):
+- candidate and message windows restyled for Windows 11 (rounded corners, follow the system light/dark theme, theme color #279165, no flicker)
+- pick keys draw only digits (not "1."); when all of them are blank, no pick-key column is kept (raw input)
+- composition area: unconfirmed characters get a light theme-color background, and the current segment a theme-color background (set by the backend's compositionHighlight: [start, end]); spacing between the candidate window and the text
+- CMake gets PIME_DLL_ONLY: builds only the DLL, no Rust needed
 
-需要 Visual Studio 2022 以上（C++ 桌面開發）與 Windows SDK。輸出 build/pime-dll/{x64,x86}/PIMETextService.dll，
-用 scripts/install_pime.py --dll build/pime-dll 安裝。PIME 是 LGPL-2.1：修改的部分（patches/）跟著這個 repo 公開。
+Requires Visual Studio 2022 or later (C++ desktop development) and the Windows SDK. Output build/pime-dll/{x64,x86}/PIMETextService.dll,
+install with scripts/install_pime.py --dll build/pime-dll. PIME is LGPL-2.1: the modified parts (patches/) are published with this repo.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def run(args: list, cwd: Path | None = None, log: Path | None = None) -> None:
         r = subprocess.run(args, cwd=cwd, stdout=f, stderr=subprocess.STDOUT)
     if r.returncode != 0:
         tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
-        sys.exit("失敗：\n" + "\n".join(tail) + f"\n（完整記錄：{log}）")
+        sys.exit("failed:\n" + "\n".join(tail) + f"\n(full log: {log})")
 
 
 def find_cmake() -> Path:
@@ -54,7 +54,7 @@ def find_cmake() -> Path:
     found = shutil.which("cmake")
     if found:
         return Path(found)
-    sys.exit("找不到 CMake：請安裝 Visual Studio（C++ 桌面開發）")
+    sys.exit("CMake not found: install Visual Studio (C++ desktop development)")
 
 
 def generator(cmake: Path) -> str:
@@ -62,11 +62,11 @@ def generator(cmake: Path) -> str:
     for g in ("Visual Studio 18 2026", "Visual Studio 17 2022"):
         if g in help_text:
             return g
-    sys.exit("CMake 不支援 Visual Studio 2022 以上的產生器")
+    sys.exit("CMake does not support generators for Visual Studio 2022 or later")
 
 
 def sdk_versions() -> list[str]:
-    """有完整桌面標頭與函式庫的 Windows SDK（新到舊）。"""
+    """Windows SDKs with complete desktop headers and libraries (newest to oldest)."""
     vs = []
     for d in sorted((SDK_ROOT / "Include").glob("10.*"), reverse=True):
         if (d / "um" / "windows.h").exists() and (SDK_ROOT / "Lib" / d.name / "um" / "x86" / "dwmapi.lib").exists():
@@ -81,7 +81,7 @@ def fetch_source(fresh: bool) -> None:
         SRC.parent.mkdir(parents=True, exist_ok=True)
         run(["git", "-c", "advice.detachedHead=false", "clone", "--depth", "1", "--branch", PIME_TAG, PIME_REPO, SRC])
         run(["git", "submodule", "update", "--init", "--depth", "1", "libIME2"], cwd=SRC)
-    else:  # 重編：先還原再套 patch
+    else:  # rebuild: restore first, then apply the patch
         run(["git", "checkout", "--", "."], cwd=SRC)
         run(["git", "checkout", "--", "."], cwd=SRC / "libIME2")
     run(["git", "apply", "--ignore-whitespace", PATCHES / "pime.patch"], cwd=SRC)
@@ -92,28 +92,28 @@ def build(cmake: Path, gen: str, arch: str) -> Path:
     bdir = SRC / f"build_{arch}"
     base = [cmake, "-S", SRC, "-B", bdir, "-G", gen, "-A", arch, "-DPIME_DLL_ONLY=ON", "-DBUILD_TESTING=OFF",
             "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"]
-    # MSBuild 有時認不得最新的 SDK（只裝了一部分）：從新到舊試
+    # MSBuild sometimes does not recognize the newest SDK (only part of it was installed): try from newest to oldest
     for sdk in [None, *sdk_versions()]:
         shutil.rmtree(bdir, ignore_errors=True)
         args = base + ([f"-DCMAKE_SYSTEM_VERSION={sdk}"] if sdk else [])
         r = subprocess.run(args, capture_output=True, text=True, errors="replace")
         if r.returncode == 0:
-            print(f"  {arch}：Windows SDK {sdk or '（預設）'}")
+            print(f"  {arch}: Windows SDK {sdk or '(default)'}")
             break
     else:
-        sys.exit(f"{arch} 設定失敗：\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
+        sys.exit(f"{arch} configuration failed:\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
     run([cmake, "--build", bdir, "--config", "Release", "--target", "PIMETextService", "--", "-m"],
         log=SRC / f"build_{arch}.log")
     return bdir / "PIMETextService" / "Release" / "PIMETextService.dll"
 
 
 def main() -> None:
-    # 終端機（Git Bash 等）用 UTF-8 顯示；Python 預設照系統字碼頁（Big5）輸出會變亂碼
+    # terminals (Git Bash etc.) display UTF-8; Python's default output uses the system code page (Big5) and would garble it
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--fresh", action="store_true", help="重新下載 PIME 原始碼")
+    ap.add_argument("--fresh", action="store_true", help="download the PIME source again")
     args = ap.parse_args()
     cmake = find_cmake()
     gen = generator(cmake)
@@ -125,7 +125,7 @@ def main() -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(dll, dest)
         print(f"  -> {dest}")
-    print(f"完成。安裝：uv run python scripts/install_pime.py --dll {OUT.relative_to(ROOT)}")
+    print(f"done. Install with: uv run python scripts/install_pime.py --dll {OUT.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

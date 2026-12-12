@@ -1,13 +1,13 @@
-"""本機 API 的傳輸層：Windows named pipe（不開 TCP 埠）。
+"""Transport layer for the local API: a Windows named pipe (no TCP port is opened).
 
-- 名稱：\\\\.\\pipe\\finite-monkime-<使用者 SID>（每個使用者一個）
-- 權限：DACL 只允許目前的使用者（作業系統擋掉其他帳號）；拒絕遠端連線；
-  第一個 instance 用 FILE_FLAG_FIRST_PIPE_INSTANCE，名稱被別人先佔走就不開（並記錄）
-- client 連上後檢查 pipe 的擁有者是不是自己，避免連到別的帳號冒充的 server
-- 訊息：4 位元組長度（little endian）＋ UTF-8 JSON；一個請求一個回應，同一條連線可以送多次
-- 每條連線一個執行緒；handler 自己負責上鎖（見 pime/api.py）
+- Name: \\\\.\\pipe\\finite-monkime-<user SID> (one per user)
+- Permissions: the DACL allows only the current user (the OS blocks other accounts); remote clients are rejected.
+  The first instance uses FILE_FLAG_FIRST_PIPE_INSTANCE; if another process already took the name, we do not open it (and log it).
+- After a client connects, it checks that the pipe's owner is itself, to avoid connecting to a server impersonated by another account
+- Messages: a 4-byte length (little endian) + UTF-8 JSON; one response per request, and one connection can send several requests
+- One thread per connection; each handler does its own locking (see pime/api.py)
 
-只在 Windows 能用；其他平台 import 不會出錯，但建立 server／連線會丟 OSError。
+Works only on Windows. On other platforms importing is fine, but creating a server or connecting raises OSError.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ MAX_MESSAGE = 16 * 1024 * 1024
 
 
 class BackendNotRunning(ConnectionError):
-    """後端（PIME 在第一次用輸入法時才啟動）沒在跑。"""
+    """The backend (PIME, which starts only the first time the input method is used) is not running."""
 
 
 # ---- Win32 ----
@@ -153,7 +153,7 @@ def pipe_name() -> str:
     return rf"\\.\pipe\finite-monkime-{current_user_sid()}"
 
 
-# ---- 讀寫（4 位元組長度 + JSON）----
+# ---- Read / write (4-byte length + JSON) ----
 
 
 def _read_exact(h: int, n: int) -> bytes | None:
@@ -207,7 +207,7 @@ def write_message(h: int, msg: dict) -> None:
 
 
 class PipeServer:
-    """在背景執行緒接受連線；每條連線一個執行緒，對每個請求呼叫 handler(請求) -> 回應。"""
+    """Accepts connections on a background thread; one thread per connection, calling handler(request) -> response for each request."""
 
     def __init__(self, handler: Callable[[dict], dict], name: str | None = None):
         self.handler = handler
@@ -215,7 +215,7 @@ class PipeServer:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         sid = current_user_sid()
-        sddl = f"O:{sid}D:P(A;;GA;;;{sid})"  # 擁有者與唯一允許的都是目前的使用者（P：不繼承其他權限）
+        sddl = f"O:{sid}D:P(A;;GA;;;{sid})"  # owner and the only allowed SID are both the current user (P: do not inherit other permissions)
         self._psd = wintypes.LPVOID()
         if not _ConvertSddl(sddl, 1, ctypes.byref(self._psd), None):
             raise _err("ConvertStringSecurityDescriptorToSecurityDescriptor")
@@ -232,19 +232,19 @@ class PipeServer:
         return h
 
     def start(self) -> None:
-        """建立第一個 instance（失敗直接丟例外，例如名稱被佔走），然後在背景接受連線。"""
+        """Create the first instance (raises directly on failure, e.g. if the name was taken), then accept connections in the background."""
         first = self._create(first=True)
         self._thread = threading.Thread(target=self._accept_loop, args=(first,), name="monkime-pipe", daemon=True)
         self._thread.start()
-        log.info("本機 API：%s", self.name)
+        log.info("Local API: %s", self.name)
 
     def _accept_loop(self, h: int) -> None:
         while not self._stop.is_set():
             ok = _ConnectNamedPipe(h, None) or ctypes.get_last_error() == ERROR_PIPE_CONNECTED
             try:
-                nxt = self._create(first=False)  # 先開下一個再處理這個，名稱不會有空檔被別人佔走
+                nxt = self._create(first=False)  # open the next instance before handling this one, so the name is never left free for another process to take
             except OSError:
-                log.exception("建立下一個 pipe instance 失敗，本機 API 停止")
+                log.exception("Failed to create the next pipe instance; the local API is stopping")
                 _CloseHandle(h)
                 return
             if ok and not self._stop.is_set():
@@ -266,19 +266,19 @@ class PipeServer:
                     return
                 try:
                     resp = self.handler(req)
-                except Exception as e:  # handler 不該丟例外；保險起見
-                    log.exception("本機 API 處理失敗")
+                except Exception as e:  # a handler should not raise; to be safe
+                    log.exception("Local API handler failed")
                     resp = {"ok": False, "error": f"內部錯誤：{e}"}
                 write_message(h, resp)
                 _FlushFileBuffers(h)
         except OSError as e:
-            log.debug("本機 API 連線結束：%s", e)
+            log.debug("Local API connection ended: %s", e)
         finally:
             _CloseHandle(h)
 
     def stop(self) -> None:
         self._stop.set()
-        try:  # 讓卡在 ConnectNamedPipe 的執行緒醒來
+        try:  # wake the thread that is blocked in ConnectNamedPipe
             Client(self.name, timeout=0.5).close()
         except OSError:
             pass
@@ -303,7 +303,7 @@ def _owner_sid(h: int) -> str:
 
 
 class Client:
-    """連到後端；call(method, **params) 回傳 result，失敗丟 RuntimeError（訊息是後端的錯誤說明）。"""
+    """Connects to the backend. call(method, **params) returns the result; it raises RuntimeError on failure (the message is the backend's error description)."""
 
     def __init__(self, name: str | None = None, timeout: float = 2.0, origin: str = "local"):
         if not _IS_WIN:
@@ -349,7 +349,7 @@ class Client:
 
 
 def call(method: str, **params) -> object:
-    """連一次、呼叫一次。"""
+    """Connect once, call once."""
     with Client() as c:
         return c.call(method, **params)
 

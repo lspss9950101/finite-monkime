@@ -1,7 +1,7 @@
-//! 整句搜尋（engine.Engine.convert 的 beam search）。
+//! Whole-sentence search (the beam search of engine.Engine.convert).
 //!
-//! 每個位置可以接的分段（Python 的 Segment）由 Python 準備好；這裡做逐位置的 beam、加減分的快取與最後排序。
-//! 使用者模型的加減分（scorer.adjust）和聰明標點留在 Python，由這裡回呼（同一個組合只算一次）。
+//! The segments that can follow each position (Python's Segment) are prepared by Python; here we do the per-position beam, the score-adjustment cache, and the final sort.
+//! Score adjustments from the user model (scorer.adjust) and smart punctuation stay in Python; this code calls back into Python (each combination is computed once).
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,14 +18,14 @@ struct Seg<'py> {
     cost: f64,
     text: String,
     text_id: u32,
-    group: u32,     // (文字, 種類, 校正) 的編號：加減分的快取鍵
-    lm_kind: bool,  // zh 或 abbrev：語言模型只看這兩種
-    smart: bool,    // raw 而且是聰明標點會調整的字
-    finals: Option<String>, // 句尾標點：前面接哪些語尾字會加分
+    group: u32,     // index of (text, kind, correction): cache key for score adjustments
+    lm_kind: bool,  // zh or abbrev: the language model only looks at these two
+    smart: bool,    // raw, and a character that smart punctuation may adjust
+    finals: Option<String>, // sentence-final punctuation: which preceding final characters earn a bonus
 }
 
 struct Hyps {
-    order: Vec<(String, f64, u32)>, // (文字, 成本, chain)；依第一次出現的順序
+    order: Vec<(String, f64, u32)>, // (text, cost, chain); in order of first appearance
     idx: HashMap<String, usize>,
 }
 
@@ -49,7 +49,7 @@ impl Hyps {
         }
     }
 
-    /// 依成本穩定排序後的前 k 個
+    /// the first k after a stable sort by cost
     fn best(&self, k: usize) -> Vec<usize> {
         let mut ids: Vec<usize> = (0..self.order.len()).collect();
         ids.sort_by(|&a, &b| self.order[a].1.partial_cmp(&self.order[b].1).unwrap());
@@ -58,7 +58,7 @@ impl Hyps {
     }
 }
 
-/// 語言模型參數：(Bigram, weight, beta, floor, ceil)
+/// language model parameters: (Bigram, weight, beta, floor, ceil)
 type LmArgs<'py> = (PyRef<'py, Bigram>, f64, f64, f64, f64);
 
 #[pyfunction]
@@ -87,7 +87,7 @@ pub fn beam_search<'py>(
         })
         .collect::<PyResult<_>>()?;
 
-    // 分段：文字編號（給前一詞的快取鍵）與 (文字, 種類, 校正) 編號
+    // segments: text index (cache key for the previous word) and (text, kind, correction) index
     let mut text_ids: HashMap<String, u32> = HashMap::new();
     let mut groups: HashMap<(u32, String, String), u32> = HashMap::new();
     let mut segs: Vec<Option<Vec<Seg<'py>>>> = Vec::with_capacity(size);
@@ -124,10 +124,10 @@ pub fn beam_search<'py>(
     let prev_str: Option<String> = prev.as_ref().map(|p| p.to_string());
     let prev_id: Option<u32> = prev_str.as_ref().map(|p| match text_ids.get(p) {
         Some(&i) => i,
-        None => NONE - 1, // 前文不是任何分段的文字：自己一個編號
+        None => NONE - 1, // the preceding text is not the text of any segment: it gets its own index
     });
 
-    // chain：(位置, 分段索引, 上一個)
+    // chain: (position, segment index, previous)
     let mut arena: Vec<(u32, u32, u32)> = Vec::new();
     let mut hyps: Vec<Hyps> = (0..=size).map(|_| Hyps::new()).collect();
     hyps[0].offer(String::new(), 0.0, NONE);
@@ -145,7 +145,7 @@ pub fn beam_search<'py>(
             for (text, cost, chain) in &current {
                 let mut new_cost = cost + seg.cost;
                 if any_adjust || seg.finals.is_some() {
-                    // 前一詞：這條路徑的最後一個分段，或組字區之前的前文
+                    // previous word: the last segment of this path, or the text before the composition area
                     let head = if *chain == NONE { None } else { Some(arena[*chain as usize]) };
                     let head_seg = head.map(|(p, i, _)| &segs[p as usize].as_ref().unwrap()[i as usize]);
                     let p_id = match head_seg {
@@ -207,7 +207,7 @@ pub fn beam_search<'py>(
                 }
                 let new_text = format!("{text}{}", seg.text);
                 let target = &mut hyps[seg.end];
-                // 只有會被採用時才配置 chain
+                // only allocate the chain when it will be used
                 let better = match target.idx.get(&new_text) {
                     Some(&i) => new_cost < target.order[i].1,
                     None => true,

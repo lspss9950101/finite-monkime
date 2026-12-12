@@ -1,11 +1,18 @@
-"""通用語言模型：從維基統計的詞 bigram（scripts/build_bigram.py 產生 data/chinese/bigram.tsv）。
+"""General language model: word bigrams from Wikipedia statistics (scripts/build_bigram.py produces data/chinese/bigram.tsv).
 
-引擎的分段成本已經是 libchewing 的 unigram（-log P(w)），這裡只補「上下文」：
-    加分 = weight * log( P(w | 前一詞) / P(w) )
-P(w | 前一詞) 以 unigram 平滑：(c(p, w) + beta * P(w)) / (c(p) + beta)。
-- 前一詞後面常接 w -> 加分；比平常少見 -> 不扣分（floor = 0，見 LMConfig）
-- 前一詞或 w 沒統計到（英文、使用者詞、罕用詞）-> 0，不影響
-- 組字區開頭、標點或英文之後，前一詞視為段首 <s>
+The engine's segment cost is already libchewing's unigram (-log P(w)); this module only adds the context:
+    bonus = weight * log( P(w | previous word) / P(w) )
+P(w | previous word) is smoothed with the unigram: (c(p, w) + beta * P(w)) / (c(p) + beta).
+- A word that often follows the previous word -> bonus; rarer than usual -> no penalty (floor = 0, see LMConfig)
+- If the previous word or w has no statistics (English, user words, rare words) -> 0, no effect
+- At the start of the composition area, or after punctuation or English, the previous word is treated as the sentence start <s>
+
+The engine's segment costs are already libchewing's unigram (-log P(w)); this only adds the "context":
+    bonus = weight * log( P(w | previous word) / P(w) )
+P(w | previous word) is smoothed with the unigram: (c(p, w) + beta * P(w)) / (c(p) + beta).
+- when w often follows the previous word -> bonus; less common than usual -> no penalty (floor = 0, see LMConfig)
+- the previous word or w is not counted (English, user words, rare words) -> 0, no effect
+- at the start of the composition area, or after punctuation or English, the previous word is treated as the start of a run <s>
 """
 
 from __future__ import annotations
@@ -27,14 +34,14 @@ _HAN = re.compile(r"^[一-鿿]+$")
 class LMConfig:
     weight: float = 0.5
     beta: float = 200.0
-    # log 比值的下限。0 = 只加分不扣分：「沒見過的搭配」多半只是語料沒涵蓋到（維基是書面語），
-    # 扣分在論壇語料上明顯變差
+    # Lower bound of the log ratio. 0 = bonus only, never a penalty: an unseen pairing is mostly just
+    # not covered by the corpus (Wikipedia is written language); penalizing it clearly hurt on forum text
     floor: float = 0.0
     ceil: float = 8.0
 
 
 class BigramLM:
-    """core 有值時（Rust 版 monkime_core.Bigram，load 時讀檔）uni／bi 是空的，查詢都交給它。"""
+    """When core has a value (the Rust monkime_core.Bigram, which reads the file at load time), uni and bi are empty and all queries go to it."""
 
     def __init__(self, uni: dict[str, int], bi: dict[str, dict[str, int]], total: int, config: LMConfig | None = None,
                  core=None):
@@ -46,7 +53,7 @@ class BigramLM:
 
     @classmethod
     def load(cls, path: str | Path = DEFAULT_BIGRAM, config: LMConfig | None = None, pure: bool = False) -> BigramLM | None:
-        """pure：用 Python 版（比對 Rust 版用）。"""
+        """pure: use the Python version (for comparing against the Rust version)."""
         path = Path(path)
         if not path.exists():
             return None
@@ -76,7 +83,7 @@ class BigramLM:
         return prev if prev is not None and _HAN.match(prev) else BOS
 
     def log_ratio(self, prev: str | None, word: str) -> float:
-        """log P(w|prev)/P(w)，沒有資料時 0。"""
+        """log P(w|prev)/P(w); 0 when there is no data."""
         if self.core is not None:
             cfg = self.config
             return self.core.log_ratio(prev, word, cfg.beta, cfg.floor, cfg.ceil)
@@ -99,7 +106,7 @@ class BigramLM:
         return -self.config.weight * self.log_ratio(prev, seg.text)
 
     def predict(self, prev: str | None, n: int = 10) -> list[tuple[str, int]]:
-        """下一詞預測：前一詞之後最常接的詞。"""
+        """Next-word prediction: the words most often seen after the previous word."""
         if self.core is not None:
             return self.core.predict(prev, n)
         nxt = self.bi.get(self.context(prev), {})

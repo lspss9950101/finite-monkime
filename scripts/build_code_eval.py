@@ -1,26 +1,26 @@
-"""產生「中文句子夾程式碼片段」的合成評測語料（只用於評測，不進產品）。
+"""Generate a synthetic evaluation corpus of "Chinese sentences with code snippets inside" (for evaluation only, not part of the product).
 
-目的：量引擎能不能把夾在中文裡的程式碼片段（路徑、識別字、旗標、網址……）原樣保留。
+Purpose: measure whether the engine keeps code snippets (paths, identifiers, flags, URLs…) that are embedded in Chinese exactly as typed.
 
-用法：
+Usage:
     uv run python scripts/build_code_eval.py [--n 1000] [--seed 0]
 
-輸入：
-- user_data/corpus/bahamut/users/*.tsv：每行 `看板<TAB>串<TAB>片段`，取第 3 欄當中文句子，
-  只留至少 --min-han 個中文字的句子。
-- 程式碼片段取自這個 repo 本身：`git ls-files` 的路徑、src/ 與 scripts/ 的 .py 裡
-  `def`／`class` 名稱與 `add_argument("--xxx")` 的旗標，另加固定的網址、斜線指令、
-  版本號、git 參照；並加上反引號包住的版本（`caret_left`、`src/monkime/session.py`）。
+Input:
+- user_data/corpus/bahamut/users/*.tsv: each line `board<TAB>thread<TAB>segment`; the 3rd column is used as the Chinese sentence,
+  keeping only sentences with at least --min-han Chinese characters.
+- Code snippets come from this repo itself: paths from `git ls-files`, `def`/`class` names and `add_argument("--xxx")` flags from the .py files in src/ and scripts/,
+  plus fixed URLs, slash commands,
+  version numbers, git references; and versions wrapped in backticks (`caret_left`, `src/monkime/session.py`).
 
-輸出（都在 user_data/eval/，不進版控）：
-- code_mixed.txt：一行一句（第一行是 # 開頭的註解，評測程式會略過）
-- code_tokens.txt：這次用到的每個片段（去重），一行一個，之後算「片段保留率」用
+Output (all in user_data/eval/, not in version control):
+- code_mixed.txt: one sentence per line (the first line is a # comment, which the evaluation program skips)
+- code_tokens.txt: each snippet used this time (deduplicated), one per line, used later to compute the "snippet retention rate"
 
-產生規則：
-- 每句插入 1 個片段（20% 機率插 2 個），插入位置在字元之間，不切在英文字母中間。
-- 片段前後空白：50% 前後各加一個空白、50% 不加；句首／句尾那一側不加。
-- 片段類別先均勻抽、再從該類別抽片段，避免路徑、識別字把其他類別淹沒。
-- 片段直接黏在中文旁邊（不加空白）的句子也保留；反查會把連續的 ASCII 非空白串整段照打。
+Generation rules:
+- Each sentence gets 1 snippet inserted (20% chance of 2), at a position between characters, never in the middle of an English word.
+- Spaces around a snippet: 50% add one space on each side, 50% none; the side at the start or end of the sentence gets none.
+- Pick the snippet category uniformly first, then a snippet from that category, so paths and identifiers do not drown out the other categories.
+- Sentences where the snippet sticks directly to Chinese (no space) are also kept; lookup passes a continuous run of non-space ASCII through as typed.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ _ASCII_LETTER = re.compile(r"[A-Za-z]")
 _DEF_OR_CLASS = re.compile(r"^\s*(?:def|class)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 _FLAG = re.compile(r"add_argument\(\s*\"(--[A-Za-z][A-Za-z0-9-]*)\"")
 
-# 固定片段（每類各自成一個類別）
+    # fixed snippets (each is its own category)
 FIXED: dict[str, list[str]] = {
     "網址": ["https://github.com/EasyIME/PIME", "https://huggingface.co/datasets/wikimedia/wikipedia"],
     "斜線指令": ["/review", "/init", "/compact", "/ship"],
@@ -55,7 +55,7 @@ FIXED: dict[str, list[str]] = {
 
 
 def printable_token(t: str) -> bool:
-    """純 ASCII 可列印、不含空白與 tab。"""
+    """Printable ASCII only, without spaces or tabs."""
     return bool(t) and all(33 <= ord(c) <= 126 for c in t)
 
 
@@ -67,7 +67,7 @@ def git_files() -> list[str]:
 
 
 def build_pool() -> dict[str, list[str]]:
-    """類別名 -> 片段清單。"""
+    """Category name -> list of snippets."""
     paths = git_files()
     idents: set[str] = set()
     flags: set[str] = set()
@@ -104,7 +104,7 @@ def load_sentences(min_han: int) -> list[str]:
 
 
 def boundaries(s: str) -> list[int]:
-    """可插入的位置：字元之間，但不切在英文字母中間。"""
+    """Positions where one can be inserted: between characters, but not in the middle of an English word."""
     return [
         i for i in range(len(s) + 1)
         if not (0 < i < len(s) and _ASCII_LETTER.match(s[i - 1]) and _ASCII_LETTER.match(s[i]))
@@ -112,7 +112,7 @@ def boundaries(s: str) -> list[int]:
 
 
 def make_one(sentence: str, rng: random.Random, pool: dict[str, list[str]], cats: list[str]):
-    """回傳 (混合句, [(類別, 片段), ...])。"""
+    """Returns (mixed sentence, [(category, snippet), ...])."""
     n_frag = 2 if rng.random() < 0.2 else 1
     positions = sorted(rng.sample(boundaries(sentence), n_frag))
     chosen = []
@@ -135,10 +135,10 @@ def make_one(sentence: str, rng: random.Random, pool: dict[str, list[str]], cats
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="產生中文句子夾程式碼片段的評測語料")
-    ap.add_argument("--n", type=int, default=1000, help="要產生的句數")
+    ap = argparse.ArgumentParser(description="Generate the evaluation corpus of Chinese sentences with code snippets inside")
+    ap.add_argument("--n", type=int, default=1000, help="number of sentences to generate")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--min-han", type=int, default=4, help="句子至少要有幾個中文字")
+    ap.add_argument("--min-han", type=int, default=4, help="minimum number of Chinese characters per sentence")
     args = ap.parse_args()
 
     rng = random.Random(args.seed)
@@ -146,7 +146,7 @@ def main() -> None:
     cats = sorted(pool)
     sentences = load_sentences(args.min_han)
     rng.shuffle(sentences)
-    print(f"候選句子 {len(sentences)} 句；片段類別 {len(cats)} 類，共 {sum(len(v) for v in pool.values())} 個")
+    print(f"candidate sentences {len(sentences)}; {len(cats)} snippet categories, {sum(len(v) for v in pool.values())} in total")
 
     picked: list[str] = []
     stats: Counter[str] = Counter()
@@ -163,7 +163,7 @@ def main() -> None:
                 seen_tok.add(frag)
                 tokens.append(frag)
     if len(picked) < args.n:
-        print(f"警告：候選句子不足，只產生 {len(picked)} 句")
+        print(f"Warning: not enough candidate sentences; only {len(picked)} generated")
 
     OUT.mkdir(parents=True, exist_ok=True)
     header = (
@@ -173,13 +173,13 @@ def main() -> None:
     (OUT / "code_mixed.txt").write_text("\n".join([header, *picked]) + "\n", encoding="utf-8")
     (OUT / "code_tokens.txt").write_text("\n".join(tokens) + "\n", encoding="utf-8")
 
-    print(f"句數：{len(picked)}")
-    print(f"片段實例數（共 {sum(stats.values())} 個）：")
+    print(f"sentences: {len(picked)}")
+    print(f"snippet instances (total {sum(stats.values())}):")
     for cat in cats:
-        print(f"  {cat}：{stats[cat]}")
-    print(f"不重複片段：{len(tokens)}")
-    print(f"輸出：{OUT / 'code_mixed.txt'}")
-    print(f"輸出：{OUT / 'code_tokens.txt'}")
+        print(f"  {cat}: {stats[cat]}")
+    print(f"unique snippets: {len(tokens)}")
+    print(f"output: {OUT / 'code_mixed.txt'}")
+    print(f"output: {OUT / 'code_tokens.txt'}")
 
 
 if __name__ == "__main__":

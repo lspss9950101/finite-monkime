@@ -1,4 +1,4 @@
-"""英數模式的拼字提示：旁觀打的字、顯示修正、Tab 替換、不接受就學起來。"""
+"""Spelling hints in English mode: watches the typed characters, shows corrections, Tab replaces, and learns when not accepted."""
 
 from monkime.pime.keys import VK_BACK, VK_SPACE, VK_TAB
 
@@ -11,7 +11,7 @@ def english(svc):
 
 
 def typ(svc, text):
-    """英數模式打字：每個鍵都交給程式；回傳最後一次的回覆。"""
+    """English-mode typing: every key is handed to the program; returns the last reply."""
     last = None
     for ch in text:
         eaten, last = press(svc, char_ev(ch))
@@ -27,7 +27,7 @@ def test_english_mode_completion(svc):
         assert svc.spell.shown == "set_project_words　Tab"
         eaten, r = press(svc, ev(VK_TAB))
         assert eaten and r["replaceBeforeCaret"] == {"expect": "set_pro", "text": "set_project_words"}
-        assert not svc.s.user.spell_ignored  # 補完沒接受不算「不要修正」
+        assert not svc.s.user.spell_ignored  # a completion not accepted does not count as "do not correct"
         svc.cfg.complete_en = False
         typ(svc, " set_pro")
         assert svc.spell.shown == ""
@@ -36,16 +36,16 @@ def test_english_mode_completion(svc):
 
 
 def test_completion_and_spelling_nearest_wins(svc):
-    # 補完和拼字修正比距離：compos → compose 差 1、composing 差 3 → 修正；composit 只剩 composition
+    # completion vs spelling correction by distance: compos → compose is 1 away, composing is 3 → correction; composit only has composition left
     svc.s.engine.set_project_words(["composing", "composition"])
     try:
         english(svc)
         typ(svc, "compos")
-        assert svc.spell.shown.startswith("compos → ")  # 拼字修正（comes／compose）比 composing 近
+        assert svc.spell.shown.startswith("compos → ")  # the spelling correction (comes / compose) is closer than composing
         typ(svc, "it")
-        assert svc.spell.shown == "composit → composite　Tab"  # composite 差 1、composition 差 3
+        assert svc.spell.shown == "composit → composite　Tab"  # composite is 1 away, composition is 3
         typ(svc, " bop")
-        assert svc.spell.shown == ""  # 不是記過的詞的開頭、也沒有修正
+        assert svc.spell.shown == ""  # not the start of a remembered word, and no correction
         svc.s.engine.set_project_words(["bopomofo"])
         typ(svc, " bop")
         assert svc.spell.shown == "bopomofo　Tab"
@@ -61,18 +61,18 @@ def test_hint_and_tab_replace(svc):
     assert r["spellHint"] == "teh → the　Tab"
     eaten, r = press(svc, ev(VK_TAB))
     assert eaten and r["replaceBeforeCaret"] == {"expect": "teh", "text": "the"} and r["spellHint"] == ""
-    eaten, _ = press(svc, ev(VK_TAB))  # 沒有提示時 Tab 交給程式
+    eaten, _ = press(svc, ev(VK_TAB))  # with no hint, Tab goes to the program
     assert not eaten
 
 
 def test_hint_follows_typing(svc):
     english(svc)
     assert typ(svc, "teh")["spellHint"]
-    r = typ(svc, "r")  # tehr：沒把握，提示關掉
+    r = typ(svc, "r")  # tehr: not confident, hint turned off
     assert r.get("spellHint", "") == "" or "tehr" in r["spellHint"]
     _, r = press(svc, ev(VK_BACK))
     assert r["spellHint"] == "teh → the　Tab"
-    _, r = press(svc, ev(VK_SPACE, " "))  # 打空白：字結束，提示關掉
+    _, r = press(svc, ev(VK_SPACE, " "))  # typed a space: the word ends, hint turned off
     assert r["spellHint"] == ""
 
 
@@ -101,7 +101,7 @@ def test_off_in_chinese_mode_and_setting(svc):
 
 
 def test_official_dll_keeps_tab(svc):
-    """官方 DLL 不會替換文字：不提示，也不吃掉 Tab（不然 Tab 就什麼都不做）。"""
+    """The official DLL does not replace text: no hint, and it does not swallow Tab (otherwise Tab would do nothing)."""
     svc.custom_dll = False
     english(svc)
     assert not typ(svc, "teh").get("spellHint")
@@ -143,7 +143,7 @@ def compose(svc, text):
 
 
 def test_compose_mode_hint_and_tab(svc):
-    """中文模式組字中：目前分段是打錯的英文就提示，Tab 採用；沒有提示時 Tab 照舊（換回原本按的鍵）。"""
+    """While composing in Chinese mode: if the current segment is a misspelled English word, hint it, and Tab accepts; with no hint, Tab works as before (switches back to the key that was pressed)."""
     r = compose(svc, "teh")
     assert r["spellHint"] == "teh → the　Tab"
     eaten, r = press(svc, ev(VK_TAB))
@@ -160,7 +160,7 @@ def test_compose_mode_hint_in_code_segment(svc):
 
 
 def test_compose_mode_hint_learns_ignore(svc):
-    for _ in range(2):  # 兩次都沒採用就送出：以後不提示
+    for _ in range(2):  # not accepted twice in a row: no hint afterward
         assert compose(svc, "teh")["spellHint"]
         _, r = press(svc, ev(0x0D))
         assert r["commitString"] == "teh" and r["spellHint"] == ""
@@ -185,6 +185,6 @@ def test_installed_fonts():
         return
     names = [f["name"] for f in fonts]
     assert len(names) == len(set(names)) and not any(n.startswith("@") for n in names)
-    assert "Terminal" not in names  # 點陣字型不列
+    assert "Terminal" not in names  # bitmap fonts are not listed
     cjk = [f["cjk"] for f in fonts]
-    assert cjk == sorted(cjk, reverse=True)  # 中文的在前
+    assert cjk == sorted(cjk, reverse=True)  # Chinese first

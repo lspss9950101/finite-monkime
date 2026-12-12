@@ -1,14 +1,12 @@
-"""學習紀錄與候選說明（DESIGN.md 差異化方向 4；兩個都是選擇性功能，預設關）。
+"""Learning history and candidate explanations (DESIGN.md differentiation direction 4; both are optional features, off by default).
 
-學習紀錄（設定 learn_history）：每次送出學到的東西記一筆，設定視窗的「學習紀錄」頁列出來、可以逐筆撤銷。
-- 只記「學到的東西」：親自選的字、被改掉的自動結果、打錯習慣、升級的新詞。直接接受的自動結果不記：
-  依序列出來等於整句話（只存學到的東西、不存句子）；直接接受的權重也小，撤銷的意義不大
-- 一筆 = {"time", "app", "items": [[表, 鍵, 程式, 情境, 量, 時鐘]], "words": [升級的新詞]}；存在 user_model.sqlite
-  的 history 表（store.py），保留 KEEP_DAYS 天
-- 撤銷照時間衰減扣回去（UserModel.undo_items），最多扣到 0
+Learning history (setting learn_history): each commit records one entry of what was learned. The settings window's learning-history page lists them, and each entry can be undone.
+- Only what was learned is recorded: words you picked yourself, automatic results you changed, typo habits, and new words promoted. Automatic results accepted as-is are not recorded:
+  listed in order they would amount to the whole sentence (only what was learned is stored, not the sentence); accepted-as-is items also carry little weight, so undoing them has little point
+- One entry = {"time", "app", "items": [[table, key, app, context, amount, clock]], "words": [promoted new words]}; stored in the history table of user_model.sqlite (store.py), kept for KEEP_DAYS days
+- Undoing subtracts the decayed amounts back (UserModel.undo_items), down to 0 at most
 
-候選說明（設定 explain_candidates）：選字時反白的候選為什麼排在這裡（你打過幾次、前面那個詞後面常接、
-多半在哪個程式打、你常犯的打錯、你加的詞）。只用學習資料，沒有學到東西的候選不說明。
+Candidate explanations (setting explain_candidates): why the highlighted candidate is ranked where it is (how many times you typed it, what often follows the previous word, which program it is usually typed in, typos you often make, words you added). Only learning data is used; candidates with nothing learned are not explained.
 """
 
 from __future__ import annotations
@@ -22,14 +20,14 @@ _TYPO_TABLES = ("typo_pat", "typo_word", "neg_typo_word")
 
 
 def entry_from_journal(m: UserModel, journal: list[tuple], promoted: list[str]) -> dict | None:
-    """一次送出的 journal（UserModel._add 記的）→ 一筆學習紀錄；沒學到值得記的東西時 None。"""
+    """A journal of one commit (recorded by UserModel._add) -> one history entry; None when nothing worth recording was learned."""
     names = {id(getattr(m, n)): n for n in TABLE_NAMES}
     manual = m.config.manual_weight - 1e-9
     items = []
     for table, key, scope, amount, clock in journal:
         name = names.get(id(table))
         keep = (
-            (name in ("uni", "bi") and amount >= manual)  # 親自選的（直接接受的不記）
+            (name in ("uni", "bi") and amount >= manual)  # picked by the user (direct accepts are not recorded)
             or name in ("neg_uni", "neg_bi")
             or name in _TYPO_TABLES
         )
@@ -41,7 +39,7 @@ def entry_from_journal(m: UserModel, journal: list[tuple], promoted: list[str]) 
 
 
 def describe_typo(d) -> str:
-    """錯誤描述（typo.py）→ 給人看的：「ㄣ 打成 ㄥ」。"""
+    """Error description (typo.py) -> for people to read, e.g. 「ㄣ 打成 ㄥ」 ("ㄣ typed as ㄥ")."""
     kind, a, b = d
     if kind == "sub":
         return f"{a} 打成 {b}"
@@ -59,7 +57,7 @@ def describe_typo(d) -> str:
 
 
 def describe(entry: dict) -> list[str]:
-    """一筆紀錄學到了什麼（設定視窗顯示用）。"""
+    """What one entry learned (shown in the settings window)."""
     out: list[str] = []
     seen: set[str] = set()
 
@@ -89,10 +87,10 @@ def _times(m: UserModel, table: Decayed, key: object, once: float) -> float:
 
 
 def explain(m: UserModel, text: str, prev: str | None = None, typo=()) -> str | None:
-    """候選 text 為什麼排在這裡（只說學習資料的部分）：只給最主要的一個理由、越短越好（小視窗會蓋到內容）；沒有就 None。
-    順序：打錯習慣 → 前面的詞後面常接 → 專案用詞／自己的詞 → 打過幾次 → 被改掉過。"""
+    """Why candidate text is ranked here (the learned-data part only): gives only the single main reason, as short as possible (the small window covers the content); None if there is none.
+    Order: typo habit -> often follows the previous word -> project word / own word -> typed N times -> was changed before."""
     cfg = m.config
-    once = cfg.accept_weight * (1.0 + cfg.ctx_weight)  # 直接接受一次（同一情境再算一倍）＝ 1 次
+    once = cfg.accept_weight * (1.0 + cfg.ctx_weight)  # one direct accept (the same context counts double again) = 1 count
     for d in typo:
         n = m._effective(m.typo_pat, d) / (1.0 + cfg.ctx_weight)
         if n >= 1:

@@ -1,4 +1,4 @@
-"""本機 API：設定、中英模式、詞、資料（匯出入、備份還原、重設）、MCP 權限、透過 named pipe 的來回。"""
+"""Local API: settings, Chinese/English mode, words, data (export/import, backup and restore, reset), MCP permissions, and round trips over the named pipe."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def test_settings_set_writes_file_and_applies(api, tmp_path):
     assert api.settings.font_size == 14 and api.settings.accent_color == "#123456"
     data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert data["font_size"] == 14
-    ok(api, "settings.set", values={"font_size": None})  # null：回到預設
+    ok(api, "settings.set", values={"font_size": None})  # null: back to default
     assert api.settings.font_size == Settings().font_size
     assert not call(api, "settings.set", values={"font_size": 999})["ok"]
     assert not call(api, "settings.set", values={"nope": 1})["ok"]
@@ -71,7 +71,7 @@ def test_modes(api):
 
 
 def test_words_add_list_forget(api):
-    res = ok(api, "words.add", word="猴子輸入")  # 讀音從詞庫反查
+    res = ok(api, "words.add", word="猴子輸入")  # reading looked up from the dictionary
     assert res["added"] and len(res["reading"]) == 4
     listed = ok(api, "words.list")
     assert any(w["word"] == "猴子輸入" and not w["auto"] for w in listed["user_words"])
@@ -79,7 +79,7 @@ def test_words_add_list_forget(api):
     assert api.shared.dirty
     assert ok(api, "words.forget", word="猴子輸入")["existed"]
     assert not ok(api, "words.list", query="猴子")["user_words"]
-    assert not call(api, "words.add", word="猴子", reading=["ㄏㄡˊ"])["ok"]  # 長度不合
+    assert not call(api, "words.add", word="猴子", reading=["ㄏㄡˊ"])["ok"]  # length does not fit
 
 
 def test_export_import_restore_reset(api, tmp_path):
@@ -89,16 +89,16 @@ def test_export_import_restore_reset(api, tmp_path):
     v0 = user.version
 
     assert ok(api, "data.reset", confirm="reset")["backup"].startswith("pre-reset-")
-    assert not user.uni.data and user.version > v0  # 同一個物件、內容清空
-    assert not call(api, "data.reset")["ok"]  # 沒帶 confirm
+    assert not user.uni.data and user.version > v0  # same object, content cleared
+    assert not call(api, "data.reset")["ok"]  # confirm not given
 
     ok(api, "data.import", path=str(out))
     assert user.uni.data["我們"]
-    assert UserStore(tmp_path / "user_model.sqlite").load().uni.data["我們"]  # 也寫進資料庫
+    assert UserStore(tmp_path / "user_model.sqlite").load().uni.data["我們"]  # also written to the database
 
     backups = ok(api, "data.backups")
     reset_backup = next(b["name"] for b in backups if b["name"].startswith("pre-reset-"))
-    ok(api, "data.restore", name=reset_backup)  # 重設前的那份
+    ok(api, "data.restore", name=reset_backup)  # the one from before the reset
     assert user.uni.data["我們"]
     assert not call(api, "data.restore", name="../user_model.sqlite")["ok"]
 
@@ -140,20 +140,20 @@ def test_over_named_pipe(api):
         srv.stop()
 
 
-# ---- 專案用詞與 MCP 橋接 ----
+# ---- Project words and the MCP bridge ----
 
 def test_terms_add_sync_remove(api):
     u = api.shared.user
-    u.add_word("猴子", ("ㄏㄡˊ", "ㄗ˙"))  # 使用者本來就有的詞
+    u.add_word("猴子", ("ㄏㄡˊ", "ㄗ˙"))  # a word the user already had
     r = ok(api, "terms.add", project="P", terms=[{"word": "組字區"}, "猴子", {"word": "PR審查"}, {"word": "好"}])
     assert r["added"] == ["組字區"] and r["exists"] == ["猴子"] and len(r["errors"]) == 2
     assert u.has_word("組字區")
     assert ok(api, "terms.projects") == {"P": ["猴子", "組字區"]}
-    # sync：檔案拿掉「組字區」→ 移除（因專案才加的）；「猴子」是使用者本來的詞，拿掉來源但詞留著
+    # sync: the file drops "組字區" -> removed (it was added only because of the project); "猴子" is a word the user already had, so its source is dropped but the word stays
     r = ok(api, "terms.sync", project="P", terms=[{"word": "候選視窗"}])
     assert r["removed"] == ["猴子", "組字區"] and r["added"] == ["候選視窗"]
     assert not u.has_word("組字區") and u.has_word("猴子")
-    # 兩個專案都有的詞：拿掉一個專案時保留
+    # a word in both projects: kept when one project is removed
     ok(api, "terms.add", project="Q", terms=["候選視窗"])
     ok(api, "terms.remove_project", project="P")
     assert u.has_word("候選視窗")
@@ -195,7 +195,7 @@ def test_mcp_bridge(api, tmp_path):
     assert b.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     assert {t["name"] for t in rpc(b, "tools/list")["result"]["tools"]} == {"add_terms", "list_terms", "sync_terms"}
 
-    # MCP 還沒開：寫進檔案，但告訴 agent 要請使用者打開
+    # MCP not on yet: written to the file, but the agent is told to ask the user to turn it on
     r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "組字區"}]})["result"]
     assert r["isError"] and "Agent" in r["content"][0]["text"]
     assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區"]
@@ -205,7 +205,7 @@ def test_mcp_bridge(api, tmp_path):
     assert not r["isError"] and api.shared.user.has_word("組字區")
     r = rpc(b, "tools/call", name="add_terms", arguments={"terms": [{"word": "猴子", "reading": "ㄏㄡˊ ㄗ˙"}, {"word": "中a"}]})["result"]
     assert "猴子" in r["content"][0]["text"] and "中a" in r["content"][0]["text"]
-    assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區", "猴子"]  # 不合的詞不寫進檔案
+    assert [t["word"] for t in read_terms(proj / TERMS_FILE)] == ["組字區", "猴子"]  # words that do not fit are not written to the file
     assert "猴子（ㄏㄡˊ ㄗ˙）" in rpc(b, "tools/call", name="list_terms", arguments={})["result"]["content"][0]["text"]
     assert rpc(b, "nope")["error"]["code"] == -32601
 
@@ -238,9 +238,9 @@ def test_english_words_are_user_and_project_terms(api):
     assert any(w["word"] == "pime" for w in ok(api, "words.list", query="pi")["user_words"])
     ok(api, "words.forget", word="pime")
     assert "pime" not in e.project_words
-    # 專案用詞：中英一份清單，同步拿掉就移除
+    # project words: one list for Chinese and English; removed on sync
     r = ok(api, "terms.sync", project="p", terms=["組字區", "monkime", {"word": "dll"}])
-    assert set(r["added"]) >= {"monkime", "dll"} and not {"monkime", "dll"} & e.project_words  # 不在專案 p 裡
+    assert set(r["added"]) >= {"monkime", "dll"} and not {"monkime", "dll"} & e.project_words  # not in project p
     api.shared.user.set_projects({"p"})
     api.shared.sync_words()
     assert {"monkime", "dll"} <= e.project_words
@@ -250,7 +250,7 @@ def test_english_words_are_user_and_project_terms(api):
 
 
 def test_project_terms_only_in_their_project(api):
-    """因專案才加的詞只在那個專案的 agent 視窗裡有效；自己加過的到處有效。"""
+    """Words added only because of a project are valid only for that project's agent window; words the user added themselves are valid everywhere."""
     u, e = api.shared.user, api.shared.engine
     ok(api, "terms.sync", project="A", terms=["monkime", "組字區"])
     ok(api, "terms.sync", project="B", terms=["typinglog"])
@@ -258,10 +258,10 @@ def test_project_terms_only_in_their_project(api):
     u.set_projects({"A"})
     assert u.visible("monkime") and u.visible("組字區") and not u.visible("typinglog")
     assert "monkime" in u.active_en_words() and "typinglog" not in u.active_en_words()
-    u.set_projects({"A", "B"})  # 同一個視窗裡有兩個專案：都算
+    u.set_projects({"A", "B"})  # two projects in one window: both count
     assert {"monkime", "typinglog"} <= u.active_en_words()
     u.set_projects(set())
-    ok(api, "words.add", word="typinglog")  # 自己加：不再只屬於專案 B
+    ok(api, "words.add", word="typinglog")  # added by the user: no longer belongs only to project B
     assert u.visible("typinglog")
     ok(api, "terms.remove_project", project="B")
     assert u.has_word("typinglog")
@@ -278,8 +278,8 @@ def test_project_chinese_term_hidden_outside_project(api, engine):
         for k in "c.6y7gj bj4":
             s.type(k)
         return [x.text for x in s.segments()]
-    assert first({"A"}) == ["猴子輸入"]  # 專案的詞：一個分段
-    assert "猴子輸入" not in first(set())  # 專案外沒有這個詞（拆成一般的詞）
+    assert first({"A"}) == ["猴子輸入"]  # project word: one segment
+    assert "猴子輸入" not in first(set())  # not in this project (split into normal words)
 
 
 def test_agent_attach_and_lookup(api):
@@ -287,11 +287,11 @@ def test_agent_attach_and_lookup(api):
     api.server.agents.alive = lambda pid, name: alive.get(pid, False)
     chain = [[100, "python.exe"], [90, "claude.exe"], [80, "powershell.exe"], [7, "windowsterminal.exe"]]
     assert ok(api, "agent.attach", project="A", pid=100, chain=chain)["new"]
-    assert not ok(api, "agent.attach", project="A", pid=100, chain=chain)["new"]  # 重報不算新的
+    assert not ok(api, "agent.attach", project="A", pid=100, chain=chain)["new"]  # re-reporting is not new
     ok(api, "agent.attach", project="B", pid=200, chain=[[200, "python.exe"], [9, "code.exe"]])
     reg = api.server.agents
     assert reg.projects_for(7) == {"A"} and reg.projects_for(9) == {"B"} and reg.projects_for(5) == frozenset()
-    assert reg.projects_for(100) == frozenset()  # 橋接程式自己不是視窗
+    assert reg.projects_for(100) == frozenset()  # the bridge program itself is not a window
     alive[100] = False
     reg.prune(force=True)
     assert reg.projects_for(7) == frozenset()
@@ -305,7 +305,7 @@ def test_agent_registry_persists(tmp_path):
     reg = AgentRegistry(path, alive=lambda pid, name: True)
     reg.attach("A", 100, [(100, "python.exe"), (7, "windowsterminal.exe")])
     assert AgentRegistry(path, alive=lambda pid, name: True).projects_for(7) == {"A"}
-    assert AgentRegistry(path, alive=lambda pid, name: False).projects_for(7) == frozenset()  # 重開時已經不在
+    assert AgentRegistry(path, alive=lambda pid, name: False).projects_for(7) == frozenset()  # already gone when reopened
 
 
 def test_bridge_attaches_on_sync(api, tmp_path):
@@ -328,7 +328,7 @@ def test_composition_preview_only_for_foreground_process(api, monkeypatch):
     monkeypatch.setattr(winctx, "foreground_pid", lambda: 4242)
     r = ok(api, "composition.preview", pid=4242)
     assert r == {"text": "我們", "highlight": [0, 2]}
-    assert ok(api, "composition.preview", pid=1) is None  # 別的行程問：不給
+    assert ok(api, "composition.preview", pid=1) is None  # asked by another process: not given
     svc.s.reset()
     svc._update(True)
-    assert ok(api, "composition.preview", pid=4242) is None  # 沒在組字
+    assert ok(api, "composition.preview", pid=4242) is None  # not composing

@@ -1,14 +1,14 @@
-"""PIME 後端主程式：python -m monkime.pime.server
+"""PIME backend main program: python -m monkime.pime.server
 
-協定（PIMELauncher）：
-- 請求：一行一個 "<client_id>|<JSON>"
-- 回覆：一行一個 "PIME_MSG|<client_id>|<JSON>"
-- 第一個請求是 {"method": "init", "id": <輸入法 GUID>, ...}；{"method": "close"} 表示 client 離開
+Protocol (PIMELauncher):
+- request: one per line, "<client_id>|<JSON>"
+- reply: one per line, "PIME_MSG|<client_id>|<JSON>"
+- the first request is {"method": "init", "id": <input method GUID>, ...}; {"method": "close"} means the client is leaving
 
-每個 client（每個載入輸入法的程式）一個 Session；引擎與使用者模型共用。
-使用者模型存在 %APPDATA%\\finite-monkime\\user_model.sqlite（見 store.py；送出後最多 10 秒內只寫變動的項目，每天留一份備份）。
-記錄檔在 %LOCALAPPDATA%\\finite-monkime\\pime.log。
-本機 API（設定視窗、MCP 橋接用）：named pipe，見 monkime/pipe.py 與 api.py。
+One Session per client (each program that loads the input method); the engine and the user model are shared.
+The user model is stored in %APPDATA%\\finite-monkime\\user_model.sqlite (see store.py; after a commit, only changed items are written, within 10 seconds at most; one backup is kept per day).
+The log file is %LOCALAPPDATA%\\finite-monkime\\pime.log.
+Local API (for the settings window and the MCP bridge): named pipe, see monkime/pipe.py and api.py.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..dictionary import Dictionary
@@ -52,7 +53,7 @@ def log_dir() -> Path:
 
 
 class Shared:
-    """所有 client 共用：引擎、使用者模型、存檔。"""
+    """Shared by all clients: engine, user model, saving."""
 
     def __init__(self, engine: Engine, user: UserModel, store: UserStore | None):
         from ..typinglog import TypingLog, version_tag
@@ -60,22 +61,22 @@ class Shared:
         self.engine = engine
         self.user = user
         self.store = store
-        # 打字紀錄（統計與值得分析的問題）；main() 換成有存檔的
+        # typing log (statistics and problems worth analyzing); main() replaces it with one that saves
         self.typing_log = TypingLog(None, version_tag(lm=engine.lm is not None, rerank=engine.reranker is not None))
         self._asker = None
         self.dirty = False
         self.last_save = time.monotonic()
-        # 按鍵處理（主執行緒）與本機 API（pipe 的執行緒）共用；RLock：API 裡會再呼叫 mark_dirty 等
+        # shared by key handling (main thread) and the local API (pipe threads); RLock: the API calls mark_dirty and similar again
         self.lock = threading.RLock()
         self.sync_words()
 
     def sync_words(self) -> None:
-        """使用者／專案的英文詞交給引擎（中文詞引擎直接從使用者模型查）；因專案才加的只算目前專案的。"""
+        """User and project English words handed to the engine (Chinese words the engine looks up directly in the user model); words added only for a project count only for the current project."""
         self.engine.set_project_words(self.user.active_en_words())
 
     @property
     def asker(self):
-        """自動提問的策略（狀態存在 typing_log；換了 typing_log 就重建）。"""
+        """Strategy for automatic questions (state is stored in typing_log; rebuilt when typing_log is replaced)."""
         from .askrate import AskPolicy
 
         if self._asker is None or self._asker.log is not self.typing_log:
@@ -83,8 +84,8 @@ class Shared:
         return self._asker
 
     def replace_user(self, new: UserModel) -> None:
-        """整份換掉使用者模型（匯入、還原、重設）。原地換內容：所有 Session 拿的是同一個物件。"""
-        version = self.user.version + 1 + new.version  # 一定變大，引擎快取才會失效
+        """Replace the whole user model (import, restore, reset). Contents are replaced in place: all Sessions hold the same object."""
+        version = self.user.version + 1 + new.version  # always increases, so the engine cache is invalidated
         scope, history_on = self.user.scope, self.user.history_on
         self.user.__dict__.update(new.__dict__)
         self.user.version = version
@@ -98,23 +99,29 @@ class Shared:
     @classmethod
     def load(cls, db_path: Path | None = None, legacy_json: Path | None = None) -> Shared:
         t = time.perf_counter()
-        d = Dictionary.load()
-        lm = BigramLM.load()
-        reranker = None
-        try:
-            from ..rerank import Reranker
 
-            reranker = Reranker.load()
-        except Exception:
-            log.exception("載入重排模型失敗，不用重排")
+        def load_reranker():
+            try:
+                from ..rerank import Reranker
+
+                return Reranker.load()
+            except Exception:
+                log.exception("Failed to load the reranking model; reranking is disabled")
+                return None
+
+        # no typing until loading finishes: the language model and the reranking model (Rust, onnxruntime; these release the GIL) load in parallel with the dictionary
+        with ThreadPoolExecutor(2) as pool:
+            lm_job, rr_job = pool.submit(BigramLM.load), pool.submit(load_reranker)
+            d = Dictionary.load()
+            lm, reranker = lm_job.result(), rr_job.result()
         engine = Engine(d, EnglishLexicon.load(), lm=lm, reranker=reranker)
         store, user = (None, UserModel()) if db_path is None else open_user_model(db_path, legacy_json)
         log.info(
-            "引擎載入 %.1f 秒（通用語言模型：%s，重排：%s）",
+            "engine loaded in %.1f s (general language model: %s, reranking: %s)",
             time.perf_counter() - t, lm is not None, reranker is not None,
         )
         if lm is None:
-            log.warning("找不到 data/chinese/bigram.tsv：沒有上下文，選字只看單詞頻率。執行 scripts/build_bigram.py 產生")
+            log.warning("data/chinese/bigram.tsv not found: no context, candidates are chosen by unigram frequency only. Run scripts/build_bigram.py to generate it")
         return cls(engine, user, store)
 
     def mark_dirty(self) -> None:
@@ -129,16 +136,16 @@ class Shared:
         try:
             self.typing_log.flush()
         except Exception:
-            log.exception("打字紀錄寫入失敗")
+            log.exception("Failed to write the typing log")
         t = time.perf_counter()
         try:
-            self.store.daily_backup()  # 每天第一次存檔前留一份
+            self.store.daily_backup()  # keep one backup before the first save of each day
         except Exception:
-            log.exception("每日備份失敗")
+            log.exception("Daily backup failed")
         n = self.store.save(self.user)
         self.dirty = False
         self.last_save = time.monotonic()
-        log.debug("存檔 %d 個鍵，%.1f ms", n, (time.perf_counter() - t) * 1000)
+        log.debug("saved %d keys, %.1f ms", n, (time.perf_counter() - t) * 1000)
 
 
 class Server:
@@ -147,14 +154,14 @@ class Server:
         self.icon_dir = icon_dir
         self.settings = settings or Settings()
         self.clients: dict[str, MonkimeService | None] = {}
-        self.focus: MonkimeService | None = None  # 最後處理按鍵的 client
+        self.focus: MonkimeService | None = None  # the last client that handled a keystroke
         self.hook: AltHook | None = None
         self.settings_file: SettingsFile | None = None
-        self.modes = ModeMemory()  # main() 換成有存檔的
-        self.focus_hwnd = 0  # 當時的前景視窗
-        self.pipe = None  # 本機 API（monkime.pipe.PipeServer）
-        self.custom_dll = True  # main() 換成實際偵測的結果（dll.custom_dll）
-        self.agents = AgentRegistry()  # 哪些視窗裡有 agent（MCP 報到）；main() 換成有存檔的
+        self.modes = ModeMemory()  # main() replaces it with one that saves
+        self.focus_hwnd = 0  # the foreground window at that time
+        self.pipe = None  # local API (monkime.pipe.PipeServer)
+        self.custom_dll = True  # main() replaces it with the actual detection result (dll.custom_dll)
+        self.agents = AgentRegistry()  # which windows have an agent (MCP registration); main() replaces it with one that saves
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
@@ -174,17 +181,17 @@ class Server:
         return svc
 
     def current_projects(self) -> frozenset[str]:
-        """前景視窗裡 agent 在做的專案（pime.agents）。"""
+        """Projects that agents in the foreground window are working on (pime.agents)."""
         return self.agents.projects_for(winctx.foreground_pid())
 
     def sync_engine(self) -> None:
-        """設定裡影響引擎的部分（打錯校正細項）；沒變就不動。"""
+        """The settings that affect the engine (typo correction details); if unchanged, nothing is done."""
         s = self.settings
         self.shared.engine.set_typo_options(s.typo_off, s.fuzzy_off)
-        self.shared.user.history_on = s.learn_history  # 學習紀錄（history.py）
+        self.shared.user.history_on = s.learn_history  # learning history (history.py)
 
     def _report(self, rep, svc=None) -> None:
-        """Session 送出／放棄時的打字紀錄；設定關掉就不記。問題嚴重而且還不確定感受時，自動問一下。"""
+        """Typing log for Session commit and abandon; not recorded when the setting is off. When a problem is serious and the feeling about it is still unclear, ask automatically."""
         if not self.settings.typing_log:
             return
         sh = self.shared
@@ -194,7 +201,7 @@ class Server:
         try:
             q = sh.asker.consider(rep)
         except Exception:
-            log.exception("自動提問出錯")
+            log.exception("Automatic question failed")
             return
         if q is not None:
             svc.ask(q)
@@ -209,7 +216,7 @@ class Server:
             else:
                 self.shared.asker.answer(q, answer)
         except Exception:
-            log.exception("記錄提問的回答出錯")
+            log.exception("Recording the answer to the question failed")
 
     @property
     def word_ask(self):
@@ -221,23 +228,23 @@ class Server:
         return self._word_ask
 
     def _new_words(self, words: list[str], svc) -> None:
-        """送出的英文分段：沒見過的字第二次出現時問要不要記住（設定 ask_words）。"""
+        """Committed English segments: when a word not seen before appears a second time, ask whether to remember it (setting ask_words)."""
         if not self.settings.ask_words:
             return
         try:
             q = self.word_ask.consider(words)
         except Exception:
-            log.exception("問英文字出錯")
+            log.exception("Asking about an English word failed")
             return
-        self.shared.mark_dirty()  # 次數要存
+        self.shared.mark_dirty()  # counts must be saved
         if q is not None:
             svc.ask(q)
 
     def composing_in_foreground(self) -> bool:
-        """給 Alt 攔截用（在另一個執行緒呼叫，只讀狀態）：前景視窗正是最後打字的地方，而且正在組字。"""
+        """For the Alt hook (called on another thread; reads state only): the foreground window is exactly where the last typing happened, and composition is in progress."""
         svc = self.focus
         if svc is None or not (svc.composing or svc.s.picking) or not self.settings.keymap().pick_enabled:
-            return False  # 關掉「按住選字」時不攔 Alt
+            return False  # with "hold to pick" off, do not intercept Alt
         return winctx.foreground_window() == self.focus_hwnd
 
     def describe_focus(self) -> str:
@@ -255,7 +262,7 @@ class Server:
             return None
         client_id, sep, text = line.partition("|")
         if not sep:
-            log.error("格式錯誤的請求：%r", line[:200])
+            log.error("Malformed request: %r", line[:200])
             return None
         msg: dict = {}
         try:
@@ -281,11 +288,11 @@ class Server:
                 if method == "filterKeyDown" and self.hook is not None:
                     self.hook.check_alive()
                 if method in ("filterKeyDown", "onActivate") and self.settings_file is not None:
-                    self.settings_file.refresh()  # 最多每 2 秒看一次檔案有沒有變
+                    self.settings_file.refresh()  # look at the file at most every 2 seconds to see whether it changed
                     self.sync_engine()
         except Exception:
-            log.error("處理請求失敗：%s\n%s", line[:500], traceback.format_exc())
-            # 出錯時清掉這個 client 的組字狀態，並讓按鍵交還給程式，避免卡住
+            log.error("Request handling failed: %s\n%s", line[:500], traceback.format_exc())
+            # on error, clear this client's composition state and hand the keys back to the program, so nothing gets stuck
             svc = self.clients.get(client_id)
             if svc is not None:
                 try:
@@ -309,7 +316,7 @@ class Server:
 
 
 def start_api(server: Server) -> None:
-    """開本機 API（named pipe）；失敗只記錄，不影響打字。"""
+    """Open the local API (named pipe); on failure only log it; typing is not affected."""
     from ..pipe import PipeServer
     from .api import Api
 
@@ -318,7 +325,7 @@ def start_api(server: Server) -> None:
         server.pipe = PipeServer(api.dispatch)
         server.pipe.start()
     except Exception:
-        log.exception("本機 API 沒有開成（設定視窗、MCP 不能用；打字不受影響）")
+        log.exception("The local API did not open (the settings window and MCP will not work; typing is not affected)")
 
 
 def main() -> None:
@@ -328,11 +335,11 @@ def main() -> None:
         ldir / "pime.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"
     )
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
-    # 協定只用原本的 stdout；其他輸出（程式庫的 print）導到 stderr，不能混進協定
+    # the protocol uses the original stdout only; other output (print calls from libraries) goes to stderr so it cannot mix into the protocol
     stdin = open(sys.stdin.fileno(), encoding="utf-8", errors="replace", closefd=False)
     stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)
     sys.stdout = sys.stderr
-    icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # 工作目錄是 PIME\monkime
+    icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # the working directory is PIME\monkime
     try:
         shared = Shared.load(data_dir() / "user_model.sqlite", legacy_json=data_dir() / "user_model.json")
         from ..symbols import SymbolTable
@@ -343,19 +350,19 @@ def main() -> None:
         server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
         from ..typo import TypoRate
 
-        shared.engine.typo_rate = TypoRate()  # 依最近的打錯率調整校正成本（只在記憶體，重開從 1 開始）
+        shared.engine.typo_rate = TypoRate()  # adjust correction cost from the recent typo rate (in memory only; starts at 1 after a restart)
         try:
             from ..typinglog import TypingLog
 
             shared.typing_log = TypingLog(data_dir() / "typing_log.sqlite", shared.typing_log.version)
         except Exception:
-            log.exception("打字紀錄開不起來（只影響統計頁）")
+            log.exception("Typing log failed to open (affects only the statistics page)")
         server.modes = ModeMemory(data_dir() / "app_modes.json")
         server.agents = AgentRegistry(data_dir() / "agents.json")
         server.settings_file.refresh(force=True)
         server.sync_engine()
         if sys.platform == "win32":
-            # TSF 不送 Alt：組字中把 Alt 換成 F24 送給輸入法（見 althook.py）
+            # TSF does not send Alt: while composing, Alt is swapped for F24 and sent to the input method (see althook.py)
             settings.pick_key = VK_F24
             server.hook = AltHook(server.composing_in_foreground, server.describe_focus)
             server.hook.start()
@@ -364,10 +371,10 @@ def main() -> None:
 
             server.custom_dll = custom_dll()
             if not server.custom_dll:
-                log.info("PIME 是官方 DLL：外觀設定與英數模式的 Tab 替換不會生效")
+                log.info("PIME is the official DLL: appearance settings and Tab replacement in English mode will not take effect")
         server.run(stdin, stdout)
     except Exception:
-        log.critical("後端結束：\n%s", traceback.format_exc())
+        log.critical("Backend exited:\n%s", traceback.format_exc())
         raise
 
 

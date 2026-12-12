@@ -1,4 +1,4 @@
-"""打字紀錄：統計、問題的篩選與合併、API、分析報告。"""
+"""Typing log: statistics, filtering and merging of problems, the API, and the analysis report."""
 
 from __future__ import annotations
 
@@ -38,11 +38,11 @@ def test_log_counts_and_merges(tmp_path):
     assert v["cancels"] == 1 and v["undos"] == 1
     assert v["first_ok_rate"] == pytest.approx(1 / 3) and v["keys_per_char"] == pytest.approx(22 / 8)
     probs = log.problems()
-    assert len(probs) == 1 and probs[0]["count"] == 2 and probs[0]["sample"]["rank"] == 12  # 合併，留最近的例子
+    assert len(probs) == 1 and probs[0]["count"] == 2 and probs[0]["sample"]["rank"] == 12  # merged, keeping the most recent example
     log.clear()
     assert log.summary()["versions"] == [] and log.problems() == []
     log.close()
-    # 重開檔案還在（清除後新增的）
+    # still there after reopening the file (added after the clear)
     log = TypingLog(tmp_path / "t.sqlite", "abc+lm")
     log.add(Report(chars=1, keys=3))
     log.close()
@@ -62,7 +62,7 @@ def test_session_reports(engine):
     s.commit()
     assert got[-1].first_ok and got[-1].chars == 4 and not got[-1].problems
 
-    # 我 少打 ㄛ，刪掉重打：打錯（差一個鍵）
+    # 我 missed ㄛ, deleted and retyped: a typo (one key off)
     s = typed(engine, "su3cl3j3", got.append)
     s.backspace()
     for k in "ji3":
@@ -72,7 +72,7 @@ def test_session_reports(engine):
     assert r.retypes == 1 and not r.first_ok
     assert [(p["kind"], p["sig"]) for p in r.problems] == [("retype_unknown", "ㄨˇ→ㄨㄛˇ")]
 
-    # 還沒打完聲調就改：打字中的自我修正，不記問題
+    # changed before the tone was finished: self-correction while typing, no problem recorded
     s = typed(engine, "jo5", got.append)
     s.backspace()
     s.type("m")
@@ -80,7 +80,7 @@ def test_session_reports(engine):
     s.commit()
     assert got[-1].problems == []
 
-    # 換了說法（差很多）：不記
+    # changed to different wording (far off): not recorded
     s = typed(engine, "ji3vu;3", got.append)
     s.backspace()
     s.backspace()
@@ -89,14 +89,14 @@ def test_session_reports(engine):
     s.commit()
     assert got[-1].problems == []
 
-    # 改分段
+    # changed segmentation
     s = typed(engine, "u06ru.4g/ au/4", got.append)
     s.cursor = 0
     s.extend()
     s.commit()
     assert [p["kind"] for p in got[-1].problems] == ["resegment"] and got[-1].resizes == 1
 
-    # 第二頁以後才找到
+    # found only on page two or later
     s = typed(engine, "g4", got.append)
     s.cursor = 0
     s.open_candidates()
@@ -104,7 +104,7 @@ def test_session_reports(engine):
     s.commit()
     assert [p["kind"] for p in got[-1].problems] == ["pick_far"] and got[-1].far_picks == 1
 
-    # 選符號不算修正
+    # picking a symbol is not a correction
     s = typed(engine, "a83", got.append)
     s.cursor = 0
     s.open_candidates()
@@ -112,7 +112,7 @@ def test_session_reports(engine):
     s.commit()
     assert got[-1].first_ok
 
-    # 改過還是放棄；沒改就放棄不算問題
+    # changed and still gave up; giving up without changing is not a problem
     s = typed(engine, "su3cl3", got.append)
     s.cursor = 0
     s.open_candidates()
@@ -140,10 +140,10 @@ def test_api_stats(tmp_path, engine):
     r = api.dispatch({"method": "stats.summary", "params": {}})
     assert r["ok"] and r["result"]["totals"]["all"]["sentences"] == 1 and r["result"]["enabled"]
     assert api.dispatch({"method": "stats.problems", "params": {}})["result"] == []
-    assert not api.dispatch({"method": "stats.clear", "params": {}})["ok"]  # 要確認
+    assert not api.dispatch({"method": "stats.clear", "params": {}})["ok"]  # needs confirmation
     assert api.dispatch({"method": "stats.clear", "params": {"confirm": "clear"}})["ok"]
     assert api.dispatch({"method": "stats.summary", "params": {}})["result"]["versions"] == []
-    # 設定關掉就不記；MCP 不能讀
+    # off in settings: not recorded; MCP cannot read it
     server.settings.typing_log = False
     for k in "su3cl3":
         svc.s.type(k)
@@ -168,7 +168,7 @@ def test_version_tag():
     assert tag.endswith("+lm") and len(tag.split("+")[0]) in (3, 7)
 
 
-# ---- 自動提問 ----
+# ---- Automatic questions ----
 
 from monkime.pime.askrate import AskPolicy, Question  # noqa: E402
 
@@ -189,12 +189,12 @@ def bad_report(kind="retype_unknown", sig="ㄨˇ→ㄨㄛˇ"):
 def test_ask_only_serious(tmp_path):
     clock = Clock()
     pol = AskPolicy(TypingLog(tmp_path / "t.sqlite"), clock=clock)
-    assert pol.consider(Report(chars=2, keys=6, picks=1)) is None  # 正常選字
+    assert pol.consider(Report(chars=2, keys=6, picks=1)) is None  # normal picking
     assert pol.consider(Report(chars=1, keys=2, picks=1, far_picks=1, problems=[
-        {"kind": "pick_far", "sig": "g4→視", "sample": {}}])) is None  # 只有候選排太後面：不夠嚴重
+        {"kind": "pick_far", "sig": "g4→視", "sample": {}}])) is None  # only candidates ranked too far back: not serious enough
     q = pol.consider(bad_report())
     assert q is not None and q.kind == "retype_unknown" and "F1" in q.text and "ㄨˇ→ㄨㄛˇ" in q.text
-    # 改很多次也算
+    # many changes also count
     clock.t += 3600
     q = pol.consider(Report(chars=6, keys=20, picks=2, resizes=2))
     assert q is not None and q.kind == "many_edits"
@@ -207,17 +207,17 @@ def test_ask_rate_decays_and_settles(tmp_path):
     q = pol.consider(bad_report())
     assert q is not None
     clock.t += 30
-    assert pol.consider(bad_report()) is None  # 間隔太短
+    assert pol.consider(bad_report()) is None  # interval too short
     pol.answer(q, "ignored")
     assert log.get_state("ask")["rate"] < 1
-    # 同一類回答「很卡」三次後就有把握，不再問；其他類照問
+    # after three "laggy" answers of the same kind we are confident and stop asking; other kinds keep being asked
     for _ in range(3):
         pol.answer(Question("resegment", "a→b", "", 0), "bad")
     assert pol.settled("resegment") and not pol.settled("retype_unknown")
     pol.answer(Question("abandon", "x", "", 0), "mute")
     assert pol.settled("abandon")
     assert log.ratings_summary()["resegment"]["bad"] == 3 and log.ratings_summary()["abandon"]["mute"] == 1
-    # 一天最多 DAILY_MAX 次
+    # at most DAILY_MAX per day
     pol2 = AskPolicy(TypingLog(tmp_path / "u.sqlite"), clock=clock)
     n = 0
     for _ in range(50):
@@ -241,25 +241,25 @@ def test_ask_in_service(engine, tmp_path):
     server = Server(shared, settings=Settings())
     svc = server._new_service()
     svc.app_lookup = lambda: "test.exe"
-    # 我 少打 ㄛ → 刪掉重打 → 送出：問
+    # 我 missed ㄛ → deleted and retyped → committed: asks
     type_keys(svc, "su3cl3j3")
     press(svc, ev(VK_BACK))
     type_keys(svc, "ji3")
     _, r = press(svc, ev(VK_RETURN))
     assert r["commitString"] == "你好我" and "影響大嗎" in r["showMessage"]["message"]
-    # F1 回答：吃掉、關掉提問、記下
+    # F1 answer: swallowed, the question closes, and it is recorded
     eaten, r = press(svc, ev(0x70))
     assert eaten and svc._ask is None and "謝謝" in r["showMessage"]["message"] and "hideMessage" not in r
     assert shared.typing_log.ratings_summary()["retype_unknown"]["bad"] == 1
-    # 沒有提問時 F1 交給程式
+    # no question shown: F1 goes to the program
     assert press(svc, ev(0x70))[0] is False
-    # 提問中繼續打字：按鍵照常，算沒回答
+    # typing continues while asking: keys as usual, counts as no answer
     from monkime.pime.askrate import Question
     svc.ask(Question("resegment", "x", "？", __import__("time").time()))
     eaten, r = press(svc, char_ev("j"))
     assert eaten and svc._ask is None and r.get("hideMessage")
     assert shared.typing_log.ratings_summary()["resegment"]["ignored"] == 1
-    # 設定關掉就不問
+    # off in settings: do not ask
     server.settings.ask_rating = False
     press(svc, ev(VK_BACK))
     type_keys(svc, "su3cl3j3")

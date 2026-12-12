@@ -1,20 +1,20 @@
-"""新詞發現：從維基句子找出詞庫沒有、但像「詞」的 2–4 字字串，補進詞庫。
+"""New word discovery: find 2–4 character strings that are not in the dictionary but look like words in the Wikipedia sentences, and add them to the dictionary.
 
-用法：uv run python scripts/build_new_words.py [--max-chars 100000000] [--jobs 10]
+Usage: uv run python scripts/build_new_words.py [--max-chars 100000000] [--jobs 10]
 
-條件（三個都要過）：
-- 次數：出現 >= min-count 次
-- 結合度（凝固度）：每個切點的互資訊 log( P(w) / (P(左) P(右)) ) 的最小值 >= min-pmi
-  （「的一」是兩個常見字剛好碰在一起，切開也很常見，互資訊低）
-- 自由度：左右鄰字的熵都 >= min-entropy，且單一鄰字佔比 <= max-neighbor-share
-  （「按部就」幾乎只接「班」，右邊不自由，是更長的詞的一部分）
-讀音：每個字取詞庫中佔比夠高（>= dominant）的讀音；多音字不確定時不收。
-頻率：用詞庫與維基都有的 2–4 字詞，建立「維基次數 -> 詞庫頻率」的對照（依次數分組取中位數），換算新詞的頻率，
-所以新詞跟同樣常見的既有詞相當，不會偏高。
+Conditions (all three must pass):
+- count: occurs >= min-count times
+- cohesion: the minimum over every cut point of the mutual information log( P(w) / (P(left) P(right)) ) is >= min-pmi
+  (e.g. "的一" is two common characters that happen to meet; cutting them apart is also common, so their mutual information is low)
+- freedom: the entropy of the left and right neighbor characters is >= min-entropy, and a single neighbor's share is <= max-neighbor-share
+  (e.g. "按部就" almost only goes with "班" on the right, so the right side is not free: it is part of a longer word)
+Pronunciation: for each character, take the readings in the dictionary whose share is high enough (>= dominant); when unsure about a polyphonic character, do not add it.
+Frequency: using 2–4 character words that exist in both the dictionary and Wikipedia, build a mapping "Wikipedia count -> dictionary frequency" (median per count group), and convert the frequency of new words with it,
+so new words are on par with existing words that are equally common, and are not overestimated.
 
-輸出 data/chinese/wiki_words.tsv（CC-BY-SA：由維基統計，不進版控），每行：
-    詞<TAB>讀音（空白分隔）<TAB>頻率<TAB>維基次數<TAB>結合度<TAB>自由度
-計數快取在 user_data/wiki/ngram-<字數>.pkl，調門檻時不必重算。
+Output data/chinese/wiki_words.tsv (CC-BY-SA: computed from Wikipedia, not in version control), one line each:
+    word<TAB>reading (space separated)<TAB>frequency<TAB>Wikipedia count<TAB>cohesion<TAB>freedom
+Count cache in user_data/wiki/ngram-<length>.pkl, so changing thresholds does not require recounting.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def _init_freq2(freq2: set[str]) -> None:
 
 
 def count_34(runs: list[str]) -> Counter:
-    """只數所有 2 字子串都夠常見的 3、4 字串（Apriori 剪枝）。"""
+    """Count only 3- and 4-character strings whose every 2-character substring is common enough (Apriori pruning)."""
     c: Counter = Counter()
     f2 = _FREQ2
     for r in runs:
@@ -94,7 +94,7 @@ def _init_cands(cands: set[str]) -> None:
 
 
 def count_neighbors(runs: list[str]) -> tuple[dict, dict, Counter, Counter]:
-    """候選字串的左右鄰字次數；在一段漢字的頭尾時記為邊界（每次都當成不同的鄰居）。"""
+    """Left and right neighbor character counts of a candidate string; at the start or end of a run of Chinese it counts as a boundary (each time as a different neighbor)."""
     left: dict[str, Counter] = defaultdict(Counter)
     right: dict[str, Counter] = defaultdict(Counter)
     lb: Counter = Counter()
@@ -120,7 +120,7 @@ def count_neighbors(runs: list[str]) -> tuple[dict, dict, Counter, Counter]:
 
 
 def entropy(counter: Counter, boundary: int) -> tuple[float, float]:
-    """(熵, 最大單一鄰字佔比)；邊界每次都當成不同的鄰居。"""
+    """(entropy, maximum single-neighbor share); each boundary counts as a different neighbor."""
     total = sum(counter.values()) + boundary
     if total == 0:
         return 0.0, 1.0
@@ -144,15 +144,15 @@ def gather_counts(args) -> tuple[Counter, Counter, int]:
             c1.update(a)
             c2.update(b)
     freq2 = {k for k, v in c2.items() if v >= args.min_count}
-    print(f"第 1 輪：{sum(c1.values())} 字、{len(c2)} 種 2 字串（>= {args.min_count} 次：{len(freq2)}），"
-          f"{time.perf_counter() - t0:.0f} 秒", flush=True)
+    print(f"round 1: {sum(c1.values())} characters, {len(c2)} kinds of 2-character strings (>= {args.min_count} times: {len(freq2)}), "
+          f"{time.perf_counter() - t0:.0f} s", flush=True)
     c34: Counter = Counter()
     with ProcessPoolExecutor(args.jobs, initializer=_init_freq2, initargs=(freq2,)) as pool:
         for c in pool.map(count_34, read_chunks(args.sentences, args.max_chars)):
             c34.update(c)
     grams = Counter({k: v for k, v in c2.items() if v >= 3})
     grams.update({k: v for k, v in c34.items() if v >= 3})
-    print(f"第 2 輪：{len(c34)} 種 3–4 字串，{time.perf_counter() - t0:.0f} 秒", flush=True)
+    print(f"round 2: {len(c34)} kinds of 3–4 character strings, {time.perf_counter() - t0:.0f} s", flush=True)
     result = (c1, grams, sum(c1.values()))
     with cache.open("wb") as f:
         pickle.dump(result, f)
@@ -160,7 +160,7 @@ def gather_counts(args) -> tuple[Counter, Counter, int]:
 
 
 def calibration(d: Dictionary, grams: Counter, min_count: int):
-    """詞庫裡 2–4 字詞：維基次數（log2 分組）-> 詞庫頻率中位數。"""
+    """Dictionary words of 2–4 characters: Wikipedia count (log2 groups) -> median dictionary frequency."""
     bins: dict[int, list[int]] = defaultdict(list)
     for w, f in d.word_freq.items():
         if 2 <= len(w) <= MAX_N and grams.get(w, 0) >= min_count and f > 0:
@@ -190,7 +190,7 @@ def reading_of(word: str, d: Dictionary, dominant: float) -> tuple[str, ...] | N
         total = sum(r[2] for r in rs)
         if not rs or total <= 0:
             return None
-        bases, tones, f = rs[0]  # 已依頻率排序
+        bases, tones, f = rs[0]  # already sorted by frequency
         if f / total < dominant:
             return None
         out.append(format_syllable(bases[0], tones[0]))
@@ -207,8 +207,8 @@ def main() -> None:
     ap.add_argument("--min-pmi", type=float, default=4.0)
     ap.add_argument("--min-entropy", type=float, default=1.5)
     ap.add_argument("--max-neighbor-share", type=float, default=0.6)
-    ap.add_argument("--dominant", type=float, default=0.85, help="單字讀音佔比門檻（多音字）")
-    ap.add_argument("--show", type=int, default=0, help="印出前 N 個新詞（依次數）")
+    ap.add_argument("--dominant", type=float, default=0.85, help="share threshold for a character's dominant reading (polyphonic characters)")
+    ap.add_argument("--show", type=int, default=0, help="print the first N new words (by count)")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
@@ -223,14 +223,14 @@ def main() -> None:
     for w, c in grams.items():
         if c < args.min_count or w in d.word_freq:
             continue
-        stage["次數"] += 1
+        stage["count"] += 1
         pmi = min(
             math.log(c * total / (count(w[:i]) * count(w[i:]))) if count(w[:i]) and count(w[i:]) else -99
             for i in range(1, len(w))
         )
         if pmi < args.min_pmi:
             continue
-        stage["結合度"] += 1
+        stage["cohesion"] += 1
         cands[w] = pmi
 
     with ProcessPoolExecutor(args.jobs, initializer=_init_cands, initargs=(set(cands),)) as pool:
@@ -253,12 +253,12 @@ def main() -> None:
         hr, tr = entropy(right.get(w, Counter()), rb[w])
         if min(hl, hr) < args.min_entropy or max(tl, tr) > args.max_neighbor_share:
             continue
-        stage["自由度"] += 1
+        stage["freedom"] += 1
         reading = reading_of(w, d, args.dominant)
         if reading is None:
-            stage["多音字不收"] += 1
+            stage["polyphonic skipped"] += 1
             continue
-        stage["收錄"] += 1
+        stage["accepted"] += 1
         rows.append((w, reading, to_freq(grams[w]), grams[w], pmi, min(hl, hr)))
 
     rows.sort(key=lambda r: -r[3])
@@ -267,10 +267,10 @@ def main() -> None:
         f.write(f"# 由 scripts/build_new_words.py 從維基統計（{total / 1e6:.0f}M 字）；CC-BY-SA 4.0\n")
         for w, reading, freq, c, pmi, h in rows:
             f.write(f"{w}\t{' '.join(reading)}\t{freq}\t{c}\t{pmi:.2f}\t{h:.2f}\n")
-    print(f"頻率對照（log2 維基次數 -> 詞庫頻率中位數）：{[(k, int(v)) for k, v in table]}")
-    print(f"篩選：{dict(stage)}；{time.perf_counter() - t0:.0f} 秒 -> {args.out}")
+    print(f"frequency mapping (log2 Wikipedia count -> median dictionary frequency): {[(k, int(v)) for k, v in table]}")
+    print(f"filter: {dict(stage)}; {time.perf_counter() - t0:.0f} s -> {args.out}")
     for w, reading, freq, c, pmi, h in rows[: args.show]:
-        print(f"  {w}\t{' '.join(reading)}\t頻率 {freq}\t次數 {c}\t結合 {pmi:.1f}\t自由 {h:.1f}")
+        print(f"  {w}\t{' '.join(reading)}\tfrequency {freq}\tcount {c}\tcohesion {pmi:.1f}\tfreedom {h:.1f}")
 
 
 if __name__ == "__main__":
