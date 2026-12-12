@@ -475,3 +475,23 @@ def test_a_failing_reranker_is_turned_off():
 def test_no_completion_without_a_reading(engine):
     s = Session(engine, UserModel())
     assert s._keys_of("好") and s._keys_of("𠮷") is None
+
+
+def test_an_error_while_filtering_keeps_the_composition(svc, monkeypatch):
+    type_keys(svc, "su3")
+    msg = {"method": "filterKeyDown", "charCode": ord("c"), "keyCode": ord("C"), "repeatCount": 1, "scanCode": 0,
+           "isExtended": False, "keyStates": [0] * 256, "seqNum": 1}
+    with monkeypatch.context() as m:
+        m.setattr(svc, "filter_key_down", lambda ev: 1 / 0)
+        assert svc.handle(msg)["return"]
+    assert svc.s.keys == "su3"
+    r = _press(svc, "c")
+    assert r["compositionString"].startswith("你") and svc.s.keys == "su3c"
+
+
+def test_text_committed_before_an_error_is_sent_once(svc, monkeypatch):
+    type_keys(svc, "su3cl3")
+    with monkeypatch.context() as m:
+        m.setattr(svc, "_update", lambda ret: 1 / 0)
+        r = _press(svc, "\r", VK_RETURN)
+    assert r["commitString"] == "你好" and r["compositionString"] == "" and not svc.s.keys

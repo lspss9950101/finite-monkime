@@ -546,3 +546,52 @@ def test_old_history_is_closed_until_the_new_data_is_saved(api, monkeypatch):
     assert not call(api, "history.list")["ok"] and not call(api, "history.undo", id=1)["ok"]
     monkeypatch.setattr(api.shared.store, "save", real)
     assert ok(api, "history.list") == []
+
+
+def test_undo_with_the_hotkey_before_it_is_saved(api, monkeypatch):
+    u = api.shared.user
+    u.history_on = True
+    from monkime.history import entry_from_journal
+
+    for _ in range(2):
+        u._journal = []
+        u._add(u.uni, "四", u.config.manual_weight)
+        u._last_entry = entry_from_journal(u, u._journal, [])
+        u._last_journal, u._journal = u._journal, None
+        u.history_new.append(u._last_entry)
+    row = ok(api, "history.list")[0]
+    u.undo_last_commit()
+    left = u._effective(u.uni, "四")
+    monkeypatch.setattr(api.shared.store, "save", lambda *a, **kw: 1 / 0)
+    assert ok(api, "history.list")[0]["undone"]
+    call(api, "history.undo", id=row["id"])
+    assert u._effective(u.uni, "四") == pytest.approx(left) and left > 0
+
+
+def test_retries_slow_down_while_saving_fails(api, monkeypatch):
+    monkeypatch.setattr(api.shared.store, "save", lambda *a, **kw: 1 / 0)
+    waits = []
+    for _ in range(9):
+        api.shared.dirty = True
+        assert not api.shared.maybe_save(force=True)
+        waits.append(api.shared._timer.interval)
+        api.shared._timer.cancel()
+        api.shared._timer = None
+    assert waits == sorted(waits) and waits[0] == 20 and waits[-1] == 600
+
+
+def test_import_with_wrong_contents_changes_nothing(api, tmp_path):
+    f = tmp_path / "x.json"
+    d = UserModel().to_json()
+    d["en_words"] = [5]
+    f.write_text(json.dumps(d), encoding="utf-8")
+    assert not call(api, "data.import", path=str(f))["ok"]
+    assert api.shared.user.uni.data.get("我們")
+
+
+def test_mcp_is_off_when_its_confirmation_cannot_be_read(api):
+    api.shared.store, api.shared.unreadable = None, True
+    s = Settings()
+    s.mcp_enabled = s.mcp_read = True
+    api.server.guard_mcp(s)
+    assert not s.mcp_enabled and not s.mcp_read

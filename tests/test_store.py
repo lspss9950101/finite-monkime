@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from monkime.learning import Entry, UserModel
 from datetime import date, timedelta
 
@@ -119,3 +121,70 @@ def test_migration_that_cannot_be_written_is_not_lost(tmp_path, monkeypatch):
     store.save(user)  # an ordinary save, after some typing
     assert store.load().uni.data.get("我們")
     store.close()
+
+
+def _locked():
+    import sqlite3
+
+    e = sqlite3.OperationalError("database is locked")
+    e.sqlite_errorcode = 5
+    return e
+
+
+@pytest.mark.parametrize("times", [1, 99])
+def test_database_that_is_locked_is_left_alone(tmp_path, monkeypatch, times):
+    from monkime import store as st
+
+    path = tmp_path / "u.sqlite"
+    store = UserStore(path)
+    store.save(sample())
+    store.close()
+    real, n = UserStore.load, [0]
+
+    def load(self):
+        n[0] += 1
+        if n[0] <= times:
+            raise _locked()
+        return real(self)
+
+    monkeypatch.setattr(st, "LOAD_WAIT", 0)
+    with monkeypatch.context() as m:
+        m.setattr(UserStore, "load", load)
+        store, got = open_user_model(path)
+    if times == 1:  # soon over
+        assert got.uni.data["我們"]
+        store.close()
+    else:  # no store: nothing can be written over it
+        assert store is None and not got.uni.data
+    assert not list(tmp_path.glob("u.broken-*"))
+    assert open_user_model(path)[1].uni.data["我們"]
+
+
+def test_a_failed_read_is_not_an_empty_database(tmp_path):
+    import sqlite3
+
+    store = UserStore(tmp_path / "u.sqlite")
+    store.save(sample())
+
+    class Busy:
+        def execute(self, *a):
+            raise _locked()
+
+    real, store.db = store.db, Busy()
+    with pytest.raises(sqlite3.OperationalError):
+        store.load()
+    real.close()
+
+
+def test_statistics_stay_when_they_cannot_be_written(tmp_path, monkeypatch):
+    from monkime.typinglog import Report, TypingLog
+
+    t = TypingLog(tmp_path / "t.sqlite", "v")
+    t.enabled = True
+    t.add(Report(committed=True, chars=3))
+    with monkeypatch.context() as m:
+        m.setattr(t, "_write", lambda *a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            t.flush()
+    t.add(Report(committed=True, chars=4))
+    assert t.summary()["totals"]["all"]["chars"] == 7

@@ -89,8 +89,10 @@ class UserStore:
         db = self._open()
         try:
             rows = list(db.execute("SELECT name, value FROM meta"))
-        except sqlite3.OperationalError:  # the file opened read-only has no tables (it is not one of our backups)
-            return None
+        except sqlite3.OperationalError:
+            if not self.read_only:
+                raise  # "no data yet" here would replace what the file holds
+            return None  # the file opened read-only has no tables (it is not one of our backups)
         meta = {name: json.loads(value) for name, value in rows}
         if "clock" not in meta:
             return None
@@ -283,22 +285,50 @@ class UserStore:
         return removed
 
 
-def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> tuple[UserStore, UserModel]:
+# SQLite result codes that say nothing about the file itself: access, busy, locked, no memory, read-only, I/O error, disk full, cannot open
+_PASSING = {3, 5, 6, 7, 8, 10, 13, 14, 23}
+LOAD_TRIES, LOAD_WAIT = 3, 0.5
+
+
+def is_passing(e: sqlite3.Error) -> bool:
+    """The database cannot be used right now, but it is not broken."""
+    return (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF in _PASSING
+
+
+def _load_patiently(store: UserStore) -> UserModel | None:
+    for left in range(LOAD_TRIES - 1, -1, -1):
+        try:
+            return store.load()
+        except sqlite3.DatabaseError as e:
+            store.close()
+            if not is_passing(e) or not left:
+                raise
+            log.warning("The user database cannot be read yet (SQLite code %s)", getattr(e, "sqlite_errorcode", None))
+            time.sleep(LOAD_WAIT)
+    raise AssertionError
+
+
+def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> tuple[UserStore | None, UserModel]:
     """Open the database and read the user model.
 
     - The database has no data yet but an old user_model.json exists: migrate it, then rename the old file to .migrated.json
+    - The database cannot be read right now (locked, disk full, I/O error): leave it alone and type without it until the next start (the store is None)
     - The database is corrupt: keep a .broken-<time>.sqlite copy for the user to inspect, and use the newest usable backup instead (if there is none, start from empty)
     """
     path = Path(path)
     store = UserStore(path)
     try:
-        model = store.load()
-    except sqlite3.DatabaseError:
+        model = _load_patiently(store)
+    except sqlite3.DatabaseError as e:
         store.close()
-        for side in ("-wal", "-shm"):
-            Path(str(path) + side).unlink(missing_ok=True)
+        if is_passing(e):
+            log.exception("The user database cannot be read; it is left as it is, and nothing is learned until the next start")
+            return None, UserModel()
         bad = path.with_name(f"{path.stem}.broken-{int(time.time())}.sqlite")
         shutil.move(path, bad)
+        for side in ("-wal", "-shm"):  # belongs to the broken file: kept with it
+            if Path(str(path) + side).exists():
+                shutil.move(str(path) + side, str(bad) + side)
         log.exception("User database failed to load; moved it to %s", bad)
         model = None
         for bak in store.backups():

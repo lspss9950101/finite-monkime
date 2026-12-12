@@ -42,6 +42,7 @@ from .settings import Settings, SettingsFile, update_file
 
 log = logging.getLogger("monkime.pime")
 SAVE_INTERVAL = 10.0
+MAX_RETRY = 600.0  # seconds between tries while saving keeps failing (disk full)
 # Development only: let command-line tools (python -m monkime.pipe) use the whole local API. Never in an installed version
 DEV_API = BUNDLE is None and os.environ.get("MONKIME_DEV_API") == "1"
 
@@ -72,6 +73,8 @@ class Shared:
         self.rewrite = False  # the next save has to write everything (the model was replaced)
         self.undone: set[int] = set()  # history entries taken back, not yet saved
         self.last_save = time.monotonic()
+        self.unreadable = False  # the database exists but could not be read at the start (store.open_user_model)
+        self._failed = 0  # saves that failed in a row
         self._timer: threading.Timer | None = None  # saves what was learned last when nothing is typed after it
         # shared by key handling (main thread) and the local API (pipe threads); RLock: the API calls mark_dirty and similar again
         self.lock = threading.RLock()
@@ -136,7 +139,11 @@ class Shared:
         )
         if lm is None:
             log.warning("data/chinese/bigram.tsv not found: no context, candidates are chosen by unigram frequency only. Run scripts/build_bigram.py to generate it")
-        return cls(engine, user, store)
+        shared = cls(engine, user, store)
+        shared.unreadable = db_path is not None and store is None
+        if user.uni.dirty:  # migrated, but it could not be written
+            shared.mark_dirty()
+        return shared
 
     def mark_dirty(self) -> None:
         self.dirty = True
@@ -154,7 +161,7 @@ class Shared:
                 self._timer = None
                 self.maybe_save(force=True)
 
-        self._timer = threading.Timer(SAVE_INTERVAL, run)
+        self._timer = threading.Timer(min(MAX_RETRY, SAVE_INTERVAL * 2 ** min(self._failed, 10)), run)
         self._timer.daemon = True
         self._timer.start()
 
@@ -178,9 +185,11 @@ class Shared:
             n = self.store.save(self.user, full=self.rewrite, undone=self.undone)
         except Exception:
             log.exception("Saving the learning data failed; will try again")
+            self._failed += 1
             self._save_later()
             return False
         self.dirty = self.rewrite = False
+        self._failed = 0
         self.undone.clear()
         log.debug("saved %d keys, %.1f ms", n, (time.perf_counter() - t) * 1000)
         return True
@@ -266,6 +275,8 @@ class Server:
 
     def _guard_mcp(self, settings: Settings) -> None:
         store = self.shared.store
+        if self.shared.unreadable:  # what was confirmed is not known: off
+            settings.mcp_enabled = settings.mcp_read = False
         if store is None:
             return
         now = {"mcp_enabled": settings.mcp_enabled, "mcp_read": settings.mcp_read}

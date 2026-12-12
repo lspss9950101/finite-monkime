@@ -422,10 +422,11 @@ class Api:
 
         self._flush_history()
         out = []
+        pending = self.shared.user.history_undone  # taken back with Ctrl+Backspace, but not written yet
         for e in self._store().history(limit):
             lines = describe(e)
             if lines:
-                out.append({"id": e["id"], "app": e["app"], "undone": e["undone"] or e["id"] in self.shared.undone, "learned": lines,
+                out.append({"id": e["id"], "app": e["app"], "undone": e["undone"] or e["id"] in self.shared.undone or e["time"] in pending, "learned": lines,
                             "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(e["time"]))})
         return out
 
@@ -435,7 +436,7 @@ class Api:
         e = store.history_entry(id)
         if e is None:
             raise ApiError("找不到這筆紀錄（可能已經超過保留期限）")
-        if e["undone"] or id in self.shared.undone:
+        if e["undone"] or id in self.shared.undone or e["time"] in self.shared.user.history_undone:
             self._save()  # if an earlier attempt could not be written
             return {"id": id, "undone": True}
         user = self.shared.user
@@ -476,6 +477,8 @@ class Api:
         self.shared.replace_user(new)
 
     def history_clear(self) -> dict:
+        if self.shared.rewrite:
+            self._flush_history()  # the file still has the history of the old data; fails if it cannot be written
         self.shared.user.history_new = []
         self._store().history_clear()
         return {}
@@ -484,7 +487,7 @@ class Api:
 
     def _store(self):
         if self.shared.store is None:
-            raise ApiError("這個後端沒有存檔（測試模式）")
+            raise ApiError("這次啟動時讀不到學習資料（檔案被鎖住或磁碟滿了？），檔案沒有被改動。重新登入 Windows 再試一次")
         return self.shared.store
 
     def data_export(self, path: str) -> dict:
@@ -502,6 +505,8 @@ class Api:
             new = load_file(p)
         except Exception as e:
             raise ApiError(f"讀不了 {p.name}：{e}") from None
+        if not all(isinstance(w, str) for w in (*new.en_words, *new.auto_words, *new.term_owned)):
+            raise ApiError(f"{p.name} 的內容不對，沒有匯入")  # before anything is replaced
         snap = self._snapshot("import")
         self._replace_user(new)
         self._save()

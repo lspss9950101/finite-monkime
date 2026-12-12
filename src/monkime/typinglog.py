@@ -167,6 +167,19 @@ class TypingLog:
             problems, self._problems = self._problems, []
         if not daily and not problems:
             return
+        try:
+            self._write(daily, problems)
+        except Exception:  # keep them for the next time
+            self._db.rollback()
+            with self._lock:
+                for key, row in daily.items():
+                    now = self._daily.setdefault(key, dict.fromkeys(COUNTERS, 0))
+                    for c in COUNTERS:
+                        now[c] += row[c]
+                self._problems = (problems + self._problems)[-MAX_PROBLEMS:]
+            raise
+
+    def _write(self, daily: dict, problems: list) -> None:
         db = self._db
         for (day, version), row in daily.items():
             db.execute("INSERT OR IGNORE INTO daily (day, version) VALUES (?, ?)", (day, version))

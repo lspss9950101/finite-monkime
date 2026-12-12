@@ -9,7 +9,7 @@ let S = {values:{}, defaults:{}, style:null, modes:{}, progress:{}, online:false
 let jsErrors = 0;
 function report(e) {
   if (!api || !api.js_error || ++jsErrors > 10) return;
-  api.js_error(String(e?.name || "Error"), String(e?.message || ""), String(e?.stack || ""));
+  api.js_error(String(e?.name || "Error"), String(e?.message || ""), String(e?.stack || "")).catch(() => {});
 }
 addEventListener("error", e => report(e.error || {name: "Error", stack: `at (page:${e.lineno}:${e.colno})`}));
 addEventListener("unhandledrejection", e => report(e.reason));

@@ -157,7 +157,7 @@ class MonkimeService:
                 if not self.composing:
                     self.s.left_position()
             self._before = msg.get("textBefore")
-            ret = self._safely(self.filter_key_down, KeyEvent.from_msg(msg))
+            ret = self._safe_filter(KeyEvent.from_msg(msg))
         elif method == "onKeyDown":
             if not self.composing and isinstance(msg.get("textBefore"), str) and isinstance(msg.get("textAfter"), str):
                 self.s.set_surroundings(msg["textBefore"], msg["textAfter"])
@@ -228,6 +228,17 @@ class MonkimeService:
         s.user.set_projects(self.project_lookup())
         s.engine.set_project_words(s.user.active_en_words(), s.user.quiet_en_words())
 
+    def _safe_filter(self, ev: KeyEvent) -> bool:
+        """PIME ignores everything but yes or no in the reply to filterKeyDown, so after an error while composing only take the key:
+        on_key_down gets it next, and what it does reaches the program."""
+        try:
+            return self.filter_key_down(ev)
+        except Exception:
+            if not self.composing:
+                raise
+            log.exception("Filtering a key failed while composing")
+            return True
+
     def _safely(self, act, ev: KeyEvent) -> bool:
         """Handle a key. After an error the composition is as it was before this key; if even that cannot be shown, the typed keys go into the
         document as they are: what was typed is never lost."""
@@ -238,19 +249,29 @@ class MonkimeService:
             if not typed[0]:
                 raise  # nothing to lose: the server hands the key back to the program
             log.exception("A key failed while composing; the composition stays as it was")
-        if "commitString" in self._reply:  # it is in the document already
-            self.s.reset()
-            return self._update(True)
-        self._fix = self._complete = self._symbol = None
+        text = self._reply.get("commitString")  # committed before the error: send it, once
+        self._clean_reply()
+        if text is None:
+            try:
+                self.s.restore(typed)
+                return self._update(True)
+            except Exception:
+                log.exception("The composition cannot be shown; its keys go into the document")
+                self._clean_reply()
+                text = typed[0]
+        self.s.reset()
+        self._reply.update(commitString=text, compositionString="", compositionCursor=0, showCandidates=False)
+        return True
+
+    def _clean_reply(self) -> None:
+        """Drop what was put into the reply before an error, and have everything shown sent again."""
+        self._reply = {k: v for k, v in self._reply.items() if k == "changeButton"}
+        self._fix = self._complete = self._symbol = self.preview = None
+        self._hinted, self._offered = {}, {}
         self.page = 0
-        try:
-            self.s.restore(typed)
-            return self._update(True)
-        except Exception:
-            log.exception("The composition cannot be shown; its keys go into the document")
-            self.s.reset()
-            self._reply.update(commitString=typed[0], compositionString="", compositionCursor=0, showCandidates=False)
-            return True
+        self._window = self._reading = ""
+        self._ui_version = -1
+        self.spell.shown = self._reply["spellHint"] = ""
 
     def _bind(self) -> None:
         """The user model is shared by all windows: count what is typed now for this program, session and project."""

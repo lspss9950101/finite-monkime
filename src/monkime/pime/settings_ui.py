@@ -40,7 +40,7 @@ def log_dir() -> Path:
     return Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "finite-monkime"
 
 
-_JS_FRAME = re.compile(r"at (?:async )?([\w.$<>]+)?.*?(:\d+:\d+)\)?$")
+_JS_FRAME = re.compile(r"^at (?:async )?([\w.$<>]+)?.*?(:\d+:\d+)\)?$")
 
 
 def describe_js(name: str, message: str, stack: str) -> str:
