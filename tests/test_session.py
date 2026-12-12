@@ -494,11 +494,11 @@ def test_typing_after_selected_last_segment_does_not_extend_it(engine):
 
 
 def test_raw_keys_last_on_first_page(engine):
-    s = _typed(engine, "1.")  # would be read as ㄅㄡ
+    s = _typed(engine, "q,")  # would be read as ㄆㄝ
     s.open_candidates()
-    assert s.candidates[8].text == "1."
+    assert s.candidates[8].text == "q,"
     s.select(8)
-    assert s.text == "1."
+    assert s.text == "q,"
 
 
 def test_zhuyin_symbols_as_candidate_and_toggle(engine):

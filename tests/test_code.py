@@ -136,7 +136,7 @@ def test_normal_sentences_unchanged_without_code(d):
 
 @pytest.mark.parametrize("keys", ["ek.go", "vmfu.c", "fu/jp", "ru/jo", "jiapau/wu0", "xu/3au32", "5.4", "5042.4"])
 def test_short_or_ambiguous_not_code(engine, keys):
-    assert code_texts(best(engine, keys)) == []
+    assert [t for t in code_texts(best(engine, keys)) if not t.isdigit()] == []  # a lone digit at the end may be a number
 
 
 def test_camel_prefix_must_be_word(engine):

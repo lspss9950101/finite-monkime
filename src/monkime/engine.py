@@ -139,6 +139,7 @@ class EngineConfig:
     en_split_upper_oov: float = 5.0  # the first part contains uppercase but is not in the word list
     # Code snippets (costs per pattern are in code.py)
     code: bool = True
+    numbers: bool = True  # number.py
     code_split: float = 2.0  # penalty for splitting here when a snippet is directly followed by alphanumerics (could be Bopomofo after Chinese)
     code_unknown_tail: float = 6.0  # the English word at the end of a snippet is not in the word list (tokensdk in --tokensdk)
     # Abbreviated input
@@ -188,6 +189,9 @@ class Engine:
         self.symbols = SymbolTable.load()  # special symbols (for the candidate list; the server replaces it with a version that includes the user's table)
         from .spell import Speller
 
+        from .number import Numbers
+
+        self.numbers = Numbers(dictionary.by_bases)
         self.speller = Speller(self.english)  # English spelling correction (candidate list, English mode)
         from .complete import Phrases
 
@@ -590,6 +594,9 @@ class Engine:
     def _compute_code_edges(self, keys: str) -> list[list[Segment]]:
         """Code-snippet edge: strongly evidenced paths, URLs, identifiers, etc. (code.code_spans), output as-is."""
         out: list[list[Segment]] = [[] for _ in range(len(keys))]
+        if self.config.numbers:
+            for i in range(len(keys)):
+                out[i] += [Segment(i, end, keys[i:end], "code", (), cost) for end, cost in self.numbers.spans(keys, i)]
         if not self.config.code:
             return out
         for i in range(len(keys)):
