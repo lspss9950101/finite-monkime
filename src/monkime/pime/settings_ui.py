@@ -243,7 +243,7 @@ class JsApi:
         """Things that need the backend (data, diagnostics)."""
         if method not in {"data.backups", "data.export", "data.import", "data.restore", "data.reset", "diag",
                           "terms.projects", "terms.remove_project", "stats.summary", "stats.problems", "stats.clear",
-                          "history.list", "history.undo", "history.clear"}:
+                          "history.list", "history.undo", "history.clear", "words.list", "words.add", "words.forget"}:
             return {"error": f"不允許：{method}"}
         try:
             return {"result": self._backend.call(method, **(params or {}))}

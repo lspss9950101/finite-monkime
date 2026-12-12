@@ -595,3 +595,29 @@ def test_mcp_is_off_when_its_confirmation_cannot_be_read(api):
     s.mcp_enabled = s.mcp_read = True
     api.server.guard_mcp(s)
     assert not s.mcp_enabled and not s.mcp_read
+
+
+def test_words_page_sources_and_removal(api, tmp_path):
+    from monkime.pime.settings_ui import Backend, JsApi
+
+    u = api.shared.user
+    ok(api, "words.add", word="猴子輸入")
+    ok(api, "words.add", word="kubectl")
+    u.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"), explicit=False)
+    ok(api, "terms.add", project="P", terms=["組字區", "monkepipe"])
+
+    def sources():
+        return {w["word"]: w["source"] for w in ok(api, "words.list", limit=5000)["user_words"]}
+
+    assert sources() == {"猴子輸入": "mine", "kubectl": "en", "金天": "auto", "組字區": "project", "monkepipe": "project"}
+    ok(api, "words.add", word="組字區")  # now the user's own
+    for w in ("金天", "kubectl"):
+        ok(api, "words.forget", word=w)
+    assert sources() == {"猴子輸入": "mine", "組字區": "mine", "monkepipe": "project"}
+    err = call(api, "words.add", word="𠮷野家")["error"]
+    assert "讀音" in err
+    assert ok(api, "words.add", word="𠮷野家", reading=["ㄐㄧˊ", "ㄧㄝˇ", "ㄐㄧㄚ"])["added"]
+
+    js = JsApi(Backend(tmp_path / "s.json", tmp_path / "m.json"), tmp_path / "t.json")
+    js._backend.call = lambda method, **kw: ok(api, method, **kw)
+    assert js.call("words.list", {"limit": 10})["result"]["user_words"]

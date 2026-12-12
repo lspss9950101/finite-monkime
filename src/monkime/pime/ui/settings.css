@@ -344,6 +344,10 @@ body.maxed .rz{display:none}
 .learn p{margin:0 0 10px}
 .learn textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit}
 .learn .actions{margin-top:12px}
+.words-add,.words-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.words-bar{justify-content:space-between;margin-top:20px}
+.words-bar .field{width:180px}
+#words-note{margin:10px 2px 12px}
 .lws{display:flex;flex-wrap:wrap;gap:6px;max-height:220px;overflow:auto;margin-bottom:12px}
 .lw{padding:3px 10px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:inherit;font:inherit;cursor:pointer}
 .lw[aria-pressed="false"]{color:var(--muted);text-decoration:line-through;background:none}

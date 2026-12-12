@@ -21,7 +21,7 @@ it is not a defense against malicious programs under the same account (those cou
 | settings.set | values | change settings (a null value returns to the default), written back to settings.json |
 | modes.list | | Chinese/English modes remembered per program |
 | modes.set | app, mode | mode: "en", "zh", or null to forget |
-| words.list | query?, limit? | user words (explicitly added / learned automatically) and common words |
+| words.list | query?, limit? | user words (source: "mine" added by the user, "auto" learned automatically, "en" English, "project" only from a project's terms) and common words |
 | words.add | word, reading? | add a word; reading is an array of Bopomofo syllables; if omitted, it is looked up in the dictionary |
 | words.forget | word | forget a word (counts, collocations, user word) |
 | terms.add | project, terms | project terms (MCP): terms is [{"word", "reading"?, "categories"?, "alias_of"?}]; reading is an array of Bopomofo syllables or a space-separated string. "similar" in the result: terms of the project that sound the same |
@@ -74,7 +74,7 @@ VERSION = __version__
 MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync", "agent.attach"}
 MCP_READ = {"words.list"}
 OPEN = {"ping", "settings.open", "diag.brief", "data.flush"}  # any process of this user: nothing private, nothing that changes data
-PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "學習紀錄", "資料", "診斷")
+PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "我的詞", "學習紀錄", "資料", "診斷")
 
 
 class ApiError(Exception):
@@ -242,11 +242,17 @@ class Api:
     def words_list(self, query: str = "", limit: int = 200) -> dict:
         u = self.shared.user
         limit = max(1, min(int(limit), 5000))
+
+        def source(w: str) -> str:
+            return "project" if w in u.term_owned else "auto" if w in u.auto_words else "en" if w.isascii() else "mine"
+
         user_words = [
-            {"word": e.word, "reading": list(bases), "auto": e.word in u.auto_words, "freq": e.freq}
+            {"word": e.word, "reading": list(bases), "auto": e.word in u.auto_words, "freq": e.freq, "source": source(e.word)}
             for bases, entries in u.words.items() for e in entries if query in e.word
         ]
-        user_words += [{"word": w, "reading": [], "auto": False, "freq": None} for w in sorted(u.en_words) if query in w]
+        owned = {w.lower() for w in u.term_owned if w.isascii()}
+        user_words += [{"word": w, "reading": [], "auto": False, "freq": None, "source": "project" if w in owned else "en"}
+                       for w in sorted(u.en_words) if query in w]
         user_words.sort(key=lambda w: (w["auto"], w["word"]))
         counts = []
         for w in u.uni.data:
@@ -273,8 +279,8 @@ class Api:
 
             try:
                 reading = [base for base, _ in sentence_to_syllables(word, self.shared.engine.dict)]
-            except ReverseLookupError as e:
-                raise ApiError(f"「{word}」查不到讀音，請給 reading：{e}") from None
+            except ReverseLookupError:
+                raise ApiError(f"「{word}」查不到讀音，請自己給讀音（reading）") from None
         if not isinstance(reading, list) or len(reading) != len(word) or not all(isinstance(r, str) for r in reading):
             raise ApiError(f"「{word}」的讀音要是注音音節，數量和字數一樣")
         return reading

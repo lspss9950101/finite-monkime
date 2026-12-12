@@ -36,6 +36,7 @@ function go(page) {
   if (page === "data") loadBackups();
   if (page === "stats") loadStats();
   if (page === "history") loadHistory();
+  if (page === "words") loadWords();
   if (page === "diag") loadDiag();
   if (page === "tutorial") setTimeout(() => $("#practice").focus(), 50);
   if (page === "setup") startSetup();
@@ -473,6 +474,66 @@ async function loadHistory() {
     (e.undone ? `<span class="meta">已撤銷</span>` : `<button class="btn ghost small" data-undo="${e.id}">撤銷</button>`) + `</div>`).join("");
 }
 
+// ---- My words ----
+const WORD_KINDS = [
+  ["mine", "自己加的", "你自己加的詞，不會自動消失。"],
+  ["auto", "自動學的", "你常打、詞庫沒有的詞。很久沒用會自動消失；刪掉後如果又常打，會再學起來。"],
+  ["en", "英文", "記住的英文字，用在補完和拼字檢查。"],
+  ["project", "專案", "專案的用詞和檔名，只在那個專案裡有效，所以不能在這裡逐一刪除。要整個移除，到「Agent」頁。"],
+  ["often", "常打的詞", "詞庫原本就有、你常打的詞，依打過的次數排列。「忘記」只清掉你的使用習慣，這個詞還是打得出來。"],
+];
+const WORDS_SHOWN = 200;
+let words = null, wordKind = "mine";
+async function loadWords() {
+  if (!S.online) { $("#words-kind").innerHTML = $("#words-note").textContent = ""; $("#words").innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法（Win＋空白鍵切換），這裡就能看到學到的詞。</div>`; return; }
+  const r = await api.call("words.list", {limit: 5000});
+  if (r.error) { $("#words").innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+  const own = new Set(r.result.user_words.map(w => w.word));  // forgetting one of these also deletes the word: only in its own list
+  words = {mine: [], auto: [], en: [], project: [], often: r.result.frequent.filter(w => !own.has(w.word) && !own.has(w.word.toLowerCase())).map(w => ({word: w.word, about: `約 ${Math.max(1, Math.round(w.count))} 次`}))};
+  const seen = new Map();
+  for (const w of r.result.user_words) {  // a word with two readings is one row: deleting removes both
+    const reading = w.reading.join(" "), old = seen.get(w.word);
+    if (old) { if (reading) old.about += "／" + reading; continue; }
+    const row = {word: w.word, about: reading};
+    seen.set(w.word, row); words[w.source].push(row);
+  }
+  renderWords();
+}
+function renderWords() {
+  if (!words) return;
+  const find = $("#words-find").value.trim().toLowerCase();
+  const hit = k => find ? words[k].filter(w => w.word.toLowerCase().includes(find)) : words[k];
+  $("#words-kind").innerHTML = WORD_KINDS.map(([k, name]) => `<button type="button" data-kind="${k}" class="${k === wordKind ? "on" : ""}" aria-pressed="${k === wordKind}">${name} ${hit(k).length}</button>`).join("");
+  $("#words-note").textContent = WORD_KINDS.find(([k]) => k === wordKind)[2];
+  const list = hit(wordKind), verb = wordKind === "often" ? "忘記" : "刪除";
+  $("#words").innerHTML = !list.length ? `<div class="empty">${find ? "這一類沒有符合的詞。" : "還沒有。"}</div>`
+    : list.slice(0, WORDS_SHOWN).map(w => `<div class="tr"><div><b>${esc(w.word)}</b></div><span class="meta">${esc(w.about)}</span>` +
+      (wordKind === "project" ? "" : `<button class="btn ghost small" data-word="${esc(w.word)}" aria-label="${verb}「${esc(w.word)}」">${verb}</button>`) + `</div>`).join("") +
+      (list.length > WORDS_SHOWN ? `<div class="empty">還有 ${list.length - WORDS_SHOWN} 個，用搜尋找。</div>` : "");
+}
+async function addWord() {
+  const word = $("#word-new").value.trim(), reading = $("#word-reading").value.trim();
+  if (!word) return;
+  const r = await api.call("words.add", reading ? {word, reading: reading.split(/\s+/)} : {word});
+  if (r.error) { toast(r.error, true); if (r.error.includes("讀音")) $("#word-reading").focus(); return; }
+  toast(r.result.added ? `已加入「${word}」${r.result.reading.length ? "（" + r.result.reading.join(" ") + "）" : ""}` : `「${word}」已經有了`);
+  $("#word-new").value = $("#word-reading").value = ""; $("#word-new").focus();
+  wordKind = r.result.reading.length ? "mine" : "en"; $("#words-find").value = "";
+  loadWords();
+}
+async function removeWord(btn) {
+  if (!btn.classList.contains("danger-solid")) {  // the second click does it
+    const verb = btn.textContent;
+    btn.textContent = `確定${verb}`; btn.classList.add("danger-solid");
+    setTimeout(() => { if (btn.isConnected) { btn.textContent = verb; btn.classList.remove("danger-solid"); } }, 3000);
+    return;
+  }
+  const word = btn.dataset.word, r = await api.call("words.forget", {word});
+  if (r.error) return toast(r.error, true);
+  toast(wordKind === "often" ? `已忘記「${word}」的使用習慣` : `已刪除「${word}」`);
+  loadWords();
+}
+
 async function loadBackups() {
   const box = $("#backups");
   if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法（Win＋空白鍵切換），這裡就能管理備份。</div>`; return; }
@@ -689,6 +750,10 @@ function bind() {
     if (r.error) { e.target.disabled = false; e.target.textContent = "失敗"; e.target.title = r.error; return; }
     loadHistory();
   });
+  $("#words-add").addEventListener("submit", e => { e.preventDefault(); addWord(); });
+  $("#words-find").addEventListener("input", renderWords);
+  $("#words-kind").addEventListener("click", e => { const b = e.target.closest("[data-kind]"); if (b) { wordKind = b.dataset.kind; renderWords(); } });
+  $("#words").addEventListener("click", e => { if (e.target.dataset.word !== undefined) removeWord(e.target); });
   $("#history-clear").addEventListener("click", async () => { await api.call("history.clear"); loadHistory(); });
   $("#learn-en-words").addEventListener("change", e => setValue("learn_en_words", e.target.checked));
   $("#ask-words").addEventListener("change", e => setValue("ask_words", e.target.checked));
@@ -941,7 +1006,7 @@ async function init() {
   const first = LESSONS.findIndex(l => !S.progress[l.id]);
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "學習紀錄": "history", "資料": "data", "診斷": "diag"};
+  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "我的詞": "words", "學習紀錄": "history", "資料": "data", "診斷": "diag"};
   go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }
