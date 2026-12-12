@@ -90,7 +90,7 @@
 
 ## 安裝
 
-下載 `finite-monkime-setup-<版本>.exe` 執行，裝好後按 Win＋空白鍵切到「有限猴子輸入法」。
+下載 `finite-monkime-setup-0.1.0-alpha.exe` 執行，裝好後按 Win＋空白鍵切到「有限猴子輸入法」。
 需要的東西都在安裝檔裡。支援 Windows 10／11 x64（不支援 ARM64）。
 
 - 已經裝了官方 PIME：兩者不能並存，安裝時會先問，同意才移除
