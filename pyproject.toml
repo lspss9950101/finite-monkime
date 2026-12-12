@@ -1,6 +1,6 @@
 [project]
 name = "monkime"
-version = "0.1.0"
+version = "0.1.0-alpha"
 description = "有限猴子輸入法：智慧注音轉換引擎"
 readme = "README.md"
 license = "GPL-3.0-or-later"
