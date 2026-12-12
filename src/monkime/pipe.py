@@ -15,6 +15,7 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import os
 import struct
 import sys
 import threading
@@ -87,6 +88,9 @@ if _IS_WIN:
     _WriteFile = _fn(
         _k32, "WriteFile", wintypes.BOOL, wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
         ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+    )
+    _GetNamedPipeClientProcessId = _fn(
+        _k32, "GetNamedPipeClientProcessId", wintypes.BOOL, wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)
     )
     _FlushFileBuffers = _fn(_k32, "FlushFileBuffers", wintypes.BOOL, wintypes.HANDLE)
     _OpenProcessToken = _fn(
@@ -255,6 +259,9 @@ class PipeServer:
         _CloseHandle(h)
 
     def _serve(self, h: int) -> None:
+        pid = wintypes.DWORD()
+        if not _GetNamedPipeClientProcessId(h, ctypes.byref(pid)):
+            pid.value = 0
         try:
             while True:
                 try:
@@ -264,6 +271,7 @@ class PipeServer:
                     return
                 if req is None:
                     return
+                req["client_pid"] = pid.value  # from Windows; overwrites whatever the request says
                 try:
                     resp = self.handler(req)
                 except Exception as e:  # a handler should not raise; to be safe
@@ -360,6 +368,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args:
         print(main.__doc__)
         return 2
+    # a backend that hangs must not hang the caller (the installer waits for this command)
+    watchdog = threading.Timer(10, os._exit, (4,))
+    watchdog.daemon = True
+    watchdog.start()
     try:
         params = json.loads(args[1]) if len(args) > 1 else {}
         result = call(args[0], **params)
@@ -369,6 +381,8 @@ def main(argv: list[str] | None = None) -> int:
     except (RuntimeError, OSError, ValueError) as e:
         print(f"錯誤：{e}", file=sys.stderr)
         return 1
+    finally:
+        watchdog.cancel()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

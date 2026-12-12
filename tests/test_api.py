@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 import pytest
@@ -128,6 +129,17 @@ def test_over_named_pipe(api):
     srv = pipe.PipeServer(api.dispatch, name)
     srv.start()
     try:
+        with pipe.Client(name) as c:  # a process the backend did not start, whatever it says about itself
+            assert c.call("ping")["version"] and "user_model" not in c.call("diag.brief")
+            for method in ("data.reset", "settings.set", "history.list", "stats.problems", "words.forget"):
+                with pytest.raises(RuntimeError, match="設定視窗"):
+                    c.call(method)
+            with pytest.raises(RuntimeError, match="沒有開啟"):
+                c.call("words.list")
+            write = {"method": "data.reset", "params": {"confirm": "reset"}, "client_pid": 1, "origin": "local"}
+            pipe.write_message(c.h, write)
+            assert not pipe.read_message(c.h)["ok"]
+        api.server.trusts = lambda pid: pid == os.getpid()  # a settings window
         with pipe.Client(name) as c:
             assert c.call("ping")["version"]
             assert c.call("words.add", word="猴子輸入")["added"]
@@ -332,3 +344,117 @@ def test_composition_preview_only_for_foreground_process(api, monkeypatch):
     svc.s.reset()
     svc._update(True)
     assert ok(api, "composition.preview", pid=4242) is None  # not composing
+
+
+# ---- Who may call, and MCP permissions ----
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_trusts_only_windows_it_started(api):
+    import subprocess
+
+    p = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        assert not api.server.trusts(p.pid) and not api.server.trusts(0)
+        api.server._windows.append(p)
+        assert api.server.trusts(p.pid) and not api.server.trusts(os.getpid())
+    finally:
+        p.communicate(b"\n")
+    assert not api.server.trusts(p.pid)  # closed
+
+
+def test_settings_open_only_takes_known_pages(api):
+    opened = []
+    api.server.open_settings = opened.append
+    ok(api, "settings.open", page="資料")
+    assert opened == ["資料"] and not call(api, "settings.open", page="--debug")["ok"]
+
+
+def test_mcp_permission_changed_in_the_file_waits_for_confirmation(api):
+    sf, s = api.server.settings_file, api.server.settings
+    sf.guard = api.server.guard_mcp
+    sf.refresh(force=True)
+    sf._mtime = None
+    sf.refresh(force=True)  # first start: the current state is accepted
+    data = json.loads(sf.path.read_text(encoding="utf-8"))
+    sf.path.write_text(json.dumps({**data, "mcp_enabled": True, "mcp_read": True}), encoding="utf-8")
+    sf._mtime = None
+    sf.refresh(force=True)
+    assert not s.mcp_enabled and not s.mcp_read
+    assert ok(api, "settings.get")["mcp_pending"] == ["mcp_enabled", "mcp_read"]
+    ok(api, "settings.set", values={"font_size": 15})
+    assert not s.mcp_enabled  # changing something else is not a confirmation
+    ok(api, "settings.set", values={"mcp_enabled": True, "mcp_read": False})
+    assert s.mcp_enabled and not s.mcp_read and not api.server.mcp_pending
+    ok(api, "settings.set", values={"mcp_enabled": False})
+    sf.path.write_text(json.dumps({**data, "mcp_enabled": True}), encoding="utf-8")
+    sf._mtime = None
+    sf.refresh(force=True)
+    assert not s.mcp_enabled and api.server.mcp_pending == ["mcp_enabled"]
+
+
+# ---- Saving fails ----
+
+
+def _broken(store, monkeypatch):
+    """Fails at the very end of the transaction, after everything has been written."""
+    import monkime.store as st
+
+    def boom(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(st.time, "time", boom)
+
+
+def test_failed_save_keeps_everything_for_the_next_one(api, monkeypatch):
+    sh = api.shared
+    sh.user.history_on = True
+    sh.user._add(sh.user.uni, "猴子", 3.0)
+    sh.user.history_new.append({"time": 1e12, "app": "x", "items": [["uni", "猴子", "x", "", 3.0, 0]], "words": []})
+    sh.dirty = True
+    with monkeypatch.context() as m:
+        _broken(sh.store, m)
+        assert sh.maybe_save(force=True) is False
+    assert sh.dirty and sh.user.uni.dirty and sh.user.history_new
+    assert "猴子" not in sh.store.load().uni.data
+    assert sh.maybe_save(force=True) and not sh.dirty and not sh.user.history_new
+    assert "猴子" in sh.store.load().uni.data and len(sh.store.history()) == 1
+
+
+def test_undo_is_saved_together_with_its_mark(api, monkeypatch):
+    sh = api.shared
+    sh.user._add(sh.user.uni, "猴子", 3.0)
+    sh.user.history_new.append({"time": 1e12, "app": "code.exe", "items": [["uni", "猴子", "code.exe", "", 3.0, sh.user.clock]], "words": []})
+    sh.dirty = True
+    sh.maybe_save(force=True)
+    (e,) = sh.store.history()
+    real, calls = sh.store.save, []
+
+    def save(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("locked")
+        return real(*a, **k)
+
+    monkeypatch.setattr(sh.store, "save", save)
+    assert "還沒能寫進" in call(api, "history.undo", id=e["id"])["error"]
+    assert not sh.store.history()[0]["undone"] and "猴子" in sh.store.load().uni.data  # the file is still consistent
+    ok(api, "history.undo", id=e["id"])  # trying again only writes, it does not take back twice
+    assert sh.store.history()[0]["undone"] and not sh.store.load().uni.data.get("猴子")
+
+
+def test_text_is_committed_even_if_saving_or_learning_fails(api, monkeypatch):
+    from test_pime import ev, press, type_keys
+
+    from monkime.pime.keys import VK_RETURN
+
+    svc = api.server._new_service()
+    monkeypatch.setattr(api.shared.store, "save", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    api.shared.last_save = -1e9
+    type_keys(svc, "su3cl3")
+    assert press(svc, ev(VK_RETURN))[1]["commitString"] == "你好"
+    monkeypatch.setattr(api.shared.user, "observe_commit", lambda *a, **k: 1 / 0)
+    type_keys(svc, "su3cl3")
+    assert press(svc, ev(VK_RETURN))[1]["commitString"] == "你好"
+    type_keys(svc, "su3cl3")
+    assert svc.s.text == "你好"

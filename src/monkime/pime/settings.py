@@ -254,9 +254,10 @@ def apply(settings: Settings, data: dict) -> list[str]:
 
 
 class SettingsFile:
-    def __init__(self, path: Path, settings: Settings):
+    def __init__(self, path: Path, settings: Settings, guard=None):
         self.path = path
         self.settings = settings
+        self.guard = guard  # called with the settings after every read (Server.guard_mcp)
         self._mtime: float | None = None
         self._checked = 0.0
 
@@ -280,11 +281,17 @@ class SettingsFile:
             log.warning("Failed to read the settings file (%s); keeping the current settings: %s", self.path, e)
             return False
         skipped = apply(self.settings, data)
+        if self.guard is not None:
+            self.guard(self.settings)
         self.write_reference()
         if skipped:
             log.warning("These values in the settings file are unrecognized or malformed and were skipped: %s", ", ".join(skipped))
         log.info("Applied settings file %s", self.path)
         return True
+
+    def retry(self) -> None:
+        """Read the file again at the next check even if it has not changed."""
+        self._mtime = None
 
     def write_reference(self) -> None:
         """settings.reference.json: the complete current appearance parameters (copy any key you want to change into the style of settings.json)."""

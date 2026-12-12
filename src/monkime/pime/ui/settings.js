@@ -674,6 +674,14 @@ function bind() {
     const r = await api.set_mode(app, b.dataset.forget ? null : b.dataset.v);
     if (r.error) toast(r.error, true); else { S.modes = r.modes; renderModes(); }
   });
+  $("#mcp-ask").addEventListener("click", e => {
+    const v = e.target.dataset.v; if (!v) return;
+    for (const k of S.mcpPending) setValue(k, v === "yes");
+    S.mcpPending = [];
+    $("#mcp-ask").hidden = true;
+    $("#mcp-enabled").checked = S.values.mcp_enabled; $("#mcp-read").checked = S.values.mcp_read;
+    $("#mcp-read-row").classList.toggle("off", !S.values.mcp_enabled);
+  });
   $("#mcp-copy").addEventListener("click", () => navigator.clipboard.writeText($("#mcp-cmd").textContent).then(() => toast("已複製指令")));
   $("#projects").addEventListener("click", async e => {
     const p = e.target.dataset.rmproj; if (!p) return;
@@ -822,6 +830,9 @@ function fillForm() {
   renderSymbolCats();
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
+  const ask = S.mcpPending || [];
+  $("#mcp-ask").hidden = !ask.length;
+  $("#mcp-ask-text").textContent = `設定檔裡的「${ask.map(k => k === "mcp_read" ? "讀取學到的詞" : "允許 agent 呼叫輸入法").join("」「")}」被打開了，但不是從這個視窗改的，所以還沒有套用。如果不是你改的，請按「不要」。`;
   $("#typing-log").checked = v.typing_log && v.typing_log_asked;
   $("#ask-rating").checked = v.ask_rating;
   $("#mcp-read-row").classList.toggle("off", !v.mcp_enabled);

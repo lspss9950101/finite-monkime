@@ -166,7 +166,7 @@
           <label class="switch"><input type="checkbox" id="explain-candidates"><i></i></label>
         </div>
         <div class="row">
-          <div><b>自動學習常打的英文字</b><span>同一個英文字打過 3 次就記住，中文模式和英數模式都算：之後中文模式認得它，也能用 <kbd>Tab</kbd> 補完。英數模式只看純字母的字，按 <kbd>Enter</kbd> 或 <kbd>Tab</kbd> 結束的不算（可能是密碼），還沒記住的字不會存檔</span></div>
+          <div><b>自動學習常打的英文字</b><span>同一個英文字打過 3 次就記住，中文模式和英數模式都算：之後中文模式認得它，也能用 <kbd>Tab</kbd> 補完。英數模式為了不碰到密碼，只學程式裡看得到的純字母單字；密碼欄位、終端機（含 VS Code 這類有終端機的編輯器）不學</span></div>
           <label class="switch"><input type="checkbox" id="learn-en-words"><i></i></label>
         </div>
         <div class="row">
@@ -218,16 +218,21 @@
     <!-- Agent -->
     <section class="page" id="page-agent">
       <header class="head"><div><h1>Agent</h1><p class="lead">讓 Claude Code 等 agent 透過 MCP 教輸入法專案裡的用詞。預設關閉。</p></div></header>
+      <div class="ask-box" id="mcp-ask" hidden>
+        <div><b>有程式想開啟 agent 的權限</b><span id="mcp-ask-text"></span></div>
+        <div class="actions"><button class="btn ghost" data-v="yes">允許</button><button class="btn primary" data-v="no">不要</button></div>
+      </div>
       <div class="rows">
         <div class="row">
           <div><b>允許 agent 呼叫輸入法</b><span>只開放低風險的寫入：加入專案用詞</span></div>
           <label class="switch"><input type="checkbox" id="mcp-enabled"><i></i></label>
         </div>
         <div class="row sub" id="mcp-read-row">
-          <div><b>也允許讀取學到的詞</b><span>這是你的打字習慣，屬於隱私。這個開關管的是 MCP 工具；在這台電腦上能執行程式的 agent 有辦法繞過</span></div>
+          <div><b>也允許讀取學到的詞</b><span>這是你的打字習慣，屬於隱私</span></div>
           <label class="switch"><input type="checkbox" id="mcp-read"><i></i></label>
         </div>
       </div>
+      <p class="note">這兩個開關管的是和輸入法的連線：沒打開時，agent 不能透過連線加詞或讀詞；匯出、清空、改設定只有這個視窗能做。但它們擋不住直接讀寫檔案：能用你的帳號執行程式的 agent，本來就讀得到你的資料夾。要擋的話，請在 agent 那邊限制它能存取的資料夾。</p>
       <h3 class="sec">加到 Claude Code<span>執行一次就好；之後每個專案的 agent 都能用</span></h3>
       <div class="cmd"><code id="mcp-cmd"></code><button class="btn ghost small" id="mcp-copy">複製</button></div>
       <div class="can">

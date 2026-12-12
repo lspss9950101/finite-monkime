@@ -56,11 +56,17 @@ class Backend:
         self.modes_path = modes_path
         self.online = False
         self.info = ""
+        self.mcp_pending: list[str] = []
         self.check()
 
     def check(self) -> bool:
         try:
             r = pipe.call("ping")
+            try:
+                pipe.call("modes.list")
+            except RuntimeError:  # the input method was restarted after this window was opened
+                self.online, self.info = False, "輸入法重新啟動過，請把這個視窗關掉再開一次。現在只能改基本設定"
+                return False
             self.online, self.info = True, f"已連線到輸入法（版本 {r['version']}，行程 {r['pid']}）"
         except pipe.BackendNotRunning:
             self.online, self.info = False, "輸入法沒在跑：可以改設定與中英模式（存進檔案，下次啟動套用），其他功能要先用一下輸入法"
@@ -80,6 +86,7 @@ class Backend:
         if self.online:
             try:
                 r = self.call("settings.get")
+                self.mcp_pending = r.get("mcp_pending", [])
                 return r["values"], r["defaults"]
             except Exception:
                 self.online = False
@@ -140,7 +147,7 @@ class JsApi:
         return {
             "online": b.online, "info": b.info, "values": values, "defaults": defaults,
             "style": self.preview_style(values), "modes": b.get_modes(), "progress": self.progress(),
-            "dataDir": str(data_dir()),
+            "dataDir": str(data_dir()), "mcpPending": b.mcp_pending,
             "symbolCategories": [[k, name, ex] for k, (name, ex) in CATEGORIES.items()],
             "typoKinds": [[k, name, ex] for k, (name, ex) in TYPO_KINDS.items()],
             "fuzzyPairs": [a + b for a, b in FUZZY_PAIRS],
@@ -492,9 +499,18 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=TITLE)
     ap.add_argument("--page", default="", help="一開始顯示的頁面（例：教學、外觀）")
     ap.add_argument("--debug", action="store_true", help="開 WebView2 的開發者工具")
+    ap.add_argument("--from-backend", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if focus_existing():
         return
+    if not args.from_backend and not args.debug:  # the backend only trusts windows it started itself (Server.trusts)
+        try:
+            if sys.platform == "win32":
+                ctypes.windll.user32.AllowSetForegroundWindow(-1)  # the user clicked us; pass the right to come to the front on to the new window
+            pipe.call("settings.open", page=args.page)
+            return
+        except (OSError, RuntimeError):  # not running: open with the functions that work on the files
+            pass
     if sys.platform == "win32":  # its own taskbar button (not mixed with other Python programs; uses its own icon)
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FiniteMonkime.Settings")
     try:

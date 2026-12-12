@@ -102,16 +102,19 @@ def _service(engine, **settings):
     srv = Server(shared, settings=Settings(**settings))
     svc = srv._new_service()
     svc.app_lookup = lambda: "x.exe"
+    svc.shown = ""  # what the document shows before the caret
     return svc, shared.user
 
 
-def _english(svc, text: str):
+def _english(svc, text: str, hidden: bool = False):
     from test_pime import char_ev
 
     from monkime.pime.keys import KeyEvent
 
     for c in text:
+        svc._before = svc.shown if not c.isalnum() else None
         svc._english_key(KeyEvent.from_msg(char_ev(c)))
+        svc.shown += c if not hidden else ""
 
 
 def test_learned_without_asking_in_chinese_mode(engine):
@@ -160,3 +163,28 @@ def test_english_mode_setting_off(engine):
     svc, user = _service(engine, learn_en_words=False)
     _english(svc, "zorbex " * 5)
     assert not user.en_words
+
+
+def test_english_mode_needs_text_that_can_be_read_back(engine):
+    svc, user = _service(engine)
+    _english(svc, "sunshine!42 " * 4, hidden=True)  # a prompt that does not show what is typed
+    assert not user.en_words and not svc.s.user.word_ask.get("seen")
+    _english(svc, "zorbex " * 2)
+    svc.app_lookup = lambda: "windowsterminal.exe"
+    _english(svc, "zorbex " * 4)
+    assert not user.en_words
+
+
+def test_caret_moved_forgets_the_word(engine):
+    from test_pime import char_ev, ev
+
+    from monkime.pime.keys import VK_TAB
+
+    svc, _ = _service(engine)
+    svc.english = True
+    for c in "teh":
+        svc.handle({"method": "filterKeyDown", **char_ev(c)})
+    assert svc.spell.fix == "the"
+    assert svc.handle({"method": "filterKeyDown", **ev(VK_TAB)})["return"]
+    reply = svc.handle({"method": "filterKeyDown", **ev(VK_TAB), "caretMoved": True})
+    assert not reply["return"] and reply["spellHint"] == "" and svc.spell.word == ""

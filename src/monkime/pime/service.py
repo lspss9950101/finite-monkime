@@ -56,6 +56,12 @@ from .keys import (
     KeyEvent,
 )
 
+# Programs with a terminal (the same list as isTerminalProgram in the DLL), and others whose window is one
+TERMINALS = frozenset({
+    "windowsterminal.exe", "conhost.exe", "openconsole.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "mintty.exe", "alacritty.exe",
+    "wezterm-gui.exe", "code.exe", "cursor.exe", "windsurf.exe", "putty.exe", "kitty.exe", "hyper.exe", "tabby.exe", "securecrt.exe",
+    "mobaxterm.exe", "wsl.exe", "ssh.exe",
+})
 log = logging.getLogger("monkime.pime")
 
 # Bopomofo keys (Dachen): symbol keys and tone keys (space counts only while composing)
@@ -128,6 +134,8 @@ class MonkimeService:
         self.on_answer: Callable | None = None
         self.on_english_word: Callable[[str], None] | None = None  # a word finished in English mode
         self._watch = WordWatch()
+        self._before: str | None = None  # document text before the caret, if the program shows it (only sent with keys that can end a word)
+        self.open_settings: Callable[[str], None] | None = None  # Server.open_settings
         self.on_words: Callable[[list[str]], None] | None = None  # committed English segments (to ask whether to remember a word not seen before)
 
     # ---- PIME protocol ----
@@ -138,6 +146,12 @@ class MonkimeService:
         ret = None
         success = True
         if method == "filterKeyDown":
+            if msg.get("caretMoved"):  # mouse click, another window, a pause in a terminal, a password field: what was typed may not be before the caret any more
+                self._watch.reset()
+                self.spell.reset()
+                if not self.composing:
+                    self.s.left_position()
+            self._before = msg.get("textBefore")
             ret = self.filter_key_down(KeyEvent.from_msg(msg))
         elif method == "onKeyDown":
             if not self.composing and isinstance(msg.get("textBefore"), str) and isinstance(msg.get("textAfter"), str):
@@ -170,7 +184,8 @@ class MonkimeService:
             if cid == 1 and not self.composing:
                 self._toggle_english(notify=False)
             elif cid in MENU_PAGES:
-                self.open_settings(MENU_PAGES[cid])
+                if self.open_settings is not None:
+                    self.open_settings(MENU_PAGES[cid])
         elif method == "onMenu":
             # right-click on the taskbar Chinese/English icon: the menu
             ret = [
@@ -197,21 +212,6 @@ class MonkimeService:
         reply["success"] = success
         reply["seqNum"] = msg.get("seqNum", 0)
         return reply
-
-    @staticmethod
-    def open_settings(page: str = "") -> None:
-        """Open the settings window (in another process; if it is already open, bring it to the front). Uses pythonw so no console window appears."""
-        import subprocess
-        import sys
-
-        exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-        if not os.path.exists(exe):
-            exe = sys.executable
-        args = [exe, "-m", "monkime.pime.settings_ui"] + (["--page", page] if page else [])
-        try:
-            subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
-        except OSError:
-            log.exception("Could not open the settings window")
 
     def _refresh_projects(self) -> None:
         """The current project: words added only for a project are valid only here (learning.UserModel.visible). Looked up once when composition starts and when switching back to this program."""
@@ -323,9 +323,16 @@ class MonkimeService:
     def _english_key(self, ev: KeyEvent) -> bool:
         if self.cfg.learn_en_words and self.on_english_word is not None:
             word = self._watch.feed(ev)
-            if word:
+            if word and self._ordinary_text(word):
                 self.on_english_word(word)
         return self._english_spelling(ev)
+
+    def _ordinary_text(self, word: str) -> bool:
+        """Only words that can be read back from the document are learned: a prompt that hides what is typed (passwords) never shows them.
+        Terminals are left out altogether: some show a text box of their own that holds even hidden input."""
+        if self.app_lookup is not None and self.app_lookup() in TERMINALS:
+            return False
+        return isinstance(self._before, str) and self._before.endswith(word)
 
     def _english_spelling(self, ev: KeyEvent) -> bool:
         """English mode: keys go to the program; this only watches the current word, and when there is a correction it eats Tab (replaced in on_key_down)."""
@@ -539,16 +546,24 @@ class MonkimeService:
             return
         self._note_ignored_fixes()
         words = [seg.text for seg in self.s.segments() if seg.kind == "en"]
-        text = self.s.commit(learn_phrase=learn_phrase)
+        text = self.s.text
+        try:
+            text = self.s.commit(learn_phrase=learn_phrase)
+        except Exception:  # learning or logging failed: the text still goes to the program
+            log.exception("Learning from a commit failed")
+            self.s.reset()
         self._reply["commitString"] = text
         self._just_committed = True
         self.page = 0
         if learn_phrase:
             self._message(f"已加入「{text}」")
-        if self.on_commit is not None:
-            self.on_commit()
-        if words and self.on_words is not None:
-            self.on_words(words)
+        try:
+            if self.on_commit is not None:
+                self.on_commit()
+            if words and self.on_words is not None:
+                self.on_words(words)
+        except Exception:
+            log.exception("Follow-up of a commit failed")
 
     # ---- spelling hints during composition ----
 

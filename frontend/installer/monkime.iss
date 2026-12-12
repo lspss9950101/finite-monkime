@@ -73,6 +73,8 @@ Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pi
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keyboard.ps1"" -Remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveKeyboard"
+; learning data not yet written (at most the last seconds)
+Filename: "{app}\monkime\python\python.exe"; Parameters: "-X utf8 -m monkime.pipe data.flush"; WorkingDir: "{app}\monkime"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "FlushBackend"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM PIMELauncher.exe"; Flags: runhidden waituntilterminated; RunOnceId: "StopLauncher"
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -Command ""Get-Process python,pythonw -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' } | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopBackend"
 
@@ -80,6 +82,11 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 Type: filesandordirs; Name: "{app}\monkime\app\src\monkime\__pycache__"
 
 [Code]
+var
+  { the DLLs of the installed version, moved aside during an update; put back if the installation does not finish }
+  OldX64, OldX86: String;
+  Installed: Boolean;
+
 function OfficialPimeUninstaller(var Dir: String): String;
 var
   Key: String;
@@ -96,20 +103,12 @@ begin
     Dir := ExtractFileDir(Result);
 end;
 
-{ Removes the official PIME after asking (a silent install does not remove it: it stops with a message). Result: '' or why the installation cannot go on }
-function RemoveOfficialPime(): String;
+{ Removes the official PIME (the user has agreed). Result: '' or why the installation cannot go on }
+function RemoveOfficialPime(const Uninstaller, Dir: String): String;
 var
-  Uninstaller, Dir: String;
   Code: Integer;
 begin
   Result := '';
-  Uninstaller := OfficialPimeUninstaller(Dir);
-  if Uninstaller = '' then
-    Exit;
-  if SuppressibleMsgBox(CustomMessage('PimeFound'), mbConfirmation, MB_YESNO, IDNO) <> IDYES then begin
-    Result := CustomMessage('PimeKept');
-    Exit;
-  end;
   { NSIS uninstaller: _?= makes it run in place and wait for it to finish }
   Exec(Uninstaller, '/S _?=' + Dir, '', SW_HIDE, ewWaitUntilTerminated, Code);
   { run in place it does not delete itself: it failed if the registration is still there }
@@ -135,19 +134,26 @@ end;
 procedure StopRunning();
 var
   Code: Integer;
+  Python: String;
 begin
+  { let the backend write what it has learned; it only answers the user it belongs to. Gives up by itself if there is no answer }
+  Python := ExpandConstant('{app}\monkime\python\python.exe');
+  if FileExists(Python) then
+    ExecAsOriginalUser(Python, '-X utf8 -m monkime.pipe data.flush', ExpandConstant('{app}\monkime'), SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM PIMELauncher.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -Command "Get-Process python,pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' +
     ExpandConstant('{app}') + '\*'' } | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
-{ update: the old DLL is loaded by programs still open, so it cannot be overwritten but can be renamed; the new one is installed as usual and the old one is deleted later }
-procedure SetAsideDll(const Arch: String);
+{ update: the old DLL is loaded by programs still open, so it cannot be overwritten but can be renamed; the new one is installed as usual and the old one is deleted later.
+  Result: where the old one is now, or '' }
+function SetAsideDll(const Arch: String): String;
 var
   Dll: String;
   Found: TFindRec;
 begin
+  Result := '';
   Dll := ExpandConstant('{app}\') + Arch + '\PIMETextService.dll';
   { old DLL left by the last update: deleted if no program loads it }
   if FindFirst(Dll + '.old-*', Found) then begin
@@ -159,22 +165,80 @@ begin
       FindClose(Found);
     end;
   end;
-  if FileExists(Dll) and not DeleteFile(Dll) then
-    RenameFile(Dll, Dll + '.old-' + GetDateTimeString('yyyymmddhhnnss', #0, #0));
+  if FileExists(Dll) then begin
+    Result := Dll + '.old-' + GetDateTimeString('yyyymmddhhnnss', #0, #0);
+    if not RenameFile(Dll, Result) then
+      Result := '';
+  end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ the installation failed or was cancelled after the old DLL was moved: without it no program could type. A cancelled installation also unregisters, so register again }
+procedure PutBackDll(const Arch, Old: String; Is64: Boolean);
+var
+  Dll: String;
 begin
-  Result := RemoveOfficialPime();
-  if Result <> '' then
+  if (Old = '') or not FileExists(Old) then
     Exit;
+  Dll := ExpandConstant('{app}\') + Arch + '\PIMETextService.dll';
+  if FileExists(Dll) and not DeleteFile(Dll) then
+    RenameFile(Dll, Dll + '.old-' + GetDateTimeString('yyyymmddhhnnss', #0, #0) + '-new');
+  if not RenameFile(Old, Dll) then
+    CopyFile(Old, Dll, False);
+  try
+    RegisterServer(Is64, Dll, False);
+  except
+    Log('Registering the previous DLL failed: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then begin
+    Installed := True;
+    if OldX64 <> '' then
+      DeleteFile(OldX64);  { stays if a program still uses it; the next update deletes it }
+    if OldX86 <> '' then
+      DeleteFile(OldX86);
+  end;
+end;
+
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+begin
+  if Installed or ((OldX64 = '') and (OldX86 = '')) then
+    Exit;
+  Log('The installation did not finish; putting the previous version''s DLLs back');
+  PutBackDll('x64', OldX64, True);
+  PutBackDll('x86', OldX86, False);
+  if FileExists(ExpandConstant('{app}\PIMELauncher.exe')) then begin
+    RegWriteStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'finite-monkime', '"' + ExpandConstant('{app}\PIMELauncher.exe') + '"');
+    ExecAsOriginalUser(ExpandConstant('{win}\explorer.exe'), '"' + ExpandConstant('{app}\PIMELauncher.exe') + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+  end;
+end;
+
+{ all questions come first: whoever answers no keeps everything as it was. A silent install does not remove the official PIME: it stops with a message }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Uninstaller, Dir: String;
+begin
+  Result := '';
+  Uninstaller := OfficialPimeUninstaller(Dir);
+  if (Uninstaller <> '') and (SuppressibleMsgBox(CustomMessage('PimeFound'), mbConfirmation, MB_YESNO, IDNO) <> IDYES) then begin
+    Result := CustomMessage('PimeKept');
+    Exit;
+  end;
   if OtherUsersTyping() and (SuppressibleMsgBox(CustomMessage('OtherUsers'), mbConfirmation, MB_YESNO, IDYES) <> IDYES) then begin
     Result := CustomMessage('OtherUsersKept');
     Exit;
   end;
+  if Uninstaller <> '' then
+    Result := RemoveOfficialPime(Uninstaller, Dir);
+  if Result <> '' then
+    Exit;
   StopRunning();
-  SetAsideDll('x64');
-  SetAsideDll('x86');
+  OldX64 := SetAsideDll('x64');
+  OldX86 := SetAsideDll('x86');
 end;
 
 { uninstalling does not require a reboot: a DLL that open programs load cannot be deleted but can be renamed. A copy that nobody loads is put in place,

@@ -119,10 +119,13 @@ class UserStore:
 
     # ---- Saving ----
 
-    def save(self, m: UserModel, full: bool = False) -> int:
-        """Write the changed cells (full=True rewrites all of them, used for migration and import); returns the number of keys written."""
+    def save(self, m: UserModel, full: bool = False, undone=()) -> int:
+        """Write the changed cells (full=True rewrites all of them, used for migration and import); returns the number of keys written.
+        undone: ids of history entries that were taken back, marked together with the counts. Everything is one transaction; what is pending in
+        memory is only forgotten after it succeeded, so a failed save (disk full, locked) can be repeated."""
         db = self._open()
         written = 0
+        history = list(m.history_new)
         with db:  # transaction
             if full:
                 db.execute("DELETE FROM cells")
@@ -136,7 +139,6 @@ class UserStore:
                     rows = [(name, sk, s[0], s[1], c[0], c[1]) for s, c in table.data.get(k, {}).items()]
                     db.executemany("INSERT INTO cells VALUES (?, ?, ?, ?, ?, ?)", rows)
                 written += len(keys)
-                table.dirty.clear()
             meta = {
                 "schema": SCHEMA_VERSION,
                 "clock": m.clock,
@@ -156,17 +158,33 @@ class UserStore:
                 "INSERT OR REPLACE INTO meta VALUES (?, ?)",
                 [(k, json.dumps(v, ensure_ascii=False)) for k, v in meta.items()],
             )
-            if m.history_new:
+            if history:
                 db.executemany(
                     "INSERT INTO history (time, app, items, words) VALUES (?, ?, ?, ?)",
                     [(e["time"], e["app"], json.dumps(e["items"], ensure_ascii=False),
-                      json.dumps(e["words"], ensure_ascii=False)) for e in m.history_new],
+                      json.dumps(e["words"], ensure_ascii=False)) for e in history],
                 )
-                m.history_new = []
+            db.executemany("UPDATE history SET undone = 1 WHERE id = ?", [(i,) for i in undone])
             from .history import KEEP_DAYS
 
             db.execute("DELETE FROM history WHERE time < ?", (time.time() - KEEP_DAYS * 86400,))
+        for name in TABLE_NAMES:
+            getattr(m, name).dirty.clear()
+        del m.history_new[: len(history)]
         return written
+
+    # ---- Small values kept next to the learning data (not part of the user model) ----
+
+    def get_note(self, name: str):
+        try:
+            row = self._open().execute("SELECT value FROM meta WHERE name = ?", ("note:" + name,)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        return json.loads(row[0]) if row else None
+
+    def set_note(self, name: str, value) -> None:
+        with self._open() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("note:" + name, json.dumps(value)))
 
     # ---- Learning history (history.py) ----
 
@@ -183,10 +201,6 @@ class UserStore:
 
     def history_entry(self, entry_id: int) -> dict | None:
         return next((e for e in self.history(limit=1_000_000) if e["id"] == entry_id), None)
-
-    def history_mark_undone(self, entry_id: int) -> None:
-        with self._open() as db:
-            db.execute("UPDATE history SET undone = 1 WHERE id = ?", (entry_id,))
 
     def history_clear(self) -> None:
         with self._open() as db:

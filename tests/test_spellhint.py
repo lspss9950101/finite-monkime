@@ -125,7 +125,7 @@ def test_dll_kind(tmp_path):
 
 def test_tray_menu_opens_settings(svc, monkeypatch):
     opened = []
-    monkeypatch.setattr(type(svc), "open_settings", staticmethod(lambda page="": opened.append(page)))
+    svc.open_settings = opened.append
     r = svc.handle({"method": "onMenu", "id": "windows-mode-icon"})
     items = {i.get("text"): i.get("id") for i in r["return"]}
     assert "設定… (&S)" in items

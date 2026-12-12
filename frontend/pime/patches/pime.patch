@@ -141,7 +141,7 @@ index 887bab4..cfcf3de 100644
      server.run().await;
  }
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..3af922b 100644
+index 8b4e4a7..2afc3ff 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,6 +25,9 @@
@@ -328,7 +328,27 @@ index 8b4e4a7..3af922b 100644
  	return false;
  }
  
-@@ -458,6 +591,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+@@ -435,13 +568,18 @@ void Client::onDeactivate() {
+ 	}
+ }
+ 
+-bool Client::filterKeyDown(Ime::KeyEvent& keyEvent) {
++bool Client::filterKeyDown(Ime::KeyEvent& keyEvent, const std::wstring* textBefore) {
+ 	if (!ensureConnected()) {
+ 		return false;
+ 	}
+ 
+ 	json req = createRpcRequest("filterKeyDown");
+ 	addKeyEventToRpcRequest(req, keyEvent);
++	// finite-monkime
++	if (textBefore != nullptr)
++		req["textBefore"] = utf16ToUtf8(textBefore->c_str());
++	if (textService_->takeCaretMoved())
++		req["caretMoved"] = true;
+ 
+ 	json ret;
+ 	callRpcMethod(req, ret);
+@@ -458,6 +596,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
  
  	json req = createRpcRequest("onKeyDown");
  	addKeyEventToRpcRequest(req, keyEvent);
@@ -343,7 +363,7 @@ index 8b4e4a7..3af922b 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -697,8 +838,12 @@ void Client::startAsyncConnect() {
+@@ -697,8 +843,12 @@ void Client::startAsyncConnect() {
  	}
  
  	state_ = State::Connecting;
@@ -356,7 +376,7 @@ index 8b4e4a7..3af922b 100644
  	initReq["id"] = guid_.c_str();  // language profile guid
  	initReq["isWindows8Above"] = ::IsWindows8OrGreater();
  	initReq["isMetroApp"] = textService_->isMetroApp();
-@@ -714,6 +859,7 @@ void Client::startAsyncConnect() {
+@@ -714,6 +864,7 @@ void Client::startAsyncConnect() {
  			// Mark Ready before handling init response so any compartment updates
  			// or callbacks check ensureConnected() successfully:
  			state_ = State::Ready;
@@ -364,7 +384,7 @@ index 8b4e4a7..3af922b 100644
  			handleRpcResponse(initResp);
  
  			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
-@@ -772,6 +918,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
+@@ -772,6 +923,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
  		state_ = State::Disconnected;
  		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
  		if (methodName != "onDeactivate" && isActivated_) {
@@ -373,17 +393,21 @@ index 8b4e4a7..3af922b 100644
  		}
  	}
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
-index feb9813..b6fdd3a 100644
+index feb9813..ef0402a 100644
 --- a/PIMETextService/PIMEClient.h
 +++ b/PIMETextService/PIMEClient.h
-@@ -65,6 +65,7 @@ public:
+@@ -65,9 +65,10 @@ public:
  
  	// handlers for the text service
  	void onActivate();
 +	void setConnectReason(const char* reason) { connectReason_ = reason; } // finite-monkime
  	void onDeactivate();
  
- 	bool filterKeyDown(Ime::KeyEvent& keyEvent);
+-	bool filterKeyDown(Ime::KeyEvent& keyEvent);
++	bool filterKeyDown(Ime::KeyEvent& keyEvent, const std::wstring* textBefore = nullptr);
+ 	bool onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session);
+ 
+ 	bool filterKeyUp(Ime::KeyEvent& keyEvent);
 @@ -98,6 +99,9 @@ private:
  
  	static constexpr int kDefaultRpcTimeoutMs = 2000;
@@ -572,38 +596,69 @@ index f76ff73..6a4ab55 100644
  	return Ime::LangBarButton::OnClick(click, pt, prcArea);
  }
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..f82b4c6 100644
+index 4ac7637..a144cd3 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
-@@ -17,7 +17,9 @@
+@@ -17,7 +17,11 @@
  //	Boston, MA  02110-1301, USA.
  //
  
 +#include <vector>
++#include <cwctype>
++#include <InputScope.h>
  #include "PIMETextService.h"
 +#include "libIME2/src/DrawUtils.h"
  #include <assert.h>
  #include <string>
  #include <libIME2/src/ComPtr.h>
-@@ -32,6 +34,9 @@ using namespace std;
+@@ -32,6 +36,29 @@ using namespace std;
  
  namespace PIME {
  
 +// finite-monkime: marks the keystrokes typed by typeOver, so they do not come back as the user's
 +static const ULONG_PTR kInjectedTag = 0x4D4B494D; // "MKIM"
 +
++// Programs with a terminal. Elsewhere unreadable text means we do not know what precedes the caret,
++// and blind backspaces could delete the user's text.
++static bool isTerminalProgram() {
++	static const bool result = [] {
++		wchar_t path[MAX_PATH] = {};
++		const DWORD len = ::GetModuleFileNameW(NULL, path, MAX_PATH);
++		if (len == 0 || len >= MAX_PATH)
++			return false;
++		const wchar_t* slash = wcsrchr(path, L'\\');
++		const wchar_t* name = slash ? slash + 1 : path;
++		for (const wchar_t* known : { L"WindowsTerminal.exe", L"conhost.exe", L"OpenConsole.exe", L"cmd.exe", L"powershell.exe",
++			L"pwsh.exe", L"mintty.exe", L"alacritty.exe", L"wezterm-gui.exe", L"Code.exe", L"Cursor.exe", L"Windsurf.exe" }) {
++			if (_wcsicmp(name, known) == 0)
++				return true;
++		}
++		return false;
++	}();
++	return result;
++}
++
  TextService::TextService(ImeModule* module):
  	Ime::TextService(module),
  	client_(nullptr),
-@@ -76,6 +81,7 @@ void TextService::onActivate() {
+@@ -51,6 +78,7 @@ TextService::TextService(ImeModule* module):
+ }
+ 
+ TextService::~TextService(void) {
++	stopWatchingCaret();
+ 	if (client_) {
+ 		closeClient();
+ 	}
+@@ -76,6 +104,8 @@ void TextService::onActivate() {
  
  // virtual
  void TextService::onDeactivate() {
 +	hideSpellHint();
++	stopWatchingCaret();
  	if(client_) {
  		closeClient();
  	}
-@@ -89,7 +95,9 @@ void TextService::onFocus() {
+@@ -89,9 +119,138 @@ void TextService::onFocus() {
  bool TextService::filterKeyDown(Ime::KeyEvent& keyEvent) {
  	// if (keyEvent.isKeyToggled(VK_CAPITAL))
  	//	return true;
@@ -612,9 +667,148 @@ index 4ac7637..f82b4c6 100644
 +		return false;
 +	if(!client_ && !restoreClient())
  		return false;
- 	return client_->filterKeyDown(keyEvent);
+-	return client_->filterKeyDown(keyEvent);
++	// finite-monkime: passwords: the key never reaches the backend. Keys that can end a word bring the text before the caret
++	// along, so the backend can tell ordinary text from a prompt that hides what is typed.
++	if (!isComposing()) {
++		const UINT ch = keyEvent.charCode();
++		const bool endsWord = ch >= 0x20 && ch < 0x7F && !::iswalnum(static_cast<wint_t>(ch));
++		const FieldInfo field = inspectField(endsWord);
++		if (field.password) {
++			caretMoved_ = true;
++			hideSpellHint();
++			stopWatchingCaret();
++			inPassword_ = true;
++			return false;
++		}
++		inPassword_ = false;
++		if (isTerminalProgram())
++			watchCaret();
++		return client_->filterKeyDown(keyEvent, field.readable ? &field.before : nullptr);
++	}
++	return client_->filterKeyDown(keyEvent, nullptr);
++}
++
++static const ULONGLONG kCaretPauseMs = 5000;
++static thread_local TextService* caretWatcher = nullptr;
++
++void TextService::watchCaret() {
++	const ULONGLONG now = ::GetTickCount64();
++	const HWND window = ::GetForegroundWindow();
++	if (lastKeyTime_ != 0 && (now - lastKeyTime_ > kCaretPauseMs || window != lastKeyWindow_))
++		caretMoved_ = true;
++	lastKeyTime_ = now;
++	lastKeyWindow_ = window;
++	if (caretTimer_ == 0) {
++		caretWatcher = this;
++		for (int button : { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON })
++			::GetAsyncKeyState(button); // forget clicks from before
++		caretTimer_ = ::SetTimer(NULL, 0, 50, onCaretTimer);
++	}
++}
++
++void TextService::stopWatchingCaret() {
++	if (caretTimer_ != 0) {
++		::KillTimer(NULL, caretTimer_);
++		caretTimer_ = 0;
++	}
++	if (caretWatcher == this)
++		caretWatcher = nullptr;
++}
++
++// static
++void CALLBACK TextService::onCaretTimer(HWND, UINT, UINT_PTR id, DWORD) {
++	TextService* self = caretWatcher;
++	if (self == nullptr || self->caretTimer_ != id) {
++		::KillTimer(NULL, id);
++		return;
++	}
++	const bool clicked = ((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON) | ::GetAsyncKeyState(VK_MBUTTON)) & 0x8001) != 0;
++	if (clicked || ::GetForegroundWindow() != self->lastKeyWindow_ || ::GetTickCount64() - self->lastKeyTime_ > kCaretPauseMs) {
++		self->caretMoved_ = true;
++		self->hideSpellHint();
++		self->stopWatchingCaret();
++	}
++}
++
++// {1713dd5a-68e7-4a5b-9af6-592a595c778d}: GUID_PROP_INPUTSCOPE
++static const GUID kPropInputScope = { 0x1713dd5a, 0x68e7, 0x4a5b, { 0x9a, 0xf6, 0x59, 0x2a, 0x59, 0x5c, 0x77, 0x8d } };
++
++static bool isPasswordScope(ITfContext* context, TfEditCookie cookie, ITfRange* range) {
++	Ime::ComPtr<ITfReadOnlyProperty> prop;
++	if (context->GetAppProperty(kPropInputScope, &prop) != S_OK || !prop)
++		return false;
++	VARIANT value;
++	::VariantInit(&value);
++	bool password = false;
++	if (prop->GetValue(cookie, range, &value) == S_OK && value.vt == VT_UNKNOWN && value.punkVal != nullptr) {
++		Ime::ComPtr<ITfInputScope> scope;
++		if (value.punkVal->QueryInterface(__uuidof(ITfInputScope), (void**)&scope) == S_OK && scope) {
++			InputScope* list = nullptr;
++			UINT count = 0;
++			if (scope->GetInputScopes(&list, &count) == S_OK && list != nullptr) {
++				for (UINT i = 0; i < count; ++i) {
++					// IS_PASSWORD; IS_NUMERIC_PASSWORD .. IS_ALPHANUMERIC_PIN_SET (63-66, not in every SDK)
++					const int s = static_cast<int>(list[i]);
++					if (s == 31 || (s >= 63 && s <= 66))
++						password = true;
++				}
++				::CoTaskMemFree(list);
++			}
++		}
++	}
++	::VariantClear(&value);
++	return password;
++}
++
++TextService::FieldInfo TextService::inspectField(bool readText) {
++	FieldInfo info;
++	// classic edit controls do not set an input scope
++	const HWND focus = ::GetFocus();
++	wchar_t name[64] = {};
++	if (focus != nullptr && ::GetClassNameW(focus, name, 64) > 0) {
++		_wcslwr_s(name);
++		if (wcsstr(name, L"edit") != nullptr && (::GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD) != 0) {
++			info.password = true;
++			return info;
++		}
++	}
++	Ime::ComPtr<ITfDocumentMgr> doc;
++	if (!threadMgr() || threadMgr()->GetFocus(&doc) != S_OK || !doc)
++		return info;
++	Ime::ComPtr<ITfContext> context;
++	if (doc->GetTop(&context) != S_OK || !context)
++		return info;
++	auto session = Ime::ComPtr<Ime::EditSession>::make(context,
++		[&](Ime::EditSession* session, TfEditCookie cookie) {
++			TF_SELECTION selection;
++			ULONG count = 0;
++			if (session->context()->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1)
++				return;
++			auto range = Ime::ComPtr<ITfRange>::takeover(std::move(selection.range));
++			info.password = isPasswordScope(session->context(), cookie, range);
++			if (readText && !info.password) {
++				std::wstring after;
++				info.readable = textAroundCaret(session, info.before, after);
++			}
++		});
++	// synchronous only: the lambda refers to this stack frame
++	HRESULT result;
++	context->RequestEditSession(clientId(), session, TF_ES_SYNC | TF_ES_READ, &result);
++	return info;
  }
-@@ -213,6 +221,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
+ 
+ // virtual
+@@ -105,7 +264,7 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
+ 
+ // virtual
+ bool TextService::filterKeyUp(Ime::KeyEvent& keyEvent) {
+-	if(!client_)
++	if(!client_ || inPassword_) // finite-monkime
+ 		return false;
+ 	return client_->filterKeyUp(keyEvent);
+ }
+@@ -213,6 +372,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
  	client_->onActivate();
  }
  
@@ -639,7 +833,7 @@ index 4ac7637..f82b4c6 100644
  void TextService::onLangProfileDeactivated(REFIID lang) {
  	closeClient();
  }
-@@ -279,8 +305,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -279,8 +456,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -653,7 +847,7 @@ index 4ac7637..f82b4c6 100644
          }
      }
  }
-@@ -327,6 +356,184 @@ void TextService::hideCandidates() {
+@@ -327,6 +507,164 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -720,26 +914,6 @@ index 4ac7637..f82b4c6 100644
 +		spellWindow_->Show(FALSE);
 +		spellWindow_ = nullptr;
 +	}
-+}
-+
-+// Programs with a terminal. Elsewhere unreadable text means we do not know what precedes the caret,
-+// and blind backspaces could delete the user's text.
-+static bool isTerminalProgram() {
-+	static const bool result = [] {
-+		wchar_t path[MAX_PATH] = {};
-+		const DWORD len = ::GetModuleFileNameW(NULL, path, MAX_PATH);
-+		if (len == 0 || len >= MAX_PATH)
-+			return false;
-+		const wchar_t* slash = wcsrchr(path, L'\\');
-+		const wchar_t* name = slash ? slash + 1 : path;
-+		for (const wchar_t* known : { L"WindowsTerminal.exe", L"conhost.exe", L"OpenConsole.exe", L"cmd.exe", L"powershell.exe",
-+			L"pwsh.exe", L"mintty.exe", L"alacritty.exe", L"wezterm-gui.exe", L"Code.exe", L"Cursor.exe", L"Windsurf.exe" }) {
-+			if (_wcsicmp(name, known) == 0)
-+				return true;
-+		}
-+		return false;
-+	}();
-+	return result;
 +}
 +
 +// Programs that do not let us read the text before the caret (terminals): type it, i.e. backspace over the part
@@ -839,10 +1013,10 @@ index 4ac7637..f82b4c6 100644
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..54fcd37 100644
+index 557efba..7293ab3 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
-@@ -139,6 +139,14 @@ public:
+@@ -139,6 +139,15 @@ public:
      void updateMessageWindow(Ime::EditSession* session);
  	void hideMessage();
  
@@ -852,12 +1026,13 @@ index 557efba..54fcd37 100644
 +	// finite-monkime: replaces expect by text, only if exactly expect precedes the caret; returns whether it did
 +	bool replaceBeforeCaret(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text);
 +	// finite-monkime: a few characters on both sides of the caret (or selection); false if the program does not tell
++	bool takeCaretMoved() { const bool moved = caretMoved_; caretMoved_ = false; return moved; }
 +	bool textAroundCaret(Ime::EditSession* session, std::wstring& before, std::wstring& after);
 +
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,6 +165,7 @@ private:
+@@ -157,6 +166,7 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
@@ -865,11 +1040,30 @@ index 557efba..54fcd37 100644
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
-@@ -170,6 +179,7 @@ private:
+@@ -170,6 +180,26 @@ private:
  
  	HMENU popupMenu_{nullptr};
  
 +	bool restoreClient(); // finite-monkime
++
++	// finite-monkime: whether the keys typed so far are still right before the caret. In terminals nothing can be read back,
++	// so a mouse click, another window or a pause ends that; a timer watches for it while English is typed.
++	void watchCaret();
++	void stopWatchingCaret();
++	static void CALLBACK onCaretTimer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time);
++	bool caretMoved_ = false;
++	bool inPassword_ = false;
++	UINT_PTR caretTimer_ = 0;
++	ULONGLONG lastKeyTime_ = 0;
++	HWND lastKeyWindow_ = nullptr;
++
++	// finite-monkime: what filterKeyDown needs to know about the field being typed in
++	struct FieldInfo {
++		bool password = false;
++		bool readable = false;
++		std::wstring before;
++	};
++	FieldInfo inspectField(bool readText);
  	std::unique_ptr<Client> client_; // connection client
  	GUID currentLangProfile_{GUID_NULL};
  };

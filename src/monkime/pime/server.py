@@ -17,6 +17,7 @@ import json
 import logging
 import logging.handlers
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -35,12 +36,15 @@ from . import winctx
 from .agents import AgentRegistry
 from .askrate import CONSENT
 from .althook import VK_F24, AltHook
+from .dll import BUNDLE
 from .service import MonkimeService
 from .modes import ModeMemory
 from .settings import Settings, SettingsFile, update_file
 
 log = logging.getLogger("monkime.pime")
 SAVE_INTERVAL = 10.0
+# Development only: let command-line tools (python -m monkime.pipe) use the whole local API. Never in an installed version
+DEV_API = BUNDLE is None and os.environ.get("MONKIME_DEV_API") == "1"
 
 
 def data_dir() -> Path:
@@ -66,6 +70,8 @@ class Shared:
         self.typing_log = TypingLog(None, version_tag(lm=engine.lm is not None, rerank=engine.reranker is not None))
         self._asker = None
         self.dirty = False
+        self.rewrite = False  # the next save has to write everything (the model was replaced)
+        self.undone: set[int] = set()  # history entries taken back, not yet saved
         self.last_save = time.monotonic()
         # shared by key handling (main thread) and the local API (pipe threads); RLock: the API calls mark_dirty and similar again
         self.lock = threading.RLock()
@@ -92,10 +98,9 @@ class Shared:
         self.user.version = version
         self.sync_words()
         self.user.scope, self.user.history_on = scope, history_on
-        if self.store is not None:
-            self.store.save(self.user, full=True)
-        self.dirty = False
-        self.last_save = time.monotonic()
+        self.undone.clear()
+        self.dirty = self.rewrite = True
+        self.maybe_save(force=True)
 
     @classmethod
     def load(cls, db_path: Path | None = None, legacy_json: Path | None = None) -> Shared:
@@ -136,11 +141,12 @@ class Shared:
         self.dirty = True
         self.maybe_save()
 
-    def maybe_save(self, force: bool = False) -> None:
+    def maybe_save(self, force: bool = False) -> bool:
+        """Returns False when saving failed: everything stays pending and is tried again later. Never raises: typing must not depend on the disk."""
         if not self.dirty or self.store is None:
-            return
+            return True
         if not force and time.monotonic() - self.last_save < SAVE_INTERVAL:
-            return
+            return True
         try:
             self.typing_log.flush()
         except Exception:
@@ -150,10 +156,16 @@ class Shared:
             self.store.daily_backup()  # keep one backup before the first save of each day
         except Exception:
             log.exception("Daily backup failed")
-        n = self.store.save(self.user)
-        self.dirty = False
         self.last_save = time.monotonic()
+        try:
+            n = self.store.save(self.user, full=self.rewrite, undone=self.undone)
+        except Exception:
+            log.exception("Saving the learning data failed; will try again")
+            return False
+        self.dirty = self.rewrite = False
+        self.undone.clear()
         log.debug("saved %d keys, %.1f ms", n, (time.perf_counter() - t) * 1000)
+        return True
 
 
 class Server:
@@ -170,6 +182,9 @@ class Server:
         self.focus_hwnd = 0  # the foreground window at that time
         self.pipe = None  # local API (monkime.pipe.PipeServer)
         self._consent = None  # askrate.Consent
+        self._windows: list[subprocess.Popen] = []  # settings windows we started
+        self.mcp_pending: list[str] = []  # MCP permissions switched on in the file by something else, not applied
+        self._mcp_told = True
         self.custom_dll = True  # main() replaces it with the actual detection result (dll.custom_dll)
         self.agents = AgentRegistry()  # which windows have an agent (MCP registration); main() replaces it with one that saves
 
@@ -189,7 +204,69 @@ class Server:
         svc.on_answer = self._answer
         svc.on_words = lambda words: self._new_words(words, svc)
         svc.on_english_word = self._english_word
+        svc.open_settings = self.open_settings
         return svc
+
+    # ---- Settings window and permissions ----
+
+    def open_settings(self, page: str = "") -> None:
+        """Open the settings window (in another process; if it is already open, it comes to the front). Uses pythonw so no console window appears.
+        The process is kept: only windows started here may use the whole local API."""
+        exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if not os.path.exists(exe):
+            exe = sys.executable
+        args = [exe, "-X", "utf8", "-m", "monkime.pime.settings_ui", "--from-backend"] + (["--page", page] if page else [])
+        self._windows = [p for p in self._windows if p.poll() is None]
+        try:
+            self._windows.append(subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True))
+        except OSError:
+            log.exception("Could not open the settings window")
+
+    def trusts(self, pid: int) -> bool:
+        """Is this process a settings window started by open_settings? (Popen holds the process open, so its id cannot be reused by another one.)"""
+        if DEV_API:
+            return True
+        if not pid:
+            return False
+        ours = {p.pid for p in self._windows if p.poll() is None}
+        if pid in ours:
+            return True
+        # development: the python.exe of a venv only starts the real one as its child
+        return sys.prefix != sys.base_prefix and any(p in ours for p, _ in winctx.process_chain(pid)[1:2])
+
+    def guard_mcp(self, settings: Settings) -> None:
+        """After reading settings.json: MCP permissions that were not switched on in the settings window are not applied until they are confirmed there."""
+        try:
+            self._guard_mcp(settings)
+        except Exception:  # the database cannot be used right now: off until it can be checked
+            log.exception("Checking the MCP permissions failed; they stay off for now")
+            settings.mcp_enabled = settings.mcp_read = False
+            self.settings_file.retry()
+
+    def _guard_mcp(self, settings: Settings) -> None:
+        store = self.shared.store
+        if store is None:
+            return
+        now = {"mcp_enabled": settings.mcp_enabled, "mcp_read": settings.mcp_read}
+        ok = store.get_note("mcp")
+        if ok is None:  # first start with this version: keep what is set
+            store.set_note("mcp", now)
+            ok = now
+        pending = [k for k, v in now.items() if v and not ok.get(k)]
+        for k in pending:
+            setattr(settings, k, False)
+        if pending and pending != self.mcp_pending:
+            log.warning("settings.json turned on %s from outside the settings window; waiting for confirmation", ", ".join(pending))
+            self._mcp_told = False
+        self.mcp_pending = pending
+        if not pending and now != ok:
+            store.set_note("mcp", now)
+
+    def approve_mcp(self, values: dict) -> None:
+        """The settings window changed these values."""
+        changed = {k: bool(values[k]) for k in ("mcp_enabled", "mcp_read") if k in values}
+        if changed and self.shared.store is not None:
+            self.shared.store.set_note("mcp", {**(self.shared.store.get_note("mcp") or {}), **changed})
 
     def current_projects(self) -> frozenset[str]:
         """Projects that agents in the foreground window are working on (pime.agents)."""
@@ -204,6 +281,9 @@ class Server:
     def _report(self, rep, svc=None) -> None:
         """Typing log for Session commit and abandon; not recorded when the setting is off. When a problem is serious and the feeling about it is still unclear, ask automatically."""
         sh = self.shared
+        if svc is not None and self.mcp_pending and not self._mcp_told:
+            self._mcp_told = True
+            svc._message("有程式想開啟 agent 的權限，還沒套用。請到設定視窗「Agent」頁確認", 6)
         if not self.settings.typing_log_on:
             if svc is not None and rep.committed and self.settings.typing_log and not self.settings.typing_log_asked:
                 self._ask_consent(svc)
@@ -469,7 +549,7 @@ def main() -> None:
         shared.engine.symbols = SymbolTable.load(data_dir() / "symbols.txt")
         settings = Settings()
         server = Server(shared, icon_dir if os.path.isdir(icon_dir) else "", settings)
-        server.settings_file = SettingsFile(data_dir() / "settings.json", settings)
+        server.settings_file = SettingsFile(data_dir() / "settings.json", settings, server.guard_mcp)
         from ..typo import TypoRate
 
         shared.engine.typo_rate = TypoRate()  # adjust correction cost from the recent typo rate (in memory only; starts at 1 after a restart)

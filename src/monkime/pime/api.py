@@ -3,13 +3,20 @@
 Request {"method": "...", "params": {...}, "origin": "local" | "mcp"}; response {"ok": true, "result": ...}
 or {"ok": false, "error": "description"}. Every request takes Shared.lock (the same lock as key handling), so it cannot interfere with typing.
 
+Who is calling is decided by the process at the other end of the pipe (Windows tells its id, "client_pid"), not by what it says:
+only settings windows the backend started itself (Server.trusts) may use everything. All others are treated like MCP, apart from the harmless methods in OPEN.
+Development: start the backend with MONKIME_DEV_API=1 to use every method from the command line (ignored in an installed version).
+
 Requests from MCP (agents) are also checked against the settings: with mcp_enabled off, everything is refused; with it on, only the low-risk methods in MCP_WRITE can be used,
-and reading learning data (MCP_READ) also needs mcp_read. origin is reported by the caller itself. This gate limits what an agent can do through the MCP tools;
+and reading learning data (MCP_READ) also needs mcp_read. This gate limits what can be done through the connection;
 it is not a defense against malicious programs under the same account (those could already change the files in the folder directly).
 
 | Method | Params | Description |
 |---|---|---|
 | ping | | version, process |
+| settings.open | page | open the settings window (the start menu shortcut) |
+| data.flush | | write pending learning data now (the installer) |
+| diag.brief | | versions and which models are loaded; nothing about the user |
 | settings.get | | current settings values, defaults, full appearance |
 | settings.set | values | change settings (a null value returns to the default), written back to settings.json |
 | modes.list | | Chinese/English modes remembered per program |
@@ -63,6 +70,8 @@ log = logging.getLogger("monkime.api")
 VERSION = __version__
 MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync", "agent.attach"}
 MCP_READ = {"words.list"}
+OPEN = {"ping", "settings.open", "diag.brief", "data.flush"}  # any process of this user: nothing private, nothing that changes data
+PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "學習紀錄", "資料", "診斷")
 
 
 class ApiError(Exception):
@@ -100,6 +109,9 @@ class Api:
             "data.learn": self.data_learn,
             "data.reset": self.data_reset,
             "diag": self.diag,
+            "diag.brief": self.diag_brief,
+            "data.flush": self.data_flush,
+            "settings.open": self.settings_open,
             "stats.summary": self.stats_summary,
             "stats.problems": self.stats_problems,
             "stats.clear": self.stats_clear,
@@ -119,6 +131,11 @@ class Api:
         method = req.get("method")
         params = req.get("params") or {}
         origin = req.get("origin", "local")
+        if "client_pid" in req and not self.server.trusts(req["client_pid"]):  # over the pipe: what it calls itself does not count
+            if method in OPEN and origin != "mcp":
+                origin = "local"
+            elif origin != "mcp":
+                origin = "unknown"
         fn = self.methods.get(method) if isinstance(method, str) else None
         if fn is None:
             return {"ok": False, "error": f"沒有這個方法：{method}"}
@@ -126,7 +143,7 @@ class Api:
             return {"ok": False, "error": "params 要是物件"}
         with self.shared.lock:
             if origin != "local":
-                denied = self._check_mcp(method)
+                denied = self._check_mcp(method, origin)
                 if denied:
                     log.info("rejected %s's %s: %s", origin, method, denied)
                     return {"ok": False, "error": denied}
@@ -140,7 +157,9 @@ class Api:
                 log.exception("Local API %s failed", method)
                 return {"ok": False, "error": f"內部錯誤：{e}"}
 
-    def _check_mcp(self, method: str) -> str | None:
+    def _check_mcp(self, method: str, origin: str = "mcp") -> str | None:
+        if origin == "unknown" and method not in MCP_WRITE | MCP_READ:
+            return f"只有從輸入法開啟的設定視窗能用 {method}（設定視窗請關掉再開一次）"
         if self.server.settings_file is not None:
             self.server.settings_file.refresh()
         if not self.settings.mcp_enabled:
@@ -156,6 +175,23 @@ class Api:
     def ping(self) -> dict:
         return {"version": VERSION, "pid": os.getpid()}
 
+    def settings_open(self, page: str = "") -> dict:
+        """The start menu shortcut: the window has to be started by the backend to be trusted (Server.trusts)."""
+        if page and page not in PAGES:
+            raise ApiError("沒有這一頁")
+        self.server.open_settings(page)
+        return {}
+
+    def data_flush(self) -> dict:
+        """Write what is pending now (the installer, before it stops the backend)."""
+        self._save()
+        return {}
+
+    def diag_brief(self) -> dict:
+        """For the diagnostics file: no user data."""
+        r = self.diag(lines=1)
+        return {k: r.get(k) for k in ("version", "python", "clients", "lm", "rerank")}
+
     # ---- Settings ----
 
     def settings_get(self) -> dict:
@@ -164,6 +200,7 @@ class Api:
             "values": {k: getattr(self.settings, k) for k in USER_KEYS},
             "defaults": {k: getattr(d, k) for k in USER_KEYS},
             "style": self.settings.full_style(),
+            "mcp_pending": self.server.mcp_pending,
         }
 
     def settings_set(self, values: dict) -> dict:
@@ -175,6 +212,7 @@ class Api:
         bad = update_file(sf.path, values)
         if bad:
             raise ApiError(f"這些設定不認得或值不對：{', '.join(bad)}")
+        self.server.approve_mcp(values)
         sf.refresh(force=True)
         self.server.sync_engine()
         return self.settings_get()
@@ -353,7 +391,7 @@ class Api:
         for e in self._store().history(limit):
             lines = describe(e)
             if lines:
-                out.append({"id": e["id"], "app": e["app"], "undone": e["undone"], "learned": lines,
+                out.append({"id": e["id"], "app": e["app"], "undone": e["undone"] or e["id"] in self.shared.undone, "learned": lines,
                             "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(e["time"]))})
         return out
 
@@ -363,13 +401,19 @@ class Api:
         e = store.history_entry(id)
         if e is None:
             raise ApiError("找不到這筆紀錄（可能已經超過保留期限）")
-        if e["undone"]:
+        if e["undone"] or id in self.shared.undone:
+            self._save()  # if an earlier attempt could not be written
             return {"id": id, "undone": True}
         self.shared.user.undo_items(e["items"], e["words"])
-        store.history_mark_undone(id)
+        self.shared.undone.add(id)
         self.shared.sync_words()
-        self.shared.mark_dirty()
+        self.shared.dirty = True
+        self._save()
         return {"id": id, "undone": True}
+
+    def _save(self) -> None:
+        if not self.shared.maybe_save(force=True):
+            raise ApiError("已經套用，但還沒能寫進檔案（磁碟滿了或檔案被鎖住？）。輸入法會自動再試")
 
     def _flush_history(self) -> None:
         """Write records still in memory to the database first."""
@@ -406,6 +450,7 @@ class Api:
             raise ApiError(f"讀不了 {p.name}：{e}") from None
         snap = self._store().snapshot("import")
         self.shared.replace_user(new)
+        self._save()
         return {"backup": snap.name}
 
     def data_backups(self) -> list[dict]:
@@ -428,6 +473,7 @@ class Api:
             raise ApiError(f"備份讀不了：{e}") from None
         snap = store.snapshot("restore")
         self.shared.replace_user(new)
+        self._save()
         return {"backup": snap.name}
 
     def data_learn(self, result: dict, skip: list | None = None) -> dict:
@@ -441,7 +487,7 @@ class Api:
         out = textlearn.apply(self.shared.user, rows, self.server.word_ask.worth, frozenset(skip or ()))
         self.shared.sync_words()
         self.shared.dirty = True
-        self.shared.maybe_save(force=True)
+        self._save()
         return {"backup": snap.name, **out}
 
     def data_reset(self, confirm: str = "") -> dict:
@@ -449,6 +495,7 @@ class Api:
             raise ApiError('要清空學習資料，請帶 confirm="reset"')
         snap = self._store().snapshot("reset")
         self.shared.replace_user(UserModel(self.shared.user.config))
+        self._save()
         return {"backup": snap.name}
 
     # ---- Typing log ----

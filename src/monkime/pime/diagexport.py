@@ -103,8 +103,7 @@ def _try(f):
 
 def _backend() -> dict:
     """What the running backend says; only the parts that hold no user data."""
-    r = pipe.call("diag", lines=1)
-    return {k: r.get(k) for k in ("version", "python", "clients", "lm", "rerank")}
+    return pipe.call("diag.brief")
 
 
 def _dlls() -> dict:
