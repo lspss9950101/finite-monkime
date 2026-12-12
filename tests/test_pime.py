@@ -199,7 +199,9 @@ def test_server_protocol(engine, tmp_path):
     body = json.loads(out.split("|", 2)[2])
     assert body["commitString"] == "我們" and body["seqNum"] == 99
     # save after commit; force a save on close
-    server.handle_line(cid + "|" + json.dumps({"method": "close", "seqNum": 100}))
+    out = server.handle_line(cid + "|" + json.dumps({"method": "menuShown", "seqNum": 100, "note": "picked=0"}))
+    assert json.loads(out.split("|", 2)[2]) == {"success": True, "seqNum": 100}
+    server.handle_line(cid + "|" + json.dumps({"method": "close", "seqNum": 101}))
     assert UserStore(tmp_path / "user_model.sqlite").load().uni.data
 
 

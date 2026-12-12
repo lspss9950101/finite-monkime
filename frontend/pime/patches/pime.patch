@@ -235,7 +235,7 @@ index 6a7aae5..9e298b0 100644
  
  	HWND targetHwnd = NULL;
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..efc78a4 100644
+index 8b4e4a7..c7fc941 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,13 +25,19 @@
@@ -490,7 +490,27 @@ index 8b4e4a7..efc78a4 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -697,8 +849,12 @@ void Client::startAsyncConnect() {
+@@ -642,6 +794,19 @@ HMENU Client::onMenu(LangBarButton* btn) {
+ 	return NULL;
+ }
+ 
++// finite-monkime
++void Client::noteMenu(const std::string& note) {
++	menuNote_ = note;
++	if (state_ != State::Ready)
++		return;
++	json req = createRpcRequest("menuShown");
++	req["note"] = menuNote_;
++	menuNote_.clear();
++	json ret;
++	callRpcMethod(req, ret);
++	handleRpcResponse(ret);
++}
++
+ // called when a compartment value is changed
+ void Client::onCompartmentChanged(const GUID& key) {
+ 	if (!ensureConnected()) {
+@@ -697,8 +862,16 @@ void Client::startAsyncConnect() {
  	}
  
  	state_ = State::Connecting;
@@ -500,10 +520,14 @@ index 8b4e4a7..efc78a4 100644
 +	if (!connectReason_.empty()) { // finite-monkime: why this is not a normal activation (for the backend log)
 +		initReq["reconnectReason"] = connectReason_;
 +	}
++	if (!menuNote_.empty()) {
++		initReq["menuNote"] = menuNote_;
++		menuNote_.clear();
++	}
  	initReq["id"] = guid_.c_str();  // language profile guid
  	initReq["isWindows8Above"] = ::IsWindows8OrGreater();
  	initReq["isMetroApp"] = textService_->isMetroApp();
-@@ -714,6 +870,7 @@ void Client::startAsyncConnect() {
+@@ -714,6 +887,7 @@ void Client::startAsyncConnect() {
  			// Mark Ready before handling init response so any compartment updates
  			// or callbacks check ensureConnected() successfully:
  			state_ = State::Ready;
@@ -511,7 +535,7 @@ index 8b4e4a7..efc78a4 100644
  			handleRpcResponse(initResp);
  
  			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
-@@ -734,6 +891,55 @@ void Client::startAsyncConnect() {
+@@ -734,6 +908,55 @@ void Client::startAsyncConnect() {
  }
  
  
@@ -567,7 +591,7 @@ index 8b4e4a7..efc78a4 100644
  json Client::createRpcRequest(const char* methodName) {
  	json request;
  	request["method"] = methodName;
-@@ -772,6 +978,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
+@@ -772,6 +995,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
  		state_ = State::Disconnected;
  		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
  		if (methodName != "onDeactivate" && isActivated_) {
@@ -576,7 +600,7 @@ index 8b4e4a7..efc78a4 100644
  		}
  	}
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
-index feb9813..c40dbfd 100644
+index feb9813..c011a11 100644
 --- a/PIMETextService/PIMEClient.h
 +++ b/PIMETextService/PIMEClient.h
 @@ -65,9 +65,10 @@ public:
@@ -591,7 +615,16 @@ index feb9813..c40dbfd 100644
  	bool onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session);
  
  	bool filterKeyUp(Ime::KeyEvent& keyEvent);
-@@ -94,10 +95,23 @@ public:
+@@ -83,6 +84,8 @@ public:
+ 	// called when a language bar button needs a menu
+ 	HMENU onMenu(LangBarButton* btn);
+ 
++	void noteMenu(const std::string& note); // finite-monkime: sent at once, or with the next connection
++
+ 	// called when a compartment value is changed
+ 	void onCompartmentChanged(const GUID& key);
+ 
+@@ -94,10 +97,24 @@ public:
  
  private:
  	void startAsyncConnect();
@@ -612,10 +645,11 @@ index feb9813..c40dbfd 100644
 +	static constexpr ULONGLONG kConnectStuckMs = 20000; // finite-monkime: longer than the init timeout
 +	ULONGLONG connectStarted_ = 0;
 +	std::string connectReason_;
++	std::string menuNote_;
  
  	nlohmann::json createRpcRequest(const char* methodName);
  	bool callRpcMethod(nlohmann::json& request, nlohmann::json& response, int timeoutMs = kDefaultRpcTimeoutMs);
-@@ -119,6 +133,7 @@ private:
+@@ -119,6 +136,7 @@ private:
  	void updateKeyboardStatus(nlohmann::json& msg);
  	void updateCandidateList(nlohmann::json& msg, Ime::EditSession* session);
  	void updateUI(nlohmann::json& data);
@@ -773,27 +807,63 @@ index 08b07f7..c9bd5be 100644
  
  #endif
 diff --git a/PIMETextService/PIMELangBarButton.cpp b/PIMETextService/PIMELangBarButton.cpp
-index f76ff73..6a4ab55 100644
+index f76ff73..9d24cc0 100644
 --- a/PIMETextService/PIMELangBarButton.cpp
 +++ b/PIMETextService/PIMELangBarButton.cpp
-@@ -154,6 +154,15 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT* prcA
+@@ -139,17 +139,47 @@ void LangBarButton::updateFromJson(json& info) {
+ 	}
+ }
+ 
++// finite-monkime: a menu needs a window in the foreground, otherwise it may not appear or close at once (documented for
++// TrackPopupMenu). While composing the foreground stays as it is: changing it would end the composition.
++static UINT showMenu(HMENU menu, POINT pt, TextService* service, bool waiting) {
++	Ime::Window window; // TrackPopupMenu requires a window to work, so let's build a transient one.
++	window.create(HWND_DESKTOP, 0);
++	const HWND before = ::GetForegroundWindow();
++	const bool composing = service != nullptr && service->isComposing();
++	const bool front = !composing && ::SetForegroundWindow(window.hwnd());
++	::SetLastError(0);
++	const ULONGLONG start = ::GetTickCount64();
++	const UINT ret = ::TrackPopupMenu(menu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, window.hwnd(), NULL);
++	const DWORD error = ret == 0 ? ::GetLastError() : 0;
++	const ULONGLONG ms = ::GetTickCount64() - start;
++	::PostMessageW(window.hwnd(), WM_NULL, 0, 0);
++	if (front && before != NULL)
++		::SetForegroundWindow(before);
++	if (service != nullptr) {
++		wchar_t path[MAX_PATH] = L"";
++		::GetModuleFileNameW(NULL, path, MAX_PATH);
++		const std::wstring exe(path);
++		service->noteMenu("app=" + utf16ToUtf8(exe.substr(exe.find_last_of(L'\\') + 1).c_str()) + " picked=" + std::to_string(ret) + " open_ms=" + std::to_string(ms) + " error=" + std::to_string(error)
++			+ " front=" + std::to_string(front) + " composing=" + std::to_string(composing) + " waiting=" + std::to_string(waiting));
++	}
++	return ret;
++}
++
+ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT* prcArea) {
+ 	// special handling for right click on windows 8 mode icon
+ 	if (id_ == WINDOWS_MODE_ICON_ID && click == TF_LBI_CLK_RIGHT) {
+ 		TextService* service = textService();
+ 		// check if we need to show a popup menu
+ 		HMENU popupMenu = service ? service->onMenu(this) : NULL;
++		const bool waiting = popupMenu == NULL;
++		if (waiting) { // finite-monkime: the backend is still starting or reconnecting; say so instead of ignoring the click.
++			popupMenu = ::CreatePopupMenu();
++			if (popupMenu != NULL)
++				::AppendMenuW(popupMenu, MF_STRING | MF_GRAYED, 0, L"\x8F38\x5165\x6CD5\x555F\x52D5\x4E2D\xFF0C\x8ACB\x7A0D\x5019\x518D\x8A66");
++		}
+ 		if (popupMenu != NULL) {
+-			Ime::Window window; // TrackPopupMenu requires a window to work, so let's build a transient one.
+-			window.create(HWND_DESKTOP, 0);
+-			UINT ret = ::TrackPopupMenu(popupMenu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, window.hwnd(), NULL);
+-			if (ret > 0)
++			UINT ret = showMenu(popupMenu, pt, service, waiting);
++			if (ret > 0 && !waiting)
+ 				service->onCommand(ret, TextService::COMMAND_MENU);
  			::DestroyMenu(popupMenu);
  			return S_OK;
- 		}
-+		// finite-monkime: the backend is still starting or reconnecting; say so instead of ignoring the click.
-+		if (HMENU waitMenu = ::CreatePopupMenu()) {
-+			::AppendMenuW(waitMenu, MF_STRING | MF_GRAYED, 0, L"\x8F38\x5165\x6CD5\x555F\x52D5\x4E2D\xFF0C\x8ACB\x7A0D\x5019\x518D\x8A66");
-+			Ime::Window window;
-+			window.create(HWND_DESKTOP, 0);
-+			::TrackPopupMenu(waitMenu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, window.hwnd(), NULL);
-+			::DestroyMenu(waitMenu);
-+			return S_OK;
-+		}
- 	}
- 	return Ime::LangBarButton::OnClick(click, pt, prcArea);
- }
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..a144cd3 100644
+index 4ac7637..758f019 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -17,7 +17,11 @@
@@ -1005,7 +1075,20 @@ index 4ac7637..a144cd3 100644
  		return false;
  	return client_->filterKeyUp(keyEvent);
  }
-@@ -213,6 +372,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
+@@ -143,6 +302,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
+ 	return false;
+ }
+ 
++// finite-monkime
++void TextService::noteMenu(const std::string& note) {
++	if (client_ != nullptr)
++		client_->noteMenu(note);
++}
++
+ // called when a language bar button needs a menu
+ // virtual
+ HMENU TextService::onMenu(LangBarButton* btn) {
+@@ -213,6 +378,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
  	client_->onActivate();
  }
  
@@ -1030,7 +1113,7 @@ index 4ac7637..a144cd3 100644
  void TextService::onLangProfileDeactivated(REFIID lang) {
  	closeClient();
  }
-@@ -279,8 +456,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -279,8 +462,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1044,7 +1127,7 @@ index 4ac7637..a144cd3 100644
          }
      }
  }
-@@ -327,6 +507,164 @@ void TextService::hideCandidates() {
+@@ -327,6 +513,164 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -1210,10 +1293,18 @@ index 4ac7637..a144cd3 100644
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..7293ab3 100644
+index 557efba..a4068af 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
-@@ -139,6 +139,15 @@ public:
+@@ -62,6 +62,7 @@ public:
+ 
+ 	// called when a language bar button needs a menu
+ 	virtual HMENU onMenu(LangBarButton* btn);
++	void noteMenu(const std::string& note); // finite-monkime: how showing the icon's menu went, for the backend log
+ 
+ 	// called when a compartment value is changed
+ 	virtual void onCompartmentChanged(const GUID& key);
+@@ -139,6 +140,15 @@ public:
      void updateMessageWindow(Ime::EditSession* session);
  	void hideMessage();
  
@@ -1229,7 +1320,7 @@ index 557efba..7293ab3 100644
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,6 +166,7 @@ private:
+@@ -157,6 +167,7 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
@@ -1237,7 +1328,7 @@ index 557efba..7293ab3 100644
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
-@@ -170,6 +180,26 @@ private:
+@@ -170,6 +181,26 @@ private:
  
  	HMENU popupMenu_{nullptr};
  

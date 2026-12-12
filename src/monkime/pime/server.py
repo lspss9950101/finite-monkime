@@ -416,10 +416,16 @@ class Server:
                 if method == "init":
                     if msg.get("reconnectReason"):  # set by the DLL when it had to rebuild the connection
                         log.warning("Client %s reconnected: %s", client_id, str(msg["reconnectReason"])[:80])
+                    log.info("Client %s connected (program in front: %s)", client_id, winctx.foreground_app())
+                    if msg.get("menuNote"):  # the icon was clicked before there was a connection
+                        log.info("Icon menu before connecting: %s", str(msg["menuNote"])[:200])
                     self.clients[client_id] = self._new_service()
                     reply = {"success": True}
                 else:
                     reply = {"success": False}
+            elif method == "menuShown":  # how showing the icon's menu went (finite-monkime DLL)
+                log.info("Icon menu, client %s: %s", client_id, str(msg.get("note"))[:200])
+                reply = {"success": True, "seqNum": msg.get("seqNum", 0)}
             else:
                 svc = self.clients[client_id]
                 if method == "onKeyboardStatusChanged" and not msg.get("opened", True):
