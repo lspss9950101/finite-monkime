@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 from .. import __version__, pipe
+from ..crashlog import LOGS
 from .dll import BUNDLE, PIME_DIR, dll_kinds
 
 CLSID = "{35F67E9D-A54D-4177-9697-8B0AB71A9E04}"
@@ -148,7 +149,7 @@ def collect(data: Path | None = None, logs: Path | None = None) -> dict[str, str
     settings = data / "settings.json"
     if settings.exists():
         files["settings.json"] = red(settings.read_text(encoding="utf-8", errors="replace"))
-    for pattern in ("pime.log*", "launcher.log*"):
+    for pattern in (*LOGS, "crash-*.txt", "launcher.log*"):
         for p in sorted(logs.glob(pattern)):
             text = p.read_text(encoding="utf-8", errors="replace")
             files[p.name] = red(text[-1_000_000:])

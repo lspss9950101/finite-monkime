@@ -434,3 +434,44 @@ def test_two_windows_composing_at_the_same_time(engine):
     front[0] = "a.exe"
     press(a, ev(VK_RETURN))
     assert [app for app, _ in user.uni.data["你好"]] == ["a.exe"]
+
+
+# ---- An error never takes away what is being typed ----
+
+def _press(svc, ch, vk=None):
+    return svc.handle({"method": "onKeyDown", "charCode": ord(ch), "keyCode": vk or ord(ch.upper()), "repeatCount": 1, "scanCode": 0,
+                       "isExtended": False, "keyStates": [0] * 256, "seqNum": 1})
+
+
+def test_composition_survives_an_error(svc, monkeypatch):
+    type_keys(svc, "su3")
+    with monkeypatch.context() as m:
+        m.setattr(svc.s, "type", lambda k: (setattr(svc.s, "keys", ""), 1 / 0))  # fails halfway
+        r = _press(svc, "c")
+    assert r["return"] and r["compositionString"] == "你" and svc.s.keys == "su3"
+    type_keys(svc, "cl3")
+    assert svc.s.text == "你好"
+
+
+def test_keys_go_into_the_document_when_nothing_can_be_shown(svc, monkeypatch):
+    type_keys(svc, "su3")
+    with monkeypatch.context() as m:
+        m.setattr(svc, "_update", lambda ret: 1 / 0)
+        r = _press(svc, "c")
+    assert r["commitString"] == "su3" and r["compositionString"] == "" and not svc.s.keys
+
+
+def test_a_failing_reranker_is_turned_off():
+    class Broken:
+        top_k, margin = 5, None
+
+        def rerank(self, context, results):
+            raise RuntimeError
+
+    e = Engine(Dictionary.load(), EnglishLexicon.load(), reranker=Broken())
+    assert e.convert("su3cl3", context="")[0].text == "你好" and e.reranker is None
+
+
+def test_no_completion_without_a_reading(engine):
+    s = Session(engine, UserModel())
+    assert s._keys_of("好") and s._keys_of("𠮷") is None

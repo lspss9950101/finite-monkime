@@ -52,12 +52,13 @@ def scan_words(project: Path, limit: int = 2000) -> list[str]:
     """Project English words sorted by occurrence count (at most limit). Returns an empty list if this is not a git project."""
     counts: Counter[str] = Counter()
     files = git_files(project)[:MAX_FILES]
+    root = project.resolve()
     for rel in files:
         path = Path(rel)
         for part in path.parts:
             for w in split_identifier(Path(part).stem if part == path.name else part):
                 counts[w] += 1
-        if path.suffix.lower() in CODE_EXTS and not (project / path).is_symlink():  # a link can point outside the project
+        if path.suffix.lower() in CODE_EXTS and (project / path).resolve().is_relative_to(root):  # not through a link to outside the project
             try:
                 with open(project / path, "rb") as f:
                     text = f.read(MAX_BYTES).decode("utf-8", errors="ignore")

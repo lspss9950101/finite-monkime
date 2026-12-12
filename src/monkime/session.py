@@ -12,6 +12,7 @@ State:
 from __future__ import annotations
 
 import itertools
+import logging
 import re
 import math
 from dataclasses import dataclass, field, replace
@@ -24,6 +25,7 @@ from .learning import UserModel
 from .spacing import SpacingPolicy, render
 from .typinglog import Report
 
+log = logging.getLogger("monkime.session")
 PAGE_SIZE = 9
 _SESSION_IDS = itertools.count(1)
 
@@ -698,11 +700,21 @@ class Session:
             cfg = self.user.config
             once = cfg.accept_weight * (1.0 + cfg.ctx_weight)
             user, before = self.user, segs[-2].text if len(segs) > 1 and segs[-2].kind == "zh" else ""
-            return complete.complete_zh(
+            extra = complete.complete_zh(
                 seg.text, lambda w: [(x, c / once) for x, c in user.next_words(w, n=1000)], before,
                 lambda a, b: [(x, c / once) for x, c in user.next_after_two(a, b)], self.engine.phrases,
             )
+            return extra if extra and self._keys_of(extra) else None
         return None
+
+    def _keys_of(self, text: str) -> str | None:
+        """Keystrokes of Chinese text; None if the dictionary has no reading for a character (a rare one in a word the user added)."""
+        from .reverse import ReverseLookupError, sentence_to_keys
+
+        try:
+            return sentence_to_keys(text, self.engine.dict)
+        except ReverseLookupError:
+            return None
 
     SYMBOL_PICKS = 2  # a symbol picked this many times is offered with Tab when its name is typed
 
@@ -753,10 +765,11 @@ class Session:
         if seg.kind in ("en", "code"):
             self.apply_fix(seg.text + extra)
             return
-        from .reverse import sentence_to_keys
-
+        keys = self._keys_of(extra)
+        if keys is None:
+            return
         start = len(self.keys)
-        self.type(sentence_to_keys(extra, self.engine.dict))
+        self.type(keys)
         end = len(self.keys)
         self.constraints = [c for c in self.constraints if c.end <= start] + [Constraint(start, end, extra)]
         self.manual.add((start, end))
@@ -1181,7 +1194,13 @@ class Session:
             self._resegment_problem(segs)
         except Exception:  # recording errors must not affect the commit
             pass
-        self.report_sink(rep)  # type: ignore[misc]
+        self._send_report(rep)
+
+    def _send_report(self, rep: Report) -> None:
+        try:
+            self.report_sink(rep)  # type: ignore[misc]
+        except Exception:  # only statistics
+            log.exception("The typing report failed")
 
     def _retype_problems(self, segs: list[Segment]) -> None:
         """Delete and retype: count it as a typo only if the keystrokes before and after the backspace differ by only a little (≤ 2 keys); a big difference is a change of wording and is not recorded."""
@@ -1260,6 +1279,16 @@ class Session:
         self._sel = None
         self._changed()
 
+    def typed(self) -> tuple:
+        """What is being typed, for restore() after an error."""
+        return self.keys, list(self.constraints), set(self.manual), self.cursor, self.caret
+
+    def restore(self, typed: tuple) -> None:
+        self.reset()
+        self.keys, self.constraints, self.manual = typed[0], list(typed[1]), set(typed[2])
+        self._changed()
+        self.cursor, self.caret = typed[3:]
+
     def cancel(self) -> None:
         """Esc: close the candidate list if it is open; otherwise clear the composition area."""
         if self.candidates is not None:
@@ -1272,7 +1301,7 @@ class Session:
                     keys = self.keys[-24:]
                     self._problem("abandon", f"{keys}",
                                   {"keys": keys, "reading": keys_to_display(keys), "auto": self.text[-12:]})
-                self.report_sink(rep)
+                self._send_report(rep)
             self.reset()
 
     def forget_candidate(self, index: int) -> None:
@@ -1295,7 +1324,7 @@ class Session:
         text = self.last_commit.text
         self.last_commit.journal = []  # nothing left to take back if the text is deleted and typed again
         if self.report_sink is not None:
-            self.report_sink(Report(committed=False, undo=True))
+            self._send_report(Report(committed=False, undo=True))
         self.last_commit = None
         return text
 

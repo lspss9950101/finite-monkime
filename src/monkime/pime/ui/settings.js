@@ -5,6 +5,15 @@ const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let api = null;
 let S = {values:{}, defaults:{}, style:null, modes:{}, progress:{}, online:false};
 
+// ---- Errors in this page go to settings.log ----
+let jsErrors = 0;
+function report(e) {
+  if (!api || !api.js_error || ++jsErrors > 10) return;
+  api.js_error(String(e?.name || "Error"), String(e?.message || ""), String(e?.stack || ""));
+}
+addEventListener("error", e => report(e.error || {name: "Error", stack: `at (page:${e.lineno}:${e.colno})`}));
+addEventListener("unhandledrejection", e => report(e.reason));
+
 // ---- Shared ----
 let toastTimer = 0;
 function toast(msg, err) {
@@ -481,12 +490,13 @@ async function dataCall(method, params, done) {
 let lastDiag = null;
 async function loadDiag() {
   const st = await api.state(); Object.assign(S, st); setConn();
-  if (!S.online) { $("#diag-kv").innerHTML = `<dt>狀態</dt><dd>${esc(S.info)}</dd><dt>資料夾</dt><dd>${esc(S.dataDir)}</dd>`; $("#diag-log").textContent = ""; return; }
+  const n = await api.errors(), errors = n.count ? `${n.count} 次，最後一次 ${n.last}` : "沒有";
+  if (!S.online) { $("#diag-kv").innerHTML = `<dt>狀態</dt><dd>${esc(S.info)}</dd><dt>資料夾</dt><dd>${esc(S.dataDir)}</dd><dt>最近 7 天的錯誤</dt><dd>${esc(errors)}</dd>`; $("#diag-log").textContent = ""; return; }
   const r = await api.call("diag", {lines: 200});
   if (r.error) { toast(r.error, true); return; }
   const d = lastDiag = r.result;
   const dll = Object.entries(d.dll).map(([a, x]) => `${a}：${x.kind === "official" ? "官方版" : "finite-monkime 版"}（${x.modified}）`).join("　") || "找不到 PIME";
-  const rows = [["版本", d.version], ["Python", d.python], ["行程", d.pid], ["連線中的程式", d.clients], ["資料夾", d.data_dir], ["PIME DLL", dll],
+  const rows = [["最近 7 天的錯誤", errors], ["版本", d.version], ["Python", d.python], ["行程", d.pid], ["連線中的程式", d.clients], ["資料夾", d.data_dir], ["PIME DLL", dll],
     ["模型", `語言模型${d.lm ? "已載入" : "沒載入"}、重排模型${d.rerank ? "已載入" : "沒載入"}`],
     ["學習資料", `${d.user_model.keys} 筆計數、${d.user_model.user_words} 個使用者詞`]];
   $("#diag-kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");

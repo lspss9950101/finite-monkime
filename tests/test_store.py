@@ -103,3 +103,19 @@ def test_load_backup_read_only(tmp_path):
     assert load_file(bak).uni.data["我們"]
     assert bak.read_bytes() == before
     assert not list(store.backup_dir.glob("*-wal"))
+
+
+def test_migration_that_cannot_be_written_is_not_lost(tmp_path, monkeypatch):
+    from monkime.learning import UserModel
+    from monkime.store import UserStore, open_user_model
+
+    old = UserModel()
+    old._add(old.uni, "我們", 3.0)
+    old.save(tmp_path / "user_model.json")
+    with monkeypatch.context() as m:
+        m.setattr(UserStore, "save", lambda *a, **kw: 1 / 0)
+        store, user = open_user_model(tmp_path / "u.sqlite", tmp_path / "user_model.json")
+    assert user.uni.data.get("我們") and (tmp_path / "user_model.json").exists()
+    store.save(user)  # an ordinary save, after some typing
+    assert store.load().uni.data.get("我們")
+    store.close()

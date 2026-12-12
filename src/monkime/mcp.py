@@ -26,13 +26,15 @@ Protocol: JSON-RPC 2.0, one message per line (MCP stdio transport). Only initial
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
 
-from . import __version__, pipe
+from . import __version__, crashlog, pipe
 from .termfiles import FOLDER, INDEX, MAX_TERMS, Term, TermFiles
 
+log = logging.getLogger("monkime.mcp")
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 TOOLS = [
     {
@@ -183,6 +185,8 @@ class Bridge:
             self.sync()
             return None
         except Exception as e:
+            if not isinstance(e, RuntimeError):  # RuntimeError: the input method is not running or refused; not an error of this process
+                log.exception("Sync failed")
             return describe_error(e)
 
     # ---- Tools ----
@@ -341,6 +345,9 @@ class Bridge:
             else:
                 return _error(mid, -32601, f"不支援：{method}")
         except Exception as e:  # a single request must not crash the whole bridge
+            log.exception("Request failed: %s", method)
+            if method == "tools/call":  # the agent should read why (a link to outside the project, a file that is not UTF-8)
+                return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": describe_error(e)}], "isError": True}}
             return _error(mid, -32603, f"內部錯誤：{e}")
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
@@ -382,6 +389,7 @@ def main() -> None:
     stdin = open(sys.stdin.fileno(), encoding="utf-8", errors="replace", closefd=False)
     stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", newline="\n", closefd=False)
     sys.stdout = sys.stderr  # the protocol uses the original stdout only
+    crashlog.setup(Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "finite-monkime", "mcp", shared=True)
     project = Path(os.environ.get("MONKIME_PROJECT") or os.getcwd()).resolve()
     bridge = Bridge(find_project(project))
     bridge.try_sync()

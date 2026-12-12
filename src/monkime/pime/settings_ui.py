@@ -14,11 +14,12 @@ import ctypes
 import json
 import logging
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
-from .. import pipe
+from .. import crashlog, pipe
 from .modes import ModeMemory
 from ..symbols import CATEGORIES
 from ..typo import FUZZY_PAIRS, TYPO_KINDS
@@ -33,6 +34,21 @@ UI_DIR = Path(__file__).with_name("ui")
 def data_dir() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home())
     return Path(base) / "finite-monkime"
+
+
+def log_dir() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "finite-monkime"
+
+
+_JS_FRAME = re.compile(r"at (?:async )?([\w.$<>]+)?.*?(:\d+:\d+)\)?$")
+
+
+def describe_js(name: str, message: str, stack: str) -> str:
+    """Kind of error and places in settings.js; the text only where it cannot hold what the user typed."""
+    if name in ("TypeError", "ReferenceError", "SyntaxError"):
+        name += ": " + message[:200]
+    frames = [m for line in stack.splitlines()[:15] if (m := _JS_FRAME.search(line.strip()))]
+    return "\n".join([name, *(f"  at {m[1] or '(anonymous)'}{m[2]}" for m in frames)])
 
 
 def system_is_dark() -> bool:
@@ -233,6 +249,12 @@ class JsApi:
             return {"result": self._backend.call(method, **(params or {}))}
         except Exception as e:
             return self._err(e)
+
+    def js_error(self, name: str, message: str, stack: str) -> None:
+        log.error("Error in the page: %s", describe_js(str(name)[:40], str(message), str(stack)))
+
+    def errors(self) -> dict:
+        return crashlog.recent_errors(log_dir())
 
     def pick_file(self, save: bool) -> str | None:
         import webview
@@ -536,6 +558,7 @@ def main(argv: list[str] | None = None) -> None:
             return
         except (OSError, RuntimeError):  # not running: open with the functions that work on the files
             pass
+    crashlog.setup(log_dir(), "settings")
     if sys.platform == "win32":  # its own taskbar button (not mixed with other Python programs; uses its own icon)
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FiniteMonkime.Settings")
     try:

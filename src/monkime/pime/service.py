@@ -157,15 +157,15 @@ class MonkimeService:
                 if not self.composing:
                     self.s.left_position()
             self._before = msg.get("textBefore")
-            ret = self.filter_key_down(KeyEvent.from_msg(msg))
+            ret = self._safely(self.filter_key_down, KeyEvent.from_msg(msg))
         elif method == "onKeyDown":
             if not self.composing and isinstance(msg.get("textBefore"), str) and isinstance(msg.get("textAfter"), str):
                 self.s.set_surroundings(msg["textBefore"], msg["textAfter"])
-            ret = self.on_key_down(KeyEvent.from_msg(msg))
+            ret = self._safely(self.on_key_down, KeyEvent.from_msg(msg))
         elif method == "filterKeyUp":
             ret = self.filter_key_up(KeyEvent.from_msg(msg))
         elif method == "onKeyUp":
-            ret = self.on_key_up(KeyEvent.from_msg(msg))
+            ret = self._safely(self.on_key_up, KeyEvent.from_msg(msg))
         elif method == "onActivate":
             self.on_activate()
         elif method == "onDeactivate":
@@ -227,6 +227,30 @@ class MonkimeService:
             s.user.set_window(self.window_lookup())
         s.user.set_projects(self.project_lookup())
         s.engine.set_project_words(s.user.active_en_words(), s.user.quiet_en_words())
+
+    def _safely(self, act, ev: KeyEvent) -> bool:
+        """Handle a key. After an error the composition is as it was before this key; if even that cannot be shown, the typed keys go into the
+        document as they are: what was typed is never lost."""
+        typed = self.s.typed()
+        try:
+            return act(ev)
+        except Exception:
+            if not typed[0]:
+                raise  # nothing to lose: the server hands the key back to the program
+            log.exception("A key failed while composing; the composition stays as it was")
+        if "commitString" in self._reply:  # it is in the document already
+            self.s.reset()
+            return self._update(True)
+        self._fix = self._complete = self._symbol = None
+        self.page = 0
+        try:
+            self.s.restore(typed)
+            return self._update(True)
+        except Exception:
+            log.exception("The composition cannot be shown; its keys go into the document")
+            self.s.reset()
+            self._reply.update(commitString=typed[0], compositionString="", compositionCursor=0, showCandidates=False)
+            return True
 
     def _bind(self) -> None:
         """The user model is shared by all windows: count what is typed now for this program, session and project."""

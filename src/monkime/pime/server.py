@@ -15,16 +15,15 @@ from __future__ import annotations
 
 import json
 import logging
-import logging.handlers
 import os
 import subprocess
 import sys
 import threading
 import time
-import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .. import crashlog
 from ..dictionary import Dictionary
 from ..engine import Engine
 from ..english import EnglishLexicon
@@ -153,8 +152,7 @@ class Shared:
         def run() -> None:
             with self.lock:
                 self._timer = None
-                if not self.maybe_save(force=True):
-                    self._save_later()
+                self.maybe_save(force=True)
 
         self._timer = threading.Timer(SAVE_INTERVAL, run)
         self._timer.daemon = True
@@ -180,6 +178,7 @@ class Shared:
             n = self.store.save(self.user, full=self.rewrite, undone=self.undone)
         except Exception:
             log.exception("Saving the learning data failed; will try again")
+            self._save_later()
             return False
         self.dirty = self.rewrite = False
         self.undone.clear()
@@ -461,7 +460,7 @@ class Server:
                     self.sync_engine()
         except Exception:
             # only the method: the request holds the keys the user typed
-            log.error("Request handling failed: %s\n%s", msg.get("method"), traceback.format_exc())
+            log.exception("Request handling failed: %s", msg.get("method"))
             # on error, clear this client's composition state and hand the keys back to the program, so nothing gets stuck
             svc = self.clients.get(client_id)
             if svc is not None:
@@ -500,7 +499,7 @@ class Starter:
         try:
             self.server = self._build()
         except BaseException:
-            log.critical("Backend could not start:\n%s", traceback.format_exc())
+            log.critical("Backend could not start", exc_info=True)
             logging.shutdown()
             self._on_error()
             return
@@ -570,12 +569,7 @@ def take_stdin():
 
 
 def main() -> None:
-    ldir = log_dir()
-    ldir.mkdir(parents=True, exist_ok=True)
-    handler = logging.handlers.RotatingFileHandler(
-        ldir / "pime.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"
-    )
-    logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
+    crashlog.setup(log_dir(), "pime", logging.INFO)
     # the protocol uses the original stdout only; other output (print calls from libraries) goes to stderr so it cannot mix into the protocol
     stdin = take_stdin()
     stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)
@@ -616,11 +610,7 @@ def main() -> None:
                 log.info("PIME is the official DLL: appearance settings and Tab replacement in English mode will not take effect")
         return server
 
-    try:
-        Starter(build).run(stdin, stdout)
-    except Exception:
-        log.critical("Backend exited:\n%s", traceback.format_exc())
-        raise
+    Starter(build).run(stdin, stdout)  # an error that ends it is logged by crashlog
 
 
 if __name__ == "__main__":

@@ -507,3 +507,42 @@ def test_history_ends_with_the_model_it_belongs_to(api):
     ok(api, "words.add", word="測試詞彙")
     assert not call(api, "history.undo", id=old)["ok"]
     assert api.shared.user.has_word("測試詞彙")
+
+
+def test_new_backup_is_never_rotated_away(api):
+    names = {ok(api, "data.reset", confirm="reset")["backup"] for _ in range(6)}
+    assert len(names) == 6  # also within one second
+    name = api._snapshot("import").name  # sorts before pre-reset-*
+    assert name in {b["name"] for b in ok(api, "data.backups")}
+
+
+def test_undo_in_settings_and_hotkey_count_once(api):
+    from monkime.reverse import sentence_to_keys
+    from monkime.session import Session
+
+    u, engine = api.shared.user, api.shared.engine
+    u.history_on = True
+    s = Session(engine, u)
+    for _ in range(2):
+        s.type(sentence_to_keys("是", engine.dict))
+        s.cursor = 0
+        s.open_candidates()
+        s.select(next(i for i, c in enumerate(s.candidates) if c.text == "事"))
+        s.commit()
+    both = u._effective(u.uni, "事")
+    ok(api, "history.undo", id=ok(api, "history.list")[0]["id"])
+    left = u._effective(u.uni, "事")
+    assert 0 < left < both
+    s.undo_commit()
+    assert u._effective(u.uni, "事") == pytest.approx(left)
+    assert [e["undone"] for e in ok(api, "history.list")] == [True, False]
+
+
+def test_old_history_is_closed_until_the_new_data_is_saved(api, monkeypatch):
+    real = api.shared.store.save
+    monkeypatch.setattr(api.shared.store, "save", lambda m, full=False, **kw: 1 / 0 if full else real(m, full=full, **kw))
+    assert not call(api, "data.reset", confirm="reset")["ok"]
+    assert api.shared._timer is not None  # tried again without any typing
+    assert not call(api, "history.list")["ok"] and not call(api, "history.undo", id=1)["ok"]
+    monkeypatch.setattr(api.shared.store, "save", real)
+    assert ok(api, "history.list") == []

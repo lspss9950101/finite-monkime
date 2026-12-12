@@ -250,12 +250,15 @@ class UserStore:
         """Keep a copy before an import, restore, or reset (not counted in the daily backups)."""
         self.backup_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-        dest = self.backup_dir / f"pre-{reason}-{stamp}.sqlite"
+        dest, n = self.backup_dir / f"pre-{reason}-{stamp}.sqlite", 1
+        while dest.exists():  # two in one second
+            n += 1
+            dest = self.backup_dir / f"pre-{reason}-{stamp}-{n}.sqlite"
         self.backup(dest)
-        self.rotate()
+        self.rotate(protect=dest)
         return dest
 
-    def rotate(self) -> list[Path]:
+    def rotate(self, protect: Path | None = None) -> list[Path]:
         """Daily backups: keep all of the last KEEP_DAILY; for older ones keep the newest per ISO week, up to KEEP_WEEKLY weeks; keep the last KEEP_PRE pre-* backups."""
         removed = []
         daily = []
@@ -271,7 +274,7 @@ class UserStore:
             if week not in weeks and len(weeks) < KEEP_WEEKLY:
                 weeks.add(week)
                 keep.add(p)
-        pre = sorted(self.backup_dir.glob("pre-*.sqlite"), key=lambda p: p.name, reverse=True)
+        pre = sorted(self.backup_dir.glob("pre-*.sqlite"), key=lambda p: (p == protect, p.stat().st_mtime, p.name), reverse=True)  # by age, whatever the reason
         keep.update(pre[:KEEP_PRE])
         for p in [p for _, p in daily] + pre:
             if p not in keep:
@@ -314,12 +317,18 @@ def open_user_model(path: str | Path, legacy_json: str | Path | None = None) -> 
         legacy = Path(legacy_json)
         try:
             model = UserModel.load(legacy)
-            store.save(model, full=True)
-            legacy.replace(legacy.with_name(legacy.stem + ".migrated.json"))
-            log.info("Migrated %s to %s", legacy, path)
         except Exception:
             log.exception("Failed to read the old user model; starting from empty (original file kept)")
-            model = None
+        if model is not None:
+            try:
+                store.save(model, full=True)
+                legacy.replace(legacy.with_name(legacy.stem + ".migrated.json"))
+                log.info("Migrated %s to %s", legacy, path)
+            except Exception:
+                log.exception("Could not write the migrated user model; it is written with the next save (original file kept)")
+                for name in TABLE_NAMES:
+                    table = getattr(model, name)
+                    table.dirty = set(table.data)
     if model is None:
         model = UserModel()
     return store, model

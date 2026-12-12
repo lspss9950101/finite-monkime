@@ -807,7 +807,7 @@ class UserModel:
         for table, key, scope, amount, clock in reversed(self._last_journal):
             if isinstance(table, Decayed):  # never below 0: the word may have been forgotten since
                 table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
-        self._last_journal = []
+        self._last_journal.clear()  # in place: the session's record of this commit has the same list
         for counts, key, w in self._session_journal:
             counts[key] = max(0.0, counts.get(key, 0.0) - w)
         self._session_journal = []

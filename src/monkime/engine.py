@@ -11,6 +11,7 @@ The lattice uses keystroke positions as nodes (0..len(keys)); edges are:
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from collections import defaultdict
@@ -30,6 +31,8 @@ except ImportError:  # pragma: no cover
     _core = None
 if os.environ.get("MONKIME_PURE"):
     _core = None
+
+log = logging.getLogger("monkime.engine")
 
 # (end position, base, tone or None, correction cost, correction description or None, whether the typed result is a legal syllable)
 SyllableEdge = tuple[int, str, int | None, float, tuple | None, bool]
@@ -955,7 +958,7 @@ class Engine:
             )
             results = self._avoided([Candidate(text, cost, segs) for text, cost, segs in found], avoid)
             if rr is not None:
-                results = rr.rerank(context, results)  # type: ignore[attr-defined]
+                results = self._reranked(context, results)
             return results[:n]
 
         hyps: list[dict[str, tuple[float, tuple | None]]] = [{} for _ in range(size + 1)]
@@ -998,9 +1001,17 @@ class Engine:
             results.append(Candidate(text, cost, segs))
         results = self._avoided(results, avoid)
         if rr is not None:
-            results = rr.rerank(context, results)  # type: ignore[attr-defined]
+            results = self._reranked(context, results)
         return results[:n]
 
+    def _reranked(self, context: str, results: list[Candidate]) -> list[Candidate]:
+        """Without the model the order is still usable, so a model that fails is turned off until the next start."""
+        try:
+            return self.reranker.rerank(context, results)  # type: ignore[union-attr]
+        except Exception:
+            log.exception("Reranking failed; it is off until the next start")
+            self.reranker = None
+            return results
 
     def _avoided(self, results: list[Candidate], avoid: tuple[tuple[int, str], ...]) -> list[Candidate]:
         """The same for text made of several segments (in one segment it already costs more)."""

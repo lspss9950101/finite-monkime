@@ -438,7 +438,12 @@ class Api:
         if e["undone"] or id in self.shared.undone:
             self._save()  # if an earlier attempt could not be written
             return {"id": id, "undone": True}
-        self.shared.user.undo_items(e["items"], e["words"])
+        user = self.shared.user
+        last = user._last_entry
+        if last is not None and last["time"] == e["time"]:  # what Ctrl+Backspace would undo: undo it the same way, so it cannot be taken back twice
+            user.undo_last_commit()
+        else:
+            user.undo_items(e["items"], e["words"])
         self.shared.undone.add(id)
         self.shared.sync_words()
         self.shared.dirty = True
@@ -461,7 +466,14 @@ class Api:
         """Write records still in memory to the database first."""
         if self.shared.user.history_new:
             self.shared.dirty = True
-        self.shared.maybe_save(force=True)
+        if not self.shared.maybe_save(force=True) and self.shared.rewrite:
+            raise ApiError("學習資料剛換過，還沒能寫進檔案，所以先不能看或撤銷學習紀錄")  # the file still has those of the old data
+
+    def _replace_user(self, new: UserModel) -> None:
+        for svc in self.server.clients.values():  # what they could undo belongs to the old data
+            if svc is not None:
+                svc.s.last_commit, svc.s.recent = None, type(svc.s.recent)()
+        self.shared.replace_user(new)
 
     def history_clear(self) -> dict:
         self.shared.user.history_new = []
@@ -491,7 +503,7 @@ class Api:
         except Exception as e:
             raise ApiError(f"讀不了 {p.name}：{e}") from None
         snap = self._snapshot("import")
-        self.shared.replace_user(new)
+        self._replace_user(new)
         self._save()
         return {"backup": snap.name}
 
@@ -514,7 +526,7 @@ class Api:
         except Exception as e:
             raise ApiError(f"備份讀不了：{e}") from None
         snap = self._snapshot("restore")
-        self.shared.replace_user(new)
+        self._replace_user(new)
         self._save()
         return {"backup": snap.name}
 
@@ -529,14 +541,14 @@ class Api:
         out = textlearn.apply(self.shared.user, rows, self.server.word_ask.worth, frozenset(skip or ()))
         self.shared.sync_words()
         self.shared.dirty = True
-        self._save()
+        self.shared.maybe_save(force=True)  # if it fails it is tried again; an error here would make the user learn the same text twice
         return {"backup": snap.name, **out}
 
     def data_reset(self, confirm: str = "") -> dict:
         if confirm != "reset":
             raise ApiError('要清空學習資料，請帶 confirm="reset"')
         snap = self._snapshot("reset")
-        self.shared.replace_user(UserModel(self.shared.user.config))
+        self._replace_user(UserModel(self.shared.user.config))
         self._save()
         return {"backup": snap.name}
 
