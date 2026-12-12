@@ -15,7 +15,6 @@ import json
 import logging
 import os
 import sys
-import time
 from pathlib import Path
 
 from .. import pipe
@@ -166,6 +165,13 @@ class JsApi:
             return self._backend.call("composition.preview", pid=os.getpid())
         except Exception:
             return None
+
+    def practice(self, on: bool) -> None:
+        """The tutorial box got or lost the focus: what is typed there is not learned."""
+        try:
+            self._backend.call("practice", pid=os.getpid(), on=bool(on))
+        except Exception:  # the input method is not running
+            pass
 
     def fonts(self) -> list[dict]:
         """Fonts installed on the system (Chinese ones first)."""
@@ -349,21 +355,17 @@ class JsApi:
         if sys.platform == "win32":
             os.startfile(data_dir())  # noqa: S606
 
-    # ---- Tutorial progress (data_dir/tutorial.json: {course id: {"stars": 1-3, "time": seconds}}) ----
+    # ---- Tutorial progress (data_dir/tutorial.json: {lesson id: true}) ----
 
     def progress(self) -> dict:
         try:
             data = json.loads(self._progress_path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            return dict.fromkeys(data, True) if isinstance(data, dict) else {}  # earlier versions also kept stars and times
         except (OSError, ValueError):
             return {}
 
-    def save_progress(self, lesson: str, stars: int, seconds: float) -> dict:
-        data = self.progress()
-        old = data.get(lesson) or {}
-        if stars >= old.get("stars", 0):
-            data[lesson] = {"stars": max(1, min(3, int(stars))), "time": round(float(seconds), 1),
-                            "at": time.strftime("%Y-%m-%d %H:%M")}
+    def save_progress(self, lesson: str) -> dict:
+        data = {**self.progress(), str(lesson): True}
         try:
             self._progress_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._progress_path.with_suffix(".tmp")

@@ -31,6 +31,7 @@ it is not a defense against malicious programs under the same account (those cou
 | agent.attach | project, pid, chain | MCP bridge registration: chain is the parent processes [[pid, executable], ...] (pime/agents.py) |
 | agent.list | | agents currently remembered (project, and which program they are in) |
 | composition.preview | pid | current composition text and segments (the settings window's test box draws its own background); only returned when the foreground window is process pid |
+| practice | pid, on | the tutorial box of the settings window (process pid) has the focus: what is typed there is not learned |
 | history.list | limit? | learning history (setting learn_history; newest first): per entry, the time, program, what was learned, and whether it was undone |
 | history.undo | id | undo one learning entry |
 | history.clear | | clear all learning history (what was learned is kept) |
@@ -101,6 +102,7 @@ class Api:
             "agent.attach": self.agent_attach,
             "agent.list": self.agent_list,
             "composition.preview": self.composition_preview,
+            "practice": self.practice,
             "history.list": self.history_list,
             "history.undo": self.history_undo,
             "history.clear": self.history_clear,
@@ -375,6 +377,13 @@ class Api:
 
     def agent_list(self) -> dict:
         return {"agents": self.server.agents.describe(), "current": sorted(self.server.current_projects())}
+
+    def practice(self, pid: int, on: bool) -> None:
+        """The tutorial box of the settings window got or lost the focus."""
+        if on:
+            self.server.practice_pid = int(pid)
+        elif self.server.practice_pid == pid:
+            self.server.practice_pid = 0
 
     def composition_preview(self, pid: int) -> dict | None:
         """Trial typing box (WebView does not draw the composition background): returns {text, highlight}. Only for the process in the foreground, so text typed in other programs does not leak out."""

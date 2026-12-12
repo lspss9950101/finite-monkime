@@ -111,6 +111,7 @@ class MonkimeService:
         self.app_lookup = app_lookup
         self.on_commit = on_commit
         self.modes = modes
+        self.practicing: Callable[[], bool] = lambda: False  # typing in the tutorial: nothing is learned
         self.window_lookup: Callable[[], object] | None = None  # the window being typed in (how relevant each project is, is kept per window)
         self.project_lookup = project_lookup  # the projects that agents in the foreground window are working on (server.current_projects)
         self.preview: tuple[str, list[int] | None] | None = None  # current composition text and segments (for the trial box)
@@ -342,7 +343,7 @@ class MonkimeService:
     # ---- spelling hints in English mode (see spellhint.py) ----
 
     def _english_key(self, ev: KeyEvent) -> bool:
-        if self.cfg.learn_en_words and self.on_english_word is not None:
+        if self.cfg.learn_en_words and self.on_english_word is not None and not self.practicing():
             word = self._watch.feed(ev)
             if word and self._ordinary_text(word):
                 self.on_english_word(word)
@@ -385,6 +386,7 @@ class MonkimeService:
 
     def on_key_down(self, ev: KeyEvent) -> bool:
         s = self.s
+        s.learning = not self.practicing()
         km = self.keymap
         k = ev.key_code
         if self._ask is not None:
@@ -567,7 +569,9 @@ class MonkimeService:
     def _commit(self, learn_phrase: bool = False) -> None:
         if not self.s.keys:
             return
-        self._note_ignored_fixes()
+        learn = self.s.learning = not self.practicing()
+        if learn:
+            self._note_ignored_fixes()
         words = [seg.text for seg in self.s.segments() if seg.kind == "en"]
         text = self.s.text
         try:
@@ -576,8 +580,10 @@ class MonkimeService:
             log.exception("Learning from a commit failed")
             self.s.reset()
         self._reply["commitString"] = text
-        self._just_committed = True
+        self._just_committed = learn
         self.page = 0
+        if not learn:
+            return
         if learn_phrase:
             self._message(f"已加入「{text}」")
         try:

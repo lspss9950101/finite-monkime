@@ -67,6 +67,23 @@ def test_a_word_the_user_already_had_stays(pair):
     assert u.has_word("你好")
 
 
+def test_undone_text_is_still_in_the_document(pair):
+    s, u = pair
+    before = state(u)
+    type_(s, "su3cl3").commit()
+    s.undo_commit()
+    assert state(u) == before
+    assert s.context_text.endswith("你好")
+    s.recent.backspace()
+    s.recent.backspace()
+    assert s.recent.deleted()  # still followed
+    type_(s, "ji3ap").commit()
+    u2 = UserModel()
+    s2 = Session(s.engine, u2)
+    type_(s2, "ji3ap").commit()
+    assert u.uni.data.keys() == u2.uni.data.keys()  # what was undone is not taken back a second time
+
+
 def test_symbol_pick_is_undone():
     u = UserModel()
     sym = Segment(0, 1, "→", "sym", (), 0.0)

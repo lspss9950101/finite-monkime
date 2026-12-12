@@ -61,12 +61,11 @@ def test_call_is_limited_and_reports_offline(js):
     assert "還沒啟動" in js.call("data.backups")["error"]
 
 
-def test_tutorial_progress_keeps_best(js):
-    js.save_progress("first", 2, 12.3)
-    js.save_progress("first", 1, 30)  # worse result: does not overwrite
-    assert js.progress()["first"]["stars"] == 2
-    js.save_progress("first", 3, 5)
-    assert js.progress()["first"]["stars"] == 3
+def test_tutorial_progress(js, tmp_path):
+    path = tmp_path / "tutorial.json"
+    path.write_text('{"first": {"stars": 2, "time": 12.3, "at": "2026-01-01 00:00"}}', encoding="utf-8")  # an earlier version's
+    assert js.progress() == {"first": True}
+    assert js.save_progress("tone") == {"first": True, "tone": True} == json.loads(path.read_text(encoding="utf-8"))
     assert js.reset_progress() == {} and js.progress() == {}
 
 

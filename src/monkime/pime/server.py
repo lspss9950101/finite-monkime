@@ -180,6 +180,7 @@ class Server:
         self.settings_file: SettingsFile | None = None
         self._owed: dict[str, dict] = {}  # reply to onActivate for clients that connected while loading (see adopt)
         self.modes = ModeMemory()  # main() replaces it with one that saves
+        self.practice_pid = 0  # settings window whose tutorial box has the focus (Api.practice)
         self.focus_hwnd = 0  # the foreground window at that time
         self.pipe = None  # local API (monkime.pipe.PipeServer)
         self._consent = None  # askrate.Consent
@@ -207,6 +208,7 @@ class Server:
         svc.on_english_word = self._english_word
         svc.open_settings = self.open_settings
         svc.window_lookup = winctx.foreground_window
+        svc.practicing = lambda: self.practice_pid != 0 and winctx.foreground_pid() == self.practice_pid
         return svc
 
     # ---- Settings window and permissions ----

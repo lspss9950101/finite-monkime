@@ -173,13 +173,6 @@ class Recent:
             del self.cells[:extra]
             self.caret -= extra
 
-    def take_out(self, record: Committed) -> None:
-        """The commit was undone and its text deleted."""
-        if self.caret is not None:
-            self.caret -= sum(c.record is record for c in self.cells[: self.caret])
-        self.cells = [c for c in self.cells if c.record is not record]
-        self.removed, self.anchor = [], None
-
     def deleted(self) -> list[str]:
         """Beginnings that are probably wrong when the same sounds are typed again: everything that was deleted (something in it was wrong);
         up to a word that was looked up in the candidate list, with the word taken there and with the one it replaced."""

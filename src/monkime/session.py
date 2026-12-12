@@ -110,6 +110,7 @@ class Session:
     _best: Candidate | None = None
     # typing log (typinglog.py): edit counts during composition and problems worth analyzing; handed to report_sink on commit or abandon
     report_sink: Callable[[Report], None] | None = None
+    learning: bool = True  # False while the tutorial is being typed: nothing is learned or counted
     _rep: Report = field(default_factory=Report)
     _seg_snapshot: list[tuple[int, int, str]] | None = None  # automatic segmentation before the first segment change
     _resize_span: tuple[int, int] | None = None
@@ -786,7 +787,7 @@ class Session:
                 break
             if slots[symbol_class(sym)] > sum(symbol_class(f) == symbol_class(sym) for f in first):
                 first.append(sym)
-        if user is not None:
+        if user is not None and self.learning:
             for c in {symbol_class(f) for f in first}:
                 user.symbol_shown(c)
         late = [s for s in ranked if s not in first][: self.SYMBOLS_TAIL]
@@ -929,7 +930,8 @@ class Session:
     # ---- Commit, cancel, forget, undo ----
 
     def commit(self, learn_phrase: bool = False) -> str:
-        """Commit (Enter); with learn_phrase=True, store the whole segment as a user word (Ctrl+Enter)."""
+        """Commit (Enter); with learn_phrase=True, store the whole segment as a user word (Ctrl+Enter).
+        When not learning (the tutorial), only the text goes out."""
         best = self.best
         segs = best.segments
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
@@ -939,14 +941,14 @@ class Session:
         record.first_ok = self._rep.first_ok
         record.tried = {i for i, s in enumerate(segs) if self._tried(s)}
         fix, replaced = self._compare_with_deleted(record) if self.learn_after else (None, 0)
-        learn = fix or Fix(segs, manual_idx, self.prev_context)
+        fix = fix or Fix(segs, manual_idx, self.prev_context)
         rate = getattr(self.engine, "typo_rate", None)
-        if rate is not None:  # recent typo rate: adjust the correction cost
+        if self.learning and rate is not None:  # recent typo rate: adjust the correction cost
             zh = [s for s in segs if s.kind == "zh"]
             rate.observe(sum(len(s.reading) for s in zh), sum(len(s.typo) for s in zh), self._n_reverted)
-        if self.report_sink is not None:
+        if self.learning and self.report_sink is not None:
             self._finish_report(segs, record.text)
-        if self.user is not None:
+        if self.learning and self.user is not None:
             self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
             phrase = None
             if learn_phrase:
@@ -954,16 +956,16 @@ class Session:
                 if zh and len(zh) == len([s for s in segs if s.kind not in ("space",)]):
                     phrase = ("".join(s.text for s in zh), tuple(r for s in zh for r in s.reading))
             self.user.observe_commit(
-                learn.segments, learn.manual, [*record.rejected, *learn.rejected], prev=learn.prev, keys=self.keys,
+                fix.segments, fix.manual, [*record.rejected, *fix.rejected], prev=fix.prev, keys=self.keys,
                 retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs), phrase=phrase,
-                take_back=learn.take_back, following=learn.following,
-                wrong_last=any(r.clock == self.user.clock for r in learn.records),
+                take_back=fix.take_back, following=fix.following,
+                wrong_last=any(r.clock == self.user.clock for r in fix.records),
             )
             record.clock = self.user.clock
             record.journal = self.user.last_journal
         self.recent.commit(record, replaced)
-        last_word = next((s.text for s in reversed(learn.segments) if s.kind not in ("space", "raw")), self.prev_context)
-        self.last_commit = record
+        last_word = next((s.text for s in reversed(fix.segments) if s.kind not in ("space", "raw")), self.prev_context)
+        self.last_commit = record if self.learning else None
         self.reset()
         self.prev_context = last_word
         self.context_text = (self.context_text + record.text)[-64:]
@@ -1178,7 +1180,7 @@ class Session:
             self.close_candidates()
         else:
             rep = self._rep
-            if self.keys and self.report_sink is not None:
+            if self.learning and self.keys and self.report_sink is not None:
                 rep.committed = False
                 if not rep.first_ok:  # changed but still gave up
                     keys = self.keys[-24:]
@@ -1197,7 +1199,7 @@ class Session:
                 self.open_candidates()
 
     def undo_commit(self) -> str | None:
-        """Ctrl+Backspace (just after a commit): undo this learning. Returns the undone text; the frontend is responsible for deleting it."""
+        """Ctrl+Backspace (just after a commit): undo this learning. Returns the text; it stays in the document."""
         if self.last_commit is None:
             return None
         if self.user is not None:
@@ -1205,10 +1207,7 @@ class Session:
                 self.last_commit = None
                 return None
         text = self.last_commit.text
-        self.recent.take_out(self.last_commit)
-        self.prev_context = self.last_commit.prev
-        if self.context_text.endswith(text):
-            self.context_text = self.context_text[: -len(text)]
+        self.last_commit.journal = []  # nothing left to take back if the text is deleted and typed again
         if self.report_sink is not None:
             self.report_sink(Report(committed=False, undo=True))
         self.last_commit = None

@@ -140,8 +140,7 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .score-of{color:var(--muted);margin-left:4px}
 .meter{margin-top:10px;width:180px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
-.levels{list-style:none;margin:0 0 18px;padding:0;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;position:relative}
-.levels::before{content:"";position:absolute;left:6%;right:6%;top:31px;height:2px;background:var(--line)}
+.levels{list-style:none;margin:0 0 18px;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px 10px}
 .lv{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0}
 .lv .cap{width:60px;height:60px;font:600 24px/1 "Microsoft JhengHei UI",sans-serif;transition:transform .12s}
 .lv .cap small{position:absolute;left:6px;top:4px;font:600 11px/1 "Segoe UI Variable Text",sans-serif;color:var(--muted)}
@@ -149,13 +148,11 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .lv.done .cap{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 45%,var(--cap-edge))}
 .lv.cur .cap{background:var(--accent);color:#fff;border-color:color-mix(in srgb,var(--accent) 70%,#000)}
 .lv.cur .cap small{color:#ffffffc0}
-.lv.locked .cap{color:var(--muted);background:var(--panel);border-style:dashed;border-bottom-width:1px}
 .lv .lvname{font-size:12.5px;color:var(--muted);white-space:nowrap}
 .lv.cur .lvname{color:var(--ink);font-weight:600}
-.mini-stars{display:flex;gap:2px;height:12px}
-.mini-stars svg{width:12px;height:12px}
-.star{fill:var(--line)}
-.star.on{fill:#e8a317}
+.lv .cap.long{font-size:17px}
+.lv .ok{position:absolute;right:-5px;bottom:-5px;width:18px;height:18px;border-radius:9px;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}
+.lv .ok path{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .stage{position:relative;display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:28px;padding:26px 28px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
 .stage-kicker{font-size:13px;color:var(--accent-ink);font-weight:600}
 .stage-text p{margin:0 0 14px;color:var(--muted)}
@@ -192,11 +189,10 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .hint{font-size:13px;color:var(--muted)}
 .win{position:absolute;inset:0;border-radius:14px;background:color-mix(in srgb,var(--panel) 94%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center}
 .win[hidden]{display:none}
-.stars{display:flex;gap:10px}
-.stars svg{width:54px;height:54px}
-.stars .star.on{animation:pop .45s cubic-bezier(.3,1.6,.5,1) both}
-.stars .star.on:nth-child(2){animation-delay:.15s}.stars .star.on:nth-child(3){animation-delay:.3s}
-@keyframes pop{from{transform:scale(0) rotate(-40deg)}to{transform:none}}
+.win-mark{width:60px;height:60px;animation:pop .3s ease-out both}
+.win-mark circle{fill:var(--accent)}
+.win-mark path{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none}}
 .win-title{font:600 28px/1.2 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif}
 .win-sub{color:var(--muted)}
 .win-actions{display:flex;gap:10px;margin-top:8px}

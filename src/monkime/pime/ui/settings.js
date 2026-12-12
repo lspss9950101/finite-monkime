@@ -31,9 +31,6 @@ function go(page) {
   if (page === "tutorial") setTimeout(() => $("#practice").focus(), 50);
   if (page === "setup") startSetup();
 }
-const STAR = '<svg viewBox="0 0 24 24"><path class="star{on}" d="M12 2.6l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.4l6.6-.8z"/></svg>';
-const stars = (n, of = 3) => Array.from({length: of}, (_, i) => STAR.replace("{on}", i < n ? " on" : "")).join("");
-
 // ---- Settings: saved on change (merged with a delay) ----
 let pending = {}, saveTimer = 0;
 function setValue(key, value) {
@@ -496,36 +493,69 @@ const DACHEN = [
   [["z","ㄈ"],["x","ㄌ"],["c","ㄏ"],["v","ㄒ"],["b","ㄖ"],["n","ㄙ"],["m","ㄩ"],[",","ㄝ"],[".","ㄡ"],["/","ㄥ"]],
 ];
 const ZHU = Object.fromEntries(DACHEN.flat());
-const LESSONS = [
-  {id:"first", glyph:"我", name:"第一個詞", text:"照著亮起來的鍵打「ㄨㄛˇ ㄇㄣ」，打完按 Enter 送出。", seq:["j","i","3","a","p","Enter"], target:"我們"},
-  {id:"tone", glyph:"你", name:"省略聲調", text:"聲調可以不打。只打 ㄋㄧ ㄏㄠ，輸入法照樣轉成「你好」。", seq:["s","u","c","l","Enter"], target:"你好"},
-  {id:"typo", glyph:"錯", name:"打錯沒關係", text:"這次「們」的 ㄇ 和 ㄣ 中間多按了一個 ㄤ。照打就好，輸入法會自己校正。", seq:["j","i","3","a",";","p","Enter"], target:"我們"},
-  {id:"pick", glyph:"事", name:"自己選字", text:"ㄕˋ 會先轉成「是」。按 ↓ 打開候選，按 3 選「事」。", seq:["g","4","↓","3","Enter"], target:"事"},
-  {id:"fix", glyph:"妳", name:"回頭改字", text:"打完「你好我們」才想到要「妳好」。按 ← 回到「你好」後面（一次一個詞；Ctrl+← 一次一個字），↓ 打開候選，按 2 選「妳好」。", seq:["s","u","3","c","l","3","j","i","3","a","p","←","↓","2","Enter"], target:"妳好我們"},
-  {id:"retype", glyph:"啊", name:"刪掉重打", text:"打完「你好嗎」想改成「你好啊」。按退格刪掉最後的字（打完聲調的字一次刪一個；還沒打聲調時一次刪一個注音），再打 ㄚ˙。", seq:["s","u","3","c","l","3","a","8","7","Backspace","8","7","Enter"], target:"你好啊"},
-  {id:"midword", glyph:"們", name:"句中換一個詞", text:"打完「我們今天」想改成「你們今天」。按 ← 回到「我們」後面，退格刪掉整個「我們」，再打 ㄋㄧˇ ㄇㄣ。句中的退格、Delete 一次刪一個詞。", seq:["j","i","3","a","p","r","u","p","w","u","0"," ","←","Backspace","s","u","3","a","p","Enter"], target:"你們今天"},
-  {id:"mixed", glyph:"開", name:"中英混打", text:"英文直接打，不用切換模式。", seq:["d","9","m","e","e","t","i","n","g","Enter"], target:"開meeting"},
-  {id:"raw", glyph:"原", name:"Tab 換回原文", text:"想打「5j/」卻被轉成「中」？按 Tab 換回原本按的鍵。", seq:["5","j","/","Tab","Enter"], target:"5j/"},
-  {id:"shift", glyph:"A", name:"Shift 切英數", text:"單按一下 Shift 切到英數模式，打 su3。打完再按一次 Shift 切回中文。", seq:["Shift","s","u","3","Shift"], target:"su3"},
-];
-let cur = 0, startedAt = 0, composing = false, won = false;
+// JSON between the markers: tests/test_tutorial.py types every lesson into the real input method.
+// seq: keys to press; "選字鍵" = the number in front of `pick` (it depends on what was learned, so it is not fixed). again: typed twice, the second text differs.
+// tip: shown when the lesson is done
+const LESSONS = /*lessons*/[
+  {"id": "first", "glyph": "我", "name": "第一個詞", "target": "我們", "seq": ["j", "i", "3", "a", "p", "Enter"],
+   "text": "照著亮起來的鍵打「ㄨㄛˇ ㄇㄣ」，打完按 Enter 送出。",
+   "tip": "不用選字，它會自己組成詞。"},
+  {"id": "mixed", "glyph": "開", "name": "中英混打", "target": "開meeting", "seq": ["d", "9", "m", "e", "e", "t", "i", "n", "g", "Enter"],
+   "text": "英文直接接著打，不用切換模式。前面的字會跟著後面打的內容自己改對。",
+   "tip": "檔名、路徑和網址也可以這樣直接打。"},
+  {"id": "tone", "glyph": "你", "name": "省略聲調", "target": "你好", "seq": ["s", "u", "c", "l", "Enter"],
+   "text": "聲調可以不打。只打 ㄋㄧ ㄏㄠ，照樣轉成「你好」。",
+   "tip": "打聲調會更準，轉錯時再補也可以。"},
+  {"id": "initials", "glyph": "今", "name": "只打聲母", "target": "今天", "seq": ["r", "w", "Enter"],
+   "text": "常用的詞可以只打每個字的第一個注音。打 ㄐ ㄊ 就是「今天」。",
+   "tip": "越常用的詞越容易猜中。"},
+  {"id": "typo", "glyph": "錯", "name": "打錯沒關係", "target": "我們", "seq": ["j", "i", "3", "a", ";", "p", "Enter"],
+   "text": "這次「們」的 ㄇ 和 ㄣ 中間多按了一個 ㄤ。照打就好，輸入法會自己校正。",
+   "tip": "按到隔壁鍵、漏按、順序顛倒也會試著校正。"},
+  {"id": "pick", "glyph": "事", "name": "自己選字", "target": "事", "pick": "事", "seq": ["g", "4", "↓", "選字鍵", "Enter"],
+   "text": "ㄕˋ 有很多同音字。按 ↓ 打開候選，找到「事」，按它前面的數字。",
+   "tip": "平常選過的字會記住，下次排前面。"},
+  {"id": "fix", "glyph": "妳", "name": "回頭改字", "target": "妳好我們", "pick": "妳好", "seq": ["s", "u", "3", "c", "l", "3", "j", "i", "3", "a", "p", "←", "↓", "選字鍵", "Enter"],
+   "text": "打完「你好我們」才想到要「妳好」。按 ← 回到「你好」後面，按 ↓ 打開候選，再選「妳好」。",
+   "tip": "← → 一次移動一個詞，加 Ctrl 一次一個字。"},
+  {"id": "retype", "glyph": "啊", "name": "刪掉重打", "target": "你好啊", "seq": ["s", "u", "3", "c", "l", "3", "a", "8", "7", "Backspace", "8", "7", "Enter"],
+   "text": "打完「你好嗎」想改成「你好啊」。按退格刪掉最後的字，再打 ㄚ˙。",
+   "tip": "打完聲調的字一次刪一個；還沒打聲調時，一次刪一個注音。"},
+  {"id": "midword", "glyph": "們", "name": "句中換詞", "target": "你們今天", "seq": ["j", "i", "3", "a", "p", "r", "u", "p", "w", "u", "0", " ", "←", "Backspace", "s", "u", "3", "a", "p", "Enter"],
+   "text": "打完「我們今天」想改成「你們今天」。按 ← 回到「我們」後面，退格刪掉整個「我們」，再打 ㄋㄧˇ ㄇㄣ。",
+   "tip": "在句子中間，退格和 Delete 一次刪一個詞。"},
+  {"id": "after", "glyph": "她", "name": "送出後才改", "target": "另一個ㄊㄚ", "again": ["他", "她", "它", "牠", "祂"], "seq": ["w", "8", " ", "Enter", "Backspace", "w", "8", " ", "Enter"],
+   "text": "打 ㄊㄚ 送出後，才發現不是要這個字？用退格刪掉，再打一次同樣的音，它會換一個字給你。",
+   "tip": "平常這樣改，它也會知道剛才選錯了。"},
+  {"id": "symbol", "glyph": "→", "name": "打出符號", "target": "→", "pick": "→", "seq": ["r", "u", "0", "4", "w", ".", "6", "↓", "選字鍵", "Enter"],
+   "text": "打符號的名字就找得到符號。打「箭頭」，按 ↓ 打開候選，選「→」。",
+   "tip": "表情符號也可以，例如打「猴子」。"},
+  {"id": "spell", "glyph": "the", "name": "Tab 修正拼字", "target": "the", "seq": ["t", "e", "h", "Tab", "Enter"],
+   "text": "英文拼錯時，旁邊會出現修正。打 teh，再按 Tab 換成 the。",
+   "tip": "單字打到一半，出現提示時也是按 Tab 補完。"},
+  {"id": "raw", "glyph": "原", "name": "Tab 換回原文", "target": "5j/", "seq": ["5", "j", "/", "Tab", "Enter"],
+   "text": "想打「5j/」卻被轉成「中」？旁邊沒有提示時，按 Tab 會換回原本按的鍵。",
+   "tip": "再按一次 Tab 可以換成注音符號。"},
+  {"id": "shift", "glyph": "A", "name": "Shift 切英數", "target": "su3", "seq": ["Shift", "s", "u", "3", "Shift"],
+   "text": "要打一整段英文或代碼時，單按一下 Shift 切到英數模式，打 su3。打完再按一次 Shift 切回中文。",
+   "tip": "記得再按一次 Shift 切回中文。每個程式會各自記住上次用的模式。"}
+]/*end*/;
+let cur = 0, composing = false, won = false, committed = [];
 
-function unlocked(i) { return i === 0 || !!S.progress[LESSONS[i - 1].id] || !!S.progress[LESSONS[i].id]; }
 function renderLevels() {
-  const total = LESSONS.reduce((n, l) => n + (S.progress[l.id]?.stars || 0), 0);
-  $("#score-num").textContent = total; $("#score-of").textContent = `／${LESSONS.length * 3} 顆星`;
-  $("#score-bar").style.width = (100 * total / (LESSONS.length * 3)) + "%";
-  $("#nav-stars").textContent = total ? `${total}★` : "";
+  const done = LESSONS.filter(l => S.progress[l.id]).length, all = LESSONS.length;
+  $("#score-num").textContent = done; $("#score-of").textContent = `／${all} 關`;
+  $("#score-bar").style.width = (100 * done / all) + "%";
+  $("#nav-done").textContent = done && done < all ? `${done}/${all}` : "";
   $("#levels").innerHTML = LESSONS.map((l, i) => {
-    const p = S.progress[l.id], lock = !unlocked(i);
-    const cls = ["lv", p ? "done" : "", i === cur ? "cur" : "", lock ? "locked" : ""].join(" ");
-    return `<li><button class="${cls}" data-lv="${i}"${lock ? ' disabled title="先過前一關"' : ""}><span class="cap"><small>${i + 1}</small>${lock ? "·" : l.glyph}</span><span class="lvname">${l.name}</span><span class="mini-stars">${stars(p?.stars || 0)}</span></button></li>`;
+    const ok = !!S.progress[l.id], cls = ["lv", ok ? "done" : "", i === cur ? "cur" : ""].join(" ");
+    return `<li><button class="${cls}" data-lv="${i}" aria-label="第 ${i + 1} 關 ${l.name}${ok ? "，已完成" : ""}"><span class="cap${l.glyph.length > 1 ? " long" : ""}"><small>${i + 1}</small>${l.glyph}${ok ? '<svg class="ok" viewBox="0 0 16 16"><path d="M4 8.3l2.7 2.7L12 5.5"/></svg>' : ""}</span><span class="lvname">${l.name}</span></button></li>`;
   }).join("");
 }
 function keyLabel(k) { return {"Backspace": "⌫ 退格", " ": "空白"}[k] || k; }
 function renderLesson() {
   const l = LESSONS[cur];
-  won = false; startedAt = 0;
+  won = false; committed = [];
   $("#win").hidden = true;
   $("#lesson-no").textContent = `第 ${cur + 1} 關`;
   $("#lesson-title").textContent = l.name;
@@ -538,7 +568,7 @@ function renderLesson() {
   l.seq.forEach((k, i) => { (order[k] = order[k] || []).push(i + 1); });
   $("#kb").innerHTML = DACHEN.map((row, r) => `<div class="kr r${r + 1}">${row.map(([k, z]) =>
     `<span class="k${order[k] ? " on" : ""}" data-k="${esc(k)}"><i>${esc(k)}</i><span>${z}</span>${order[k] ? `<b class="ord">${order[k].join("·")}</b>` : ""}</span>`).join("")}</div>`).join("") +
-    `<div class="kr r5"><span class="k wide" data-k=" "><span>ˉ 空白鍵</span></span></div>`;
+    `<div class="kr r5"><span class="k wide${order[" "] ? " on" : ""}" data-k=" "><span>ˉ 空白鍵</span>${order[" "] ? `<b class="ord">${order[" "].join("·")}</b>` : ""}</span></div>`;
   renderLevels();
 }
 let demoTimer = 0;
@@ -560,19 +590,23 @@ function check() {
   const l = LESSONS[cur], got = $("#practice").value.replace(/\s+/g, "");
   const fb = $("#feedback");
   if (!got) { fb.textContent = ""; return; }
+  if (l.again) {  // the same sounds twice: done when another character came out
+    if (!l.again.includes(got)) { fb.textContent = `目前是「${got}」，按「重來」再試一次`; fb.className = "feedback warn"; return; }
+    if (committed.some(x => x !== got)) return win();
+    if (!committed.includes(got)) committed.push(got);
+    fb.textContent = `先當作不要「${got}」：按退格刪掉，再打一次`; fb.className = "feedback";
+    return;
+  }
   if (got.includes(l.target)) return win();
   if (got.length >= l.target.length) { fb.textContent = `目前是「${got}」，按「重來」再試一次`; fb.className = "feedback warn"; }
 }
 async function win() {
   won = true;
   const l = LESSONS[cur];
-  const secs = startedAt ? (Date.now() - startedAt) / 1000 : 0;
-  const par = l.seq.length * 1.2 + 4;
-  const n = secs && secs <= par ? 3 : secs && secs <= par * 2.5 ? 2 : secs ? 1 : 3;
-  S.progress = await api.save_progress(l.id, n, secs);
-  $("#win-stars").innerHTML = stars(n);
-  $("#win-title").textContent = cur === LESSONS.length - 1 ? "全部過關！" : "過關！";
-  $("#win-sub").textContent = secs ? `用了 ${secs.toFixed(1)} 秒` + (n < 3 ? `，${par.toFixed(0)} 秒內可以拿三顆星` : "") : "";
+  S.progress = await api.save_progress(l.id);
+  const all = LESSONS.every(x => S.progress[x.id]);
+  $("#win-title").textContent = all ? "全部完成" : "完成";
+  $("#win-sub").textContent = l.tip;
   $("#win-next").hidden = cur === LESSONS.length - 1;
   $("#win").hidden = false;
   renderLevels();
@@ -800,13 +834,14 @@ function bind() {
   });
   $("#diag-copy").addEventListener("click", () => { if (lastDiag) navigator.clipboard.writeText(JSON.stringify(lastDiag, null, 2)).then(() => toast("已複製")); });
   // tutorial
-  $("#levels").addEventListener("click", e => { const b = e.target.closest("[data-lv]"); if (b && !b.disabled) { cur = +b.dataset.lv; renderLesson(); $("#practice").focus(); } });
+  $("#levels").addEventListener("click", e => { const b = e.target.closest("[data-lv]"); if (b) { cur = +b.dataset.lv; renderLesson(); $("#practice").focus(); } });
   const pr = $("#practice");
-  pr.addEventListener("keydown", () => { if (!startedAt) startedAt = Date.now(); });
-  pr.addEventListener("compositionstart", () => { composing = true; if (!startedAt) startedAt = Date.now(); });
+  pr.addEventListener("focus", () => api.practice(true));  // what is typed here is not learned
+  pr.addEventListener("blur", () => api.practice(false));
+  pr.addEventListener("compositionstart", () => { composing = true; });
   pr.addEventListener("compositionend", () => { composing = false; setTimeout(check, 0); });
   pr.addEventListener("input", () => setTimeout(check, 0));
-  $("#practice-clear").addEventListener("click", () => { pr.value = ""; startedAt = 0; $("#feedback").textContent = ""; pr.focus(); });
+  $("#practice-clear").addEventListener("click", () => { pr.value = ""; committed = []; $("#feedback").textContent = ""; pr.focus(); });
   $("#demo").addEventListener("click", demo);
   $("#win-again").addEventListener("click", () => { renderLesson(); pr.focus(); });
   $("#win-next").addEventListener("click", () => { cur = Math.min(cur + 1, LESSONS.length - 1); renderLesson(); pr.focus(); });
@@ -873,7 +908,7 @@ async function init() {
   KM = await api.keymap_info();
   setConn(); fillForm(); bind();
   await refreshStyle();
-  const first = LESSONS.findIndex((l, i) => !S.progress[l.id] && unlocked(i));
+  const first = LESSONS.findIndex(l => !S.progress[l.id]);
   cur = first < 0 ? 0 : first;
   renderLesson();
   const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "學習紀錄": "history", "資料": "data", "診斷": "diag"};
