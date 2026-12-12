@@ -91,6 +91,18 @@ class WordAsk:
         self._learn(word)
         return True
 
+    def _uncount(self, w: str, word: str, n: int, known: bool, owned: bool) -> None:
+        """Ctrl+Backspace after a commit: as if the word had not been in it."""
+        seen = self.state["seen"]
+        if n:
+            seen[w] = n
+        else:
+            seen.pop(w, None)
+        if not known:
+            self.user.en_words.discard(w)
+        if owned:
+            self.user.term_owned.add(word)
+
     def consider(self, words: list[str]) -> Question | None:
         """English segments of this commit; returns the question if one should be asked (at most one word per commit)."""
         st = self.state
@@ -102,7 +114,11 @@ class WordAsk:
             unknown = self.unknown(word)
             if w in declined or not (unknown or (self.auto and self.worth(word))):
                 continue
-            seen[w] = seen.get(w, 0) + 1
+            before = seen.get(w, 0)
+            known = w in self.user.en_words
+            owned = word in self.user.term_owned
+            self.user._undo.append(lambda w=w, word=word, n=before, known=known, owned=owned: self._uncount(w, word, n, known, owned))
+            seen[w] = before + 1
             if self.auto and seen[w] >= AUTO_AFTER:
                 del seen[w]
                 self._learn(word)

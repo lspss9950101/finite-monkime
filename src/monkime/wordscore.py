@@ -66,7 +66,7 @@ class WordScore:
     def __init__(self) -> None:
         self.table: dict[Key, Fragment] = {}
         self._by_sound: dict[tuple[str, ...], set[str]] = {}
-        self._last: list[tuple[Key, str, str, bool]] = []  # what the last commit added (for undo)
+        self._last: dict[Key, Fragment | None] = {}  # what the last commit changed, as it was before (for undo)
 
     # ---- Score ----
 
@@ -101,7 +101,7 @@ class WordScore:
 
     def observe(self, segments: list, manual, clock: float) -> list[tuple[str, tuple[str, ...]]]:
         """One commit. Returns the (word, reading) that are good enough to learn now."""
-        self._last = []
+        self._last = {}
         ready: list[tuple[float, str, tuple[str, ...]]] = []
         run: list = []
         for i, seg in enumerate([*segments, None]):
@@ -144,13 +144,17 @@ class WordScore:
                 same = self._by_sound.get(sound)
                 for other in same or ():
                     if other != word:
+                        self._remember((other, sound))
                         self.table[(other, sound)].other += 1
                 key = (word, sound)
                 f = self.table.get(key)
-                if f is None:
+                if f is not None:
+                    self._remember(key)
+                else:
                     if (a not in bounds or b not in bounds or not any(picked[a:b])
                             or not any(a < x < b for x in bounds)):  # cuts a word, nothing corrected, or already one word
                         continue
+                    self._last[key] = None
                     f = self.table[key] = Fragment(t=clock, has_word=any(in_word[a:b]))
                     self._by_sound.setdefault(sound, set()).add(word)
                 f.n, f.t = f.count(clock) + 1, clock
@@ -159,31 +163,30 @@ class WordScore:
                 for side, c in ((f.left, left), (f.right, right)):
                     if c in side or len(side) < NEIGHBOURS:
                         side[c] += 1
-                self._last.append((key, left, right, any(picked[a:b])))
                 s = self.score(key, clock)
                 if s >= LEARN:
                     ready.append((s, word, tuple(readings[a:b])))
         return ready
 
+    def _remember(self, key: Key) -> None:
+        if key not in self._last:
+            f = self.table[key]
+            self._last[key] = Fragment(f.n, f.t, f.other, f.left, f.right, f.has_word, f.all_picked)
+
     def undo(self) -> None:
         """Take back the last commit."""
-        for key, left, right, _ in self._last:
-            f = self.table.get(key)
-            if f is None:
-                continue
-            f.n -= 1
-            for side, c in ((f.left, left), (f.right, right)):
-                if side.get(c, 0) > 1:
-                    side[c] -= 1
-                else:
-                    side.pop(c, None)
-            if f.n <= 0.01:
+        for key, before in self._last.items():
+            if before is None:
                 self._drop(key)
-        self._last = []
+            else:
+                self.table[key] = before
+                self._by_sound.setdefault(key[1], set()).add(key[0])
+        self._last = {}
 
     def forget(self, word: str) -> None:
         for key in [k for k in self.table if k[0] == word]:
             self._drop(key)
+        self._last = {k: f for k, f in self._last.items() if k[0] != word}
 
     def _drop(self, key: Key) -> None:
         self.table.pop(key, None)

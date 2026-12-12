@@ -405,6 +405,8 @@ class MonkimeService:
             self._just_committed = False
             if text:
                 self._message(f"已撤銷「{text}」的學習")
+                if self.on_commit is not None:  # save it
+                    self.on_commit()
             return True
         self._just_committed = False
         if s.candidates is not None and self._on_candidate_key(ev):

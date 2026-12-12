@@ -125,7 +125,7 @@ class UserStore:
         memory is only forgotten after it succeeded, so a failed save (disk full, locked) can be repeated."""
         db = self._open()
         written = 0
-        history = list(m.history_new)
+        history, taken_back = list(m.history_new), list(m.history_undone)
         with db:  # transaction
             if full:
                 db.execute("DELETE FROM cells")
@@ -165,12 +165,14 @@ class UserStore:
                       json.dumps(e["words"], ensure_ascii=False)) for e in history],
                 )
             db.executemany("UPDATE history SET undone = 1 WHERE id = ?", [(i,) for i in undone])
+            db.executemany("UPDATE history SET undone = 1 WHERE time = ?", [(t,) for t in taken_back])
             from .history import KEEP_DAYS
 
             db.execute("DELETE FROM history WHERE time < ?", (time.time() - KEEP_DAYS * 86400,))
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         del m.history_new[: len(history)]
+        del m.history_undone[: len(taken_back)]
         return written
 
     # ---- Small values kept next to the learning data (not part of the user model) ----

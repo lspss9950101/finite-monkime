@@ -214,7 +214,10 @@ class UserModel:
         # learning history (setting learn_history; history.py): when on, each commit puts "what was learned" into history_new, which is written to the database on save
         self.history_on = False
         self.history_new: list[dict] = []
+        self.history_undone: list[float] = []  # entries already saved and then undone with Ctrl+Backspace (their time); marked on the next save
+        self._last_entry: dict | None = None  # the entry of the last commit
         self._promoted: list[str] = []  # words promoted to new words in this commit
+        self._undo: list = []  # what the last commit changed outside the count tables: functions that put it back
 
     # ---- Context ----
 
@@ -409,12 +412,14 @@ class UserModel:
         keys: str | None = None,
         retyped: list[Segment] = (),  # type: ignore[assignment]
         confirmed: list[tuple[str, tuple[str, ...]]] = (),  # type: ignore[assignment]
+        phrase: tuple[str, tuple[str, ...]] | None = None,
     ) -> None:
         """One commit. manual: indices of the segments the user picked themselves; rejected: the (preceding text, automatic segmentation) pairs that were changed.
 
         keys, if given, is also used to learn the space habit from free Chinese-English boundaries.
         retyped: segments typed wrongly before a backspace-and-retype (text is the word finally committed, typo is the error made), used to learn typo habits.
         confirmed: (word, reading) the user confirmed as a whole (wrapped with Shift, or picked as a whole): learned at once.
+        phrase: (word, reading) committed with Ctrl+Enter: becomes the user's own word.
         """
         cfg = self.config
         self.clock += 1
@@ -422,14 +427,14 @@ class UserModel:
         self._journal = []
         self._session_journal = []
         self._promoted = []
+        self._undo = []
         self._learn_punct(segments, manual, prev)
         chars = 0
         self._learn_phrases(segments, manual)
         for i, seg in enumerate(segments):
             if seg.kind in _SKIP_KINDS:
                 if seg.kind == "sym":
-                    self.symbol_picks[seg.text] = self.symbol_picks.get(seg.text, 0) + 1
-                    self.symbol_stats.setdefault(symbol_class(seg.text), [0, 0])[1] += 1
+                    self._pick_symbol(seg.text)
                 if prev is not None and is_punct(seg):
                     self._add(self.bi, (prev, seg.text), cfg.accept_weight)
                 prev = None if seg.kind == "space" else prev
@@ -467,15 +472,47 @@ class UserModel:
             self._promote(word, reading, 1)
         self._learn_new_words(segments, manual)
         self._drop_rejected_words(rejected)
+        if phrase is not None:
+            self._learn_phrase_word(*phrase)
         if self.config.prune_every and int(self.clock) % self.config.prune_every == 0:
             self.prune()
+        self._last_entry = None
         if self.history_on:
             from .history import entry_from_journal
 
             entry = entry_from_journal(self, self._journal, self._promoted)
             if entry is not None:
                 self.history_new.append(entry)
+                self._last_entry = entry
         self._last_journal, self._journal = self._journal, None
+
+    def _pick_symbol(self, sym: str) -> None:
+        cls = symbol_class(sym)
+        self.symbol_picks[sym] = self.symbol_picks.get(sym, 0) + 1
+        self.symbol_stats.setdefault(cls, [0, 0])[1] += 1
+
+        def undo() -> None:
+            n = self.symbol_picks.pop(sym, 0) - 1
+            if n > 0:
+                self.symbol_picks[sym] = n
+            self.symbol_stats[cls][1] = max(0, self.symbol_stats[cls][1] - 1)
+
+        self._undo.append(undo)
+
+    def _learn_phrase_word(self, word: str, reading: tuple[str, ...]) -> None:
+        was_auto = word in self.auto_words
+        if self.add_word(word, reading):
+            self._undo.append(lambda: self.remove_user_word(word))
+            self._journal.append(("phrase", word, self.scope, 0.0, self.clock))  # type: ignore[union-attr]
+        elif was_auto:  # it was an automatic word and is now the user's own
+            def undo() -> None:
+                for entries in self.words.values():
+                    for i, e in enumerate(entries):
+                        if e.word == word:
+                            entries[i] = Entry(e.word, e.tones, self.config.new_word_freq)
+                            self.auto_words.add(word)
+
+            self._undo.append(undo)
 
     def _learn_phrases(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
         """Three Chinese words in a row (numbers, English and links never get in)."""
@@ -611,11 +648,11 @@ class UserModel:
         return {p: sorted(ws) for p, ws in sorted(out.items())}
 
     def _drop_rejected_words(self, rejected) -> None:
-        """An automatic new word whose effective count of being changed during automatic conversion exceeds its count of being accepted: it was learned wrongly, so remove it."""
+        """An automatic new word whose effective count of being changed during automatic conversion exceeds its count of being accepted: it was learned wrongly, so remove it (what was held against it stays)."""
         for _, seg in rejected:
             w = seg.text
             if w in self.auto_words and self._effective(self.neg_uni, w) > self._effective(self.uni, w):
-                self.forget(w)
+                self.forget(w, penalties=False)
 
     def prune(self) -> None:
         """Clear automatic new words that have not been used for a long time and whose effective usage count has decayed to almost nothing."""
@@ -632,13 +669,17 @@ class UserModel:
 
     # ---- Forgetting and undo ----
 
-    def forget(self, word: str) -> None:
-        """Forget a learned word: counts, collocations and user words are all removed."""
+    def forget(self, word: str, penalties: bool = True) -> None:
+        """Forget a learned word: counts, collocations and user words are all removed, and (penalties) that it was rejected before."""
         self.version += 1
         self.uni.remove(lambda k: k == word)
         self.bi.remove(lambda k: isinstance(k, tuple) and word in k)
         self.tri.remove(lambda k: word in k)
         self.typo_word.remove(lambda k: k[0] == word)
+        if penalties:
+            self.neg_uni.remove(lambda k: k == word)
+            self.neg_bi.remove(lambda k: word in k)
+            self.neg_typo_word.remove(lambda k: k[0] == word)
         self.auto_words.discard(word)
         self.fragments.forget(word)
         self.term_sources.pop(word, None)
@@ -651,11 +692,15 @@ class UserModel:
                 del self.words[bases]
         self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
 
-    def undo_last_commit(self) -> None:
-        """Undo the last commit's learning (Ctrl+Backspace); new words it promoted (while still automatic) are removed too."""
+    def undo_last_commit(self, clock: float | None = None) -> bool:
+        """Undo the last commit's learning (Ctrl+Backspace). clock: when that commit was; the model is shared by all windows, so if another one
+        has committed since, nothing is done (returns False). New words it promoted (while still automatic) are removed too."""
+        if clock is not None and clock != self.clock:
+            return False
         self.version += 1
         for table, key, scope, amount, clock in reversed(self._last_journal):
-            table.add(key, scope, -amount * self.decay ** (self.clock - clock), self.clock, self.decay)
+            if isinstance(table, Decayed):  # never below 0: the word may have been forgotten since
+                table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
         self._last_journal = []
         for counts, key, w in self._session_journal:
             counts[key] = max(0.0, counts.get(key, 0.0) - w)
@@ -665,11 +710,25 @@ class UserModel:
             if w in self.auto_words:
                 self.forget(w)
         self._promoted = []
+        for undo in reversed(self._undo):
+            undo()
+        self._undo = []
+        if self._last_entry is not None:
+            if any(e is self._last_entry for e in self.history_new):
+                self.history_new = [e for e in self.history_new if e is not self._last_entry]
+            else:  # already in the database
+                self.history_undone.append(self._last_entry["time"])
+            self._last_entry = None
+        return True
 
     def undo_items(self, items: list, words: list[str] = ()) -> None:  # type: ignore[assignment]
         """Undo one learning record (the items in history.py): subtract back according to time decay; new words promoted by that commit (while still automatic new words) are removed too."""
         self.version += 1
         for name, key, app, ctx, amount, clock in items:
+            if name == "phrase":
+                if key not in self.term_sources:
+                    self.remove_user_word(key)
+                continue
             table = getattr(self, name, None)
             if isinstance(table, Decayed):
                 table.subtract(_dec(key), (app, ctx), amount * self.decay ** (self.clock - clock), self.clock, self.decay)

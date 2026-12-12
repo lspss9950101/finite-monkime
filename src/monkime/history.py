@@ -25,10 +25,10 @@ def entry_from_journal(m: UserModel, journal: list[tuple], promoted: list[str]) 
     manual = m.config.manual_weight - 1e-9
     items = []
     for table, key, scope, amount, clock in journal:
-        name = names.get(id(table))
+        name = "phrase" if table == "phrase" else names.get(id(table))
         keep = (
             (name in ("uni", "bi", "tri") and amount >= manual)  # picked by the user (direct accepts are not recorded)
-            or name in ("neg_uni", "neg_bi")
+            or name in ("neg_uni", "neg_bi", "phrase")
             or name in _TYPO_TABLES
         )
         if keep:
@@ -75,6 +75,8 @@ def describe(entry: dict) -> list[str]:
             add(f"改掉「{key}」")
         elif name == "typo_pat":
             add(f"打錯習慣：{describe_typo(key)}")
+        elif name == "phrase":
+            add(f"加入詞「{key}」")
         elif name == "neg_typo_word":
             add(f"「{key[0]}」不要這樣校正")
     for w in entry.get("words", []):

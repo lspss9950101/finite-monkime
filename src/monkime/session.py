@@ -34,6 +34,7 @@ class Committed:
     manual: set[int]
     rejected: list[tuple[str | None, Segment]]
     prev: str | None
+    clock: float | None = None  # UserModel.clock of this commit
 
 
 @dataclass
@@ -884,14 +885,16 @@ class Session:
             self._finish_report(segs, record.text)
         if self.user is not None:
             self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
-            self.user.observe_commit(
-                segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
-                retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs),
-            )
+            phrase = None
             if learn_phrase:
                 zh = [s for s in segs if s.kind == "zh"]
                 if zh and len(zh) == len([s for s in segs if s.kind not in ("space",)]):
-                    self.user.add_word("".join(s.text for s in zh), tuple(r for s in zh for r in s.reading))
+                    phrase = ("".join(s.text for s in zh), tuple(r for s in zh for r in s.reading))
+            self.user.observe_commit(
+                segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
+                retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs), phrase=phrase,
+            )
+            record.clock = self.user.clock
         last_word = next((s.text for s in reversed(segs) if s.kind not in ("space", "raw")), self.prev_context)
         self.last_commit = record
         self.reset()
@@ -1082,7 +1085,9 @@ class Session:
         if self.last_commit is None:
             return None
         if self.user is not None:
-            self.user.undo_last_commit()
+            if not self.user.undo_last_commit(self.last_commit.clock):  # another window has committed since
+                self.last_commit = None
+                return None
         text = self.last_commit.text
         self.prev_context = self.last_commit.prev
         if self.context_text.endswith(text):
