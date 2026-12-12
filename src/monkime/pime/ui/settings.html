@@ -217,7 +217,7 @@
 
     <!-- Agent -->
     <section class="page" id="page-agent">
-      <header class="head"><div><h1>Agent</h1><p class="lead">讓 Claude Code 等 agent 透過 MCP 教輸入法專案裡的用詞。預設關閉。</p></div></header>
+      <header class="head"><div><h1>Agent</h1><p class="lead">讓 Claude Code、Codex、Gemini CLI 等 agent 透過 MCP 教輸入法專案裡的用詞。預設關閉。</p></div></header>
       <div class="ask-box" id="mcp-ask" hidden>
         <div><b>有程式想開啟 agent 的權限</b><span id="mcp-ask-text"></span></div>
         <div class="actions"><button class="btn ghost" data-v="yes">允許</button><button class="btn primary" data-v="no">不要</button></div>
@@ -233,8 +233,9 @@
         </div>
       </div>
       <p class="note">這兩個開關管的是和輸入法的連線：沒打開時，agent 不能透過連線加詞或讀詞；匯出、清空、改設定只有這個視窗能做。但它們擋不住直接讀寫檔案：能用你的帳號執行程式的 agent，本來就讀得到你的資料夾。要擋的話，請在 agent 那邊限制它能存取的資料夾。</p>
-      <h3 class="sec">加到 Claude Code<span>執行一次就好；之後每個專案的 agent 都能用</span></h3>
-      <div class="cmd"><code id="mcp-cmd"></code><button class="btn ghost small" id="mcp-copy">複製</button></div>
+      <h3 class="sec">加到你的 agent<span>在終端機執行一次就好；之後每個專案都能用</span></h3>
+      <div id="mcp-cmds"></div>
+      <p class="note">其他支援 MCP 的 agent：新增一個 stdio 伺服器，用上面指令裡的 python.exe，參數是 <code>-m monkime.mcp</code>，並在專案資料夾啟動。</p>
       <div class="can">
         <div><h3>agent 可以</h3><ul><li>加入專案用的中文詞，寫進專案的 <code>.monkime/terms.txt</code>（隊友 clone 下來也能用）</li><li>開啟上面的讀取權限後，查詢學到的詞</li></ul></div>
         <div><h3>agent 不能</h3><ul><li>重設、匯入、還原學習資料</li><li>改任何設定，包括這一頁的開關</li></ul></div>

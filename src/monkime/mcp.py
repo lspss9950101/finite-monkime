@@ -2,6 +2,8 @@
 
     claude mcp add --scope user monkime -- <repo>\\.venv\\Scripts\\python.exe -m monkime.mcp
 
+(Codex and Gemini CLI: see settings_ui.JsApi.mcp_commands, shown on the settings window's Agent page.)
+
 An agent starts this program in the project folder (the working directory is the project); it passes requests through the local API (named pipe) to the input method's backend.
 The input method's settings must have "allow agent calls" (mcp_enabled) turned on, or the backend will refuse.
 

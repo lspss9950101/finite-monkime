@@ -183,14 +183,19 @@ class JsApi:
         except Exception:
             return []
 
-    def mcp_command(self) -> str:
-        """The command to add to Claude Code (uses this environment's Python; the working directory is the project)."""
+    def mcp_commands(self) -> list[tuple[str, str]]:
+        """(agent, the command that adds the MCP server to it); uses this environment's Python, and the agent starts it in the project folder.
+        The "--" is quoted: the .ps1 that npm installs for codex and gemini loses a bare one in PowerShell. Gemini takes it after the program, not before."""
         if sys.platform == "win32":  # .venv is Scripts\python.exe; the installer's embedded Python sits directly under the prefix
             py = next((p for p in (Path(sys.prefix) / "Scripts/python.exe", Path(sys.prefix) / "python.exe") if p.exists()),
                       Path(sys.executable))
         else:
             py = Path(sys.prefix) / "bin/python"
-        return f'claude mcp add --scope user monkime -- "{py}" -m monkime.mcp'
+        return [
+            ("Claude Code", f'claude mcp add --scope user monkime "--" "{py}" -m monkime.mcp'),
+            ("Codex", f'codex mcp add monkime "--" "{py}" -m monkime.mcp'),
+            ("Gemini CLI", f'gemini mcp add --scope user monkime "{py}" "--" -m monkime.mcp'),
+        ]
 
     def keymap_info(self) -> dict:
         from .keymap import CONTEXTS, TAP_KEYS, describe

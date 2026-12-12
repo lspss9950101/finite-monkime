@@ -297,6 +297,7 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
   API：設定讀寫、中英模式、學到的詞與打錯習慣（查、加、忘記）、匯出入、備份還原、重設、診斷。
   後端由 PIME 在第一次用輸入法時啟動：之前連不上，呼叫端要說明「輸入法還沒啟動」
 - **MCP 用 stdio 橋接**：`python -m monkime.mcp` 由 agent 啟動（`claude mcp add monkime -- uv run python -m monkime.mcp`），
+  Codex、Gemini CLI 的指令在設定視窗的「Agent」頁（settings_ui.mcp_commands）。`--` 要加引號：npm 裝的 .ps1 在 PowerShell 會吃掉沒加引號的。
   透過 named pipe 轉給後端。先只給寫入、低風險的工具（加專案術語、匯入 CLAUDE.md／AGENTS.md 的詞彙表）；
   讀取使用者的學習資料與打字習慣是隱私，預設不開放給 agent，要在設定裡另外打開；MCP 整個預設關閉（後端拒絕 MCP 的請求）
 - **誰能呼叫**：看連線另一端的行程編號（GetNamedPipeClientProcessId，Windows 提供），不看對方自稱是誰。

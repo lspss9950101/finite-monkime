@@ -100,3 +100,12 @@ def test_waits_for_the_input_method_to_start(monkeypatch):
     assert settings_ui.wait_for_backend(5) and calls == ["ping"] * 3
     calls.clear()
     assert not settings_ui.wait_for_backend(0)
+
+
+def test_mcp_commands(js):
+    cmds = dict(js.mcp_commands())
+    assert list(cmds) == ["Claude Code", "Codex", "Gemini CLI"]
+    for cmd in cmds.values():
+        assert cmd.endswith("-m monkime.mcp") and '"--"' in cmd  # a bare -- is lost in npm's .ps1 files
+    assert cmds["Codex"].index('"--"') < cmds["Codex"].index("python")  # everything after -- is the program
+    assert cmds["Gemini CLI"].index("python") < cmds["Gemini CLI"].index('"--"')  # the program is a positional argument, -- only its arguments

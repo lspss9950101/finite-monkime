@@ -53,13 +53,13 @@
 
 ### 🤖 懂你的專案
 
-常跟 Claude Code 之類的 AI agent 用中文溝通？agent 可以透過 MCP 把專案用語教給輸入法：
+常跟 Claude Code、Codex、Gemini CLI 之類的 AI agent 用中文溝通？agent 可以透過 MCP 把專案用語教給輸入法：
 
 - 用詞放在專案的 `.monkime/` 裡，依主題分類，跟著 git 走，隊友也能用
 - 它從你打的字判斷你正在做哪個專案，相關的詞自動排前面
 - 檔名和程式裡的名稱會自動加入
 
-這項功能預設關閉，在設定視窗開啟。
+這項功能預設關閉。到設定視窗的「Agent」頁打開，再複製那裡的指令到終端機執行一次（Claude Code、Codex、Gemini CLI 各有一行）。
 
 ### ⚡ 更多順手的小功能
 
@@ -173,7 +173,7 @@ flowchart LR
     BACK --> MODEL["小型語言模型<br/>（ONNX）"]
     BACK <--> DB[("學習資料<br/>只在本機")]
     UI["設定視窗"] <--> BACK
-    AGENT["Claude Code 等 agent"] -- "MCP，預設關閉" --> BACK
+    AGENT["Claude Code、Codex、Gemini CLI"] -- "MCP，預設關閉" --> BACK
 ```
 
 設計決定與評測數字見 [DESIGN.md](DESIGN.md)。

@@ -377,7 +377,8 @@ function setupFinish(apply) {
 // ---- Agent ----
 async function loadProjects() {
   const box = $("#projects");
-  $("#mcp-cmd").textContent = await api.mcp_command();
+  $("#mcp-cmds").innerHTML = (await api.mcp_commands()).map(([name, cmd]) =>
+    `<div class="cmd"><b>${esc(name)}</b><code>${esc(cmd)}</code><button class="btn ghost small" data-copy>複製</button></div>`).join("");
   if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法，這裡就會列出各專案的用詞。</div>`; return; }
   const r = await api.call("terms.projects", {});
   if (r.error) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
@@ -388,7 +389,7 @@ async function loadProjects() {
     const en = words.filter(w => /^[\x00-\x7f]+$/.test(w)), zh = words.filter(w => !/^[\x00-\x7f]+$/.test(w));
     const text = [zh.join("、"), en.length ? `英文 ${en.length} 個：${en.slice(0, 12).join(", ")}${en.length > 12 ? "…" : ""}` : ""].filter(Boolean).join("　");
     return `<div class="tr"><div><b>${esc(name)}</b><div class="terms">${esc(text)}</div></div><span class="meta">${words.length} 個詞</span><button class="btn ghost small" data-rmproj="${esc(p)}">移除</button></div>`;
-  }).join("") : `<div class="empty">還沒有專案用詞。打開上面的開關、把 MCP 加到 Claude Code 後，agent 在專案裡啟動時，輸入法就會學到專案的檔名、函式名，agent 也能教它專案的中文用詞。</div>`;
+  }).join("") : `<div class="empty">還沒有專案用詞。打開上面的開關、把 MCP 加到你的 agent 後，agent 在專案裡啟動時，輸入法就會學到專案的檔名、函式名，agent 也能教它專案的中文用詞。</div>`;
 }
 
 // ---- Typing status ----
@@ -716,7 +717,10 @@ function bind() {
     $("#mcp-enabled").checked = S.values.mcp_enabled; $("#mcp-read").checked = S.values.mcp_read;
     $("#mcp-read-row").classList.toggle("off", !S.values.mcp_enabled);
   });
-  $("#mcp-copy").addEventListener("click", () => navigator.clipboard.writeText($("#mcp-cmd").textContent).then(() => toast("已複製指令")));
+  $("#mcp-cmds").addEventListener("click", e => {
+    const b = e.target.closest("[data-copy]");
+    if (b) navigator.clipboard.writeText(b.previousElementSibling.textContent).then(() => toast("已複製指令"));
+  });
   $("#projects").addEventListener("click", async e => {
     const p = e.target.dataset.rmproj; if (!p) return;
     if (!confirm(`移除「${p}」加入的所有用詞？`)) return;
