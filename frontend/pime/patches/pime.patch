@@ -140,11 +140,105 @@ index 887bab4..cfcf3de 100644
      let server = pipe_server::PipeServer::new(pipe_name, backend_manager);
      server.run().await;
  }
+diff --git a/PIMETextService/AsyncConnector.cpp b/PIMETextService/AsyncConnector.cpp
+index 6a7aae5..9e298b0 100644
+--- a/PIMETextService/AsyncConnector.cpp
++++ b/PIMETextService/AsyncConnector.cpp
+@@ -32,6 +32,7 @@ namespace {
+ constexpr UINT WM_PIME_ASYNC_DONE = WM_USER + 0x4101;
+ constexpr wchar_t kWindowClassName[] = L"PIME_AsyncConnector_MsgWnd";
+ constexpr int kDefaultRpcTimeoutMs = 15000;
++constexpr int kRetryMs = 500; // finite-monkime
+ constexpr size_t kMaxIpcMessageLength = 4 * 1024 * 1024; // 4 MB
+ 
+ HMODULE getSelfModuleHandle(bool addRef = false) {
+@@ -231,44 +232,52 @@ void AsyncConnector::runWorker(PTP_CALLBACK_INSTANCE /*instance*/) {
+ 		return;
+ 	}
+ 
+-	// 1. Connect to named pipe with retries
++	// finite-monkime: keep trying for as long as the input method is active (cancel() ends it). The launcher is gone for some seconds
++	// while an update is installed; giving up left the program without the taskbar icon's menu until the next key.
+ 	RpcPipe pipe;
+-	for (int attempt = 0; attempt < 3 && !isCancelled(); ++attempt) {
+-		pipe = RpcPipe::connect(pipeName_.c_str(), 1000);
+-		if (pipe.isValid()) {
+-			break;
+-		}
+-		if (attempt < 2 && !isCancelled()) {
+-			for (int i = 0; i < 10 && !isCancelled(); ++i) {
++	nlohmann::json initRespJson;
++	bool ok = false;
++	for (int attempt = 0; !isCancelled(); ++attempt) {
++		if (attempt > 0) {
++			for (int waited = 0; waited < kRetryMs && !isCancelled(); waited += 50) {
+ 				Sleep(50);
+ 			}
++			if (isCancelled()) {
++				return;
++			}
++			std::lock_guard<std::mutex> lock(mutex_);
++			if (!::IsWindow(hwnd_)) { // the program's thread has ended without deactivating
++				return;
++			}
+ 		}
+-	}
+ 
+-	if (isCancelled() || !pipe.isValid()) {
+-		std::lock_guard<std::mutex> lock(mutex_);
+-		if (!isCancelled_ && hwnd_) {
+-			PostMessageW(hwnd_, WM_PIME_ASYNC_DONE, 0, 0);
++		// 1. Connect to named pipe
++		pipe = RpcPipe::connect(pipeName_.c_str(), 1000);
++		if (!pipe.isValid()) {
++			continue;
+ 		}
+-		return;
+-	}
+ 
+-	// 2. Perform init RPC handshake in the background.
+-	// Initializing the backend (launching Python/Node.js runtimes and loading language
+-	// dictionaries) can take several seconds. Doing this off the UI thread prevents host UI freezes.
+-	nlohmann::json initReq = initRequest_;
+-	initReq["seqNum"] = 1;
++		// 2. Perform init RPC handshake in the background.
++		// Initializing the backend (launching Python/Node.js runtimes and loading language
++		// dictionaries) can take several seconds. Doing this off the UI thread prevents host UI freezes.
++		nlohmann::json initReq = initRequest_;
++		initReq["seqNum"] = 1;
++
++		std::string initReply;
++		ok = pipe.callRpc(initReq.dump(), initReply, kDefaultRpcTimeoutMs);
++		if (ok) {
++			initRespJson = parseJsonNoThrow(initReply);
++			// Validate that the reply is valid JSON, an object, and matches our sequence number.
++			if (initRespJson.is_discarded() || !initRespJson.is_object() ||
++			    jsonValueOr<int>(initRespJson, "seqNum", 0) != 1) {
++				ok = false;
++			}
++		}
+ 
+-	std::string initReply;
+-	bool ok = pipe.callRpc(initReq.dump(), initReply, kDefaultRpcTimeoutMs);
+-	nlohmann::json initRespJson;
+-	if (ok) {
+-		initRespJson = parseJsonNoThrow(initReply);
+-		// Validate that the reply is valid JSON, an object, and matches our sequence number.
+-		if (initRespJson.is_discarded() || !initRespJson.is_object() ||
+-		    jsonValueOr<int>(initRespJson, "seqNum", 0) != 1) {
+-			ok = false;
++		if (ok) {
++			break;
+ 		}
++		pipe.close();
+ 	}
+ 
+ 	HWND targetHwnd = NULL;
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..2afc3ff 100644
+index 8b4e4a7..efc78a4 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
-@@ -25,6 +25,9 @@
+@@ -25,13 +25,19 @@
  #include <nlohmann/json.hpp>
  
  #include "PIMETextService.h"
@@ -154,7 +248,25 @@ index 8b4e4a7..2afc3ff 100644
  #include <VersionHelpers.h> // Provided by Windows SDK >= 8.1
  #include <algorithm>
  #include <cctype>
-@@ -97,6 +100,11 @@ bool Client::handleRpcResponse(json& msg, Ime::EditSession* session) {
+ #include <cstdlib>
+ #include <ctime>
+ #include <fstream>
++#include <map>
+ #include <memory>
++#include <mutex>
++#include <utility>
+ 
+ using namespace std;
+ using json = nlohmann::json;
+@@ -64,6 +70,7 @@ Client::Client(TextService* service, REFIID langProfileGuid):
+ }
+ 
+ Client::~Client(void) {
++	stopWatch();
+ 	state_ = State::Disconnected;
+ 	if (connector_) {
+ 		connector_->cancel();
+@@ -97,6 +104,11 @@ bool Client::handleRpcResponse(json& msg, Ime::EditSession* session) {
  	bool success = jsonValueOr<bool>(msg, "success", false);
  	if (success) {
  		updateStatus(msg, session);
@@ -166,7 +278,7 @@ index 8b4e4a7..2afc3ff 100644
  	}
  	return success;
  }
-@@ -119,6 +127,101 @@ void Client::updateUI(json& data) {
+@@ -119,6 +131,101 @@ void Client::updateUI(json& data) {
  			textService_->setCandUseCursor(value.get<bool>());
  		}
  	}
@@ -268,7 +380,7 @@ index 8b4e4a7..2afc3ff 100644
  }
  
  void Client::updateSelectionKeys(json& msg) {
-@@ -226,6 +329,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+@@ -226,6 +333,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
@@ -286,7 +398,7 @@ index 8b4e4a7..2afc3ff 100644
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
-@@ -320,7 +434,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -320,7 +438,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  
  	// show message
  	bool endComposition = false;
@@ -301,7 +413,7 @@ index 8b4e4a7..2afc3ff 100644
  
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
-@@ -330,6 +450,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -330,6 +454,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  	}
  
  	if (session != nullptr) { // if an edit session is available
@@ -315,7 +427,7 @@ index 8b4e4a7..2afc3ff 100644
  		updateCandidateList(msg, session);
  
  		updateCommitString(msg, session);
-@@ -397,6 +524,12 @@ bool Client::ensureConnected() {
+@@ -397,12 +528,19 @@ bool Client::ensureConnected() {
  	if (state_ == State::Disconnected && isActivated_) {
  		startAsyncConnect();
  	}
@@ -328,7 +440,22 @@ index 8b4e4a7..2afc3ff 100644
  	return false;
  }
  
-@@ -435,13 +568,18 @@ void Client::onDeactivate() {
+ // handlers for the text service
+ void Client::onActivate() {
+ 	isActivated_ = true;
++	startWatch();
+ 	if (state_ == State::Ready) {
+ 		json req = createRpcRequest("onActivate");
+ 		req["isKeyboardOpen"] = textService_->isKeyboardOpened();
+@@ -419,6 +557,7 @@ void Client::onActivate() {
+ 
+ void Client::onDeactivate() {
+ 	isActivated_ = false;
++	stopWatch();
+ 	state_ = State::Disconnected;
+ 	if (connector_) {
+ 		connector_->cancel();
+@@ -435,13 +574,18 @@ void Client::onDeactivate() {
  	}
  }
  
@@ -348,7 +475,7 @@ index 8b4e4a7..2afc3ff 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -458,6 +596,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+@@ -458,6 +602,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
  
  	json req = createRpcRequest("onKeyDown");
  	addKeyEventToRpcRequest(req, keyEvent);
@@ -363,7 +490,7 @@ index 8b4e4a7..2afc3ff 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -697,8 +843,12 @@ void Client::startAsyncConnect() {
+@@ -697,8 +849,12 @@ void Client::startAsyncConnect() {
  	}
  
  	state_ = State::Connecting;
@@ -376,7 +503,7 @@ index 8b4e4a7..2afc3ff 100644
  	initReq["id"] = guid_.c_str();  // language profile guid
  	initReq["isWindows8Above"] = ::IsWindows8OrGreater();
  	initReq["isMetroApp"] = textService_->isMetroApp();
-@@ -714,6 +864,7 @@ void Client::startAsyncConnect() {
+@@ -714,6 +870,7 @@ void Client::startAsyncConnect() {
  			// Mark Ready before handling init response so any compartment updates
  			// or callbacks check ensureConnected() successfully:
  			state_ = State::Ready;
@@ -384,7 +511,63 @@ index 8b4e4a7..2afc3ff 100644
  			handleRpcResponse(initResp);
  
  			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
-@@ -772,6 +923,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
+@@ -734,6 +891,55 @@ void Client::startAsyncConnect() {
+ }
+ 
+ 
++// finite-monkime: timers without a window belong to a thread, and every program thread has its own client
++static std::mutex watchMutex;
++static std::map<std::pair<DWORD, UINT_PTR>, Client*> watchedClients;
++
++void Client::startWatch() {
++	if (watchTimer_ != 0)
++		return;
++	watchTimer_ = ::SetTimer(NULL, 0, kWatchMs, &Client::onWatchTimer);
++	if (watchTimer_ != 0) {
++		std::lock_guard<std::mutex> lock(watchMutex);
++		watchedClients[{::GetCurrentThreadId(), watchTimer_}] = this;
++	}
++}
++
++void Client::stopWatch() {
++	if (watchTimer_ == 0)
++		return;
++	::KillTimer(NULL, watchTimer_);
++	std::lock_guard<std::mutex> lock(watchMutex);
++	for (auto it = watchedClients.begin(); it != watchedClients.end();) {
++		it = it->second == this ? watchedClients.erase(it) : std::next(it);
++	}
++	watchTimer_ = 0;
++}
++
++void CALLBACK Client::onWatchTimer(HWND, UINT, UINT_PTR id, DWORD) {
++	Client* client = nullptr;
++	{
++		std::lock_guard<std::mutex> lock(watchMutex);
++		auto it = watchedClients.find({::GetCurrentThreadId(), id});
++		if (it != watchedClients.end())
++			client = it->second;
++	}
++	if (client != nullptr)
++		client->checkConnection();
++}
++
++void Client::checkConnection() {
++	if (!isActivated_)
++		return;
++	if (state_ == State::Ready && !pipe_.isConnected()) {
++		pipe_.close();
++		state_ = State::Disconnected;
++		resetTextServiceState();
++		connectReason_ = "connection lost";
++	}
++	ensureConnected(); // connects when disconnected, starts over when connecting got stuck
++}
++
+ json Client::createRpcRequest(const char* methodName) {
+ 	json request;
+ 	request["method"] = methodName;
+@@ -772,6 +978,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
  		state_ = State::Disconnected;
  		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
  		if (methodName != "onDeactivate" && isActivated_) {
@@ -393,7 +576,7 @@ index 8b4e4a7..2afc3ff 100644
  		}
  	}
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
-index feb9813..ef0402a 100644
+index feb9813..c40dbfd 100644
 --- a/PIMETextService/PIMEClient.h
 +++ b/PIMETextService/PIMEClient.h
 @@ -65,9 +65,10 @@ public:
@@ -408,7 +591,21 @@ index feb9813..ef0402a 100644
  	bool onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session);
  
  	bool filterKeyUp(Ime::KeyEvent& keyEvent);
-@@ -98,6 +99,9 @@ private:
+@@ -94,10 +95,23 @@ public:
+ 
+ private:
+ 	void startAsyncConnect();
++
++	// finite-monkime: looks every second whether the connection is still there. Without it a lost connection was noticed only
++	// by the next key, which then went to the program unconverted.
++	void startWatch();
++	void stopWatch();
++	void checkConnection();
++	static void CALLBACK onWatchTimer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time);
++	static constexpr UINT kWatchMs = 1000;
++	UINT_PTR watchTimer_ = 0;
++
+ 	static std::wstring getPipeName(const wchar_t* baseName);
  
  	static constexpr int kDefaultRpcTimeoutMs = 2000;
  	static constexpr int kServerStartupTimeoutMs = 15000;
@@ -418,7 +615,7 @@ index feb9813..ef0402a 100644
  
  	nlohmann::json createRpcRequest(const char* methodName);
  	bool callRpcMethod(nlohmann::json& request, nlohmann::json& response, int timeoutMs = kDefaultRpcTimeoutMs);
-@@ -119,6 +123,7 @@ private:
+@@ -119,6 +133,7 @@ private:
  	void updateKeyboardStatus(nlohmann::json& msg);
  	void updateCandidateList(nlohmann::json& msg, Ime::EditSession* session);
  	void updateUI(nlohmann::json& data);
@@ -1067,3 +1264,17 @@ index 557efba..7293ab3 100644
  	std::unique_ptr<Client> client_; // connection client
  	GUID currentLangProfile_{GUID_NULL};
  };
+diff --git a/PIMETextService/RpcPipe.h b/PIMETextService/RpcPipe.h
+index e91a8aa..69de0e4 100644
+--- a/PIMETextService/RpcPipe.h
++++ b/PIMETextService/RpcPipe.h
+@@ -53,6 +53,9 @@ public:
+ 
+ 	HANDLE pipeHandle() const noexcept { return pipe_; }
+ 
++	// finite-monkime: false once the other end is gone (does not wait)
++	bool isConnected() const noexcept { return isValid() && ::PeekNamedPipe(pipe_, NULL, 0, NULL, NULL, NULL); }
++
+ 	// Closes the pipe handle, overlapped event, and clears the read buffer.
+ 	void close() noexcept;
+ 

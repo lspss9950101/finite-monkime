@@ -407,6 +407,8 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
   - 協定：stdin/stdout 一行一個 JSON（`<client_id>|<JSON>` -> `PIME_MSG|<client_id>|<JSON>`），
     每個 client（每個程式）一個 Session，引擎與使用者模型共用
   - TSF 按鍵事件會同步卡住程式的 UI：每個回覆都要快（p95 12 ms）；出錯時清掉組字、把按鍵交還給程式
+- 連線：輸入法使用中時 DLL 會一直保持連線。連不上就每 0.5 秒重試，直到連上或切走輸入法；連上後每秒檢查一次，斷了就重連。
+  原本試約 1.5 秒就放棄，要等下一次按鍵或切換視窗才再連，所以更新後有一段時間沒有工作列圖示的右鍵選單
 - 安裝：`uv run python scripts/install_pime.py`（UAC；複製 ime.json 與圖示、改 backends.json、重新註冊 DLL、
   以一般身分重啟 PIMELauncher）。程式碼直接從 repo 執行，git pull 後切換一次輸入法即可
 - 使用者模型：%APPDATA%\finite-monkime\user_model.sqlite（store.py；送出後 10 秒內只寫變動的鍵、交易保護、WAL；備份輪替在 backups/；壞檔時保留並改讀備份；舊的 user_model.json 第一次啟動自動轉移，原檔改名 .migrated.json）
