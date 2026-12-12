@@ -306,11 +306,13 @@ class MonkimeService:
             if g == "undo_learn" and self._just_committed:
                 return True
             if self.english or ev.toggled(VK_CAPITAL):
+                self._follow_caret(ev)
                 self.s.left_position()
                 return self._english_key(ev)
             self._spell_off()
             if self._input_char(ev):
                 return True
+            self._follow_caret(ev)
             if ev.key_code == VK_BACK and not (ev.ctrl or ev.alt or ev.shift):
                 self.s.deleted_before()
             elif ev.key_code != VK_MENU:  # arrows, Enter, shortcuts...: the caret may be somewhere else now
@@ -320,6 +322,22 @@ class MonkimeService:
         if (ev.ctrl or ev.alt) and not km.match(self._context(), ev) and not self._input_char(ev):
             return False
         return True
+
+    def _follow_caret(self, ev: KeyEvent) -> None:
+        """A key goes to the program: follow what it does to the text committed last (aftercommit.py)."""
+        recent, k = self.s.recent, ev.key_code
+        if k in (VK_SHIFT, VK_CONTROL, VK_MENU, VK_CAPITAL):
+            return
+        if ev.ctrl or ev.alt:
+            recent.lost()
+        elif k == VK_BACK:
+            recent.backspace()
+        elif k == VK_DELETE and not ev.shift:
+            recent.delete()
+        elif k in (VK_LEFT, VK_RIGHT):
+            recent.move(1 if k == VK_RIGHT else -1, select=ev.shift)
+        else:
+            recent.lost()
 
     # ---- spelling hints in English mode (see spellhint.py) ----
 

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display, keys_to_zhuyin
+from .aftercommit import Fix, Recent, items_of
 from .engine import Candidate, Constraint, Engine, Segment
 from .learning import UserModel
 from .spacing import SpacingPolicy, render
@@ -35,6 +36,9 @@ class Committed:
     rejected: list[tuple[str | None, Segment]]
     prev: str | None
     clock: float | None = None  # UserModel.clock of this commit
+    keys: str = ""
+    journal: list[tuple] = field(default_factory=list)  # what it taught (UserModel.last_journal)
+    first_ok: bool = False  # sent without any change, and no mistake found since
 
 
 @dataclass
@@ -83,6 +87,8 @@ class Session:
     after_text: str = ""  # a few characters of the document right after the composition area (only if the program tells)
     adjacent: bool = False  # context_text directly precedes the insertion point (no key that moves the caret since the last commit)
     last_commit: Committed | None = None
+    recent: Recent = field(default_factory=Recent)  # follows deletions in the document after a commit
+    learn_after: bool = True  # learn from a word deleted after the commit and typed again
     _best: Candidate | None = None
     # typing log (typinglog.py): edit counts during composition and problems worth analyzing; handed to report_sink on commit or abandon
     report_sink: Callable[[Report], None] | None = None
@@ -876,7 +882,10 @@ class Session:
         segs = best.segments
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
         # Decide the output first according to the habit from before the commit, then learn
-        record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context)
+        record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context, keys=self.keys)
+        record.first_ok = self._rep.first_ok
+        fix, replaced = self._compare_with_deleted(record) if self.learn_after else (None, 0)
+        learn = fix or Fix(segs, manual_idx, self.prev_context)
         rate = getattr(self.engine, "typo_rate", None)
         if rate is not None:  # recent typo rate: adjust the correction cost
             zh = [s for s in segs if s.kind == "zh"]
@@ -891,17 +900,44 @@ class Session:
                 if zh and len(zh) == len([s for s in segs if s.kind not in ("space",)]):
                     phrase = ("".join(s.text for s in zh), tuple(r for s in zh for r in s.reading))
             self.user.observe_commit(
-                segs, manual_idx, record.rejected, prev=self.prev_context, keys=self.keys,
+                learn.segments, learn.manual, [*record.rejected, *learn.rejected], prev=learn.prev, keys=self.keys,
                 retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs), phrase=phrase,
+                take_back=learn.take_back, following=learn.following,
             )
             record.clock = self.user.clock
-        last_word = next((s.text for s in reversed(segs) if s.kind not in ("space", "raw")), self.prev_context)
+            record.journal = self.user.last_journal
+        self.recent.commit(record, replaced)
+        last_word = next((s.text for s in reversed(learn.segments) if s.kind not in ("space", "raw")), self.prev_context)
         self.last_commit = record
         self.reset()
         self.prev_context = last_word
         self.context_text = (self.context_text + record.text)[-64:]
         self.adjacent = True
         return record.text
+
+    def _compare_with_deleted(self, record: Committed) -> tuple[Fix | None, int]:
+        """Is this the corrected version of something committed and then deleted? Also counts it in the typing log."""
+        self.recent.cut_selection()
+        old = self.recent.removed
+        if not old:
+            return None, 0
+        freq = self.engine.dict.word_freq
+        fix, n = self.recent.compare(record, lambda w: w in freq or (self.user is not None and self.user.has_word(w)))
+        wrong = list(fix.records) if fix is not None else []
+        if fix is None and (keys := self.recent.old_keys()) is not None:  # other sounds: a typo, if the typo table explains it
+            self.retyped_from = [keys, *self.retyped_from[-4:]]
+            first = old[0]
+            if any(t.start == 0 for t in self._retyped_typos(record.segments)):
+                fix = Fix(record.segments, record.manual, self.prev_context, take_back=items_of(first.record, {first.seg}))  # type: ignore[arg-type]
+                wrong = [first.record]
+        if wrong:
+            self._rep.after_fixes += 1
+            for rec in wrong:
+                self._rep.not_ok += rec.first_ok  # it was counted as right when it was sent
+                rec.first_ok = False
+        for before, after, reading in fix.changes if fix is not None else ():
+            self._problem("after_commit", f"{before}→{after}", {"auto": before, "final": after, "reading": " ".join(reading)})
+        return fix, n
 
     def left_position(self) -> None:
         """A key went to the program that may have moved the caret: the committed text is no longer directly before it."""
@@ -912,6 +948,7 @@ class Session:
         """The document's text around the place where a composition is about to start. Programs that cannot tell often say it is empty:
         then what was committed before still counts."""
         self.after_text = after
+        self.recent.locate(before, after)
         if not before:
             return
         self.adjacent = True
@@ -1089,6 +1126,7 @@ class Session:
                 self.last_commit = None
                 return None
         text = self.last_commit.text
+        self.recent.take_out(self.last_commit)
         self.prev_context = self.last_commit.prev
         if self.context_text.endswith(text):
             self.context_text = self.context_text[: -len(text)]

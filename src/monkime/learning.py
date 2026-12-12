@@ -142,19 +142,22 @@ class Decayed:
             scopes[scope] = val
         return apps, scopes
 
-    def subtract(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> None:
-        """Subtract (undo old learning): only subtract from existing cells, down to 0 at most (what was forgotten or decayed away does not go negative)."""
+    def subtract(self, key: object, scope: Scope, amount: float, clock: float, decay: float) -> float:
+        """Subtract (undo old learning): only subtract from existing cells, down to 0 at most (what was forgotten or decayed away does not go negative).
+        Returns how much was subtracted."""
         cell = self.data.get(key, {}).get(scope)
         if cell is None:
-            return
+            return 0.0
         self.dirty.add(key)
-        v = cell[0] * decay ** (clock - cell[1]) - amount
+        now = cell[0] * decay ** (clock - cell[1])
+        v = now - amount
         if v <= 1e-6:
             del self.data[key][scope]
             if not self.data[key]:
                 del self.data[key]
-        else:
-            cell[0], cell[1] = v, clock
+            return now
+        cell[0], cell[1] = v, clock
+        return amount
 
     def remove(self, predicate) -> None:
         for k in [k for k in self.data if predicate(k)]:
@@ -441,6 +444,8 @@ class UserModel:
         retyped: list[Segment] = (),  # type: ignore[assignment]
         confirmed: list[tuple[str, tuple[str, ...]]] = (),  # type: ignore[assignment]
         phrase: tuple[str, tuple[str, ...]] | None = None,
+        take_back: list[tuple] = (),  # type: ignore[assignment]
+        following: str | None = None,
     ) -> None:
         """One commit. manual: indices of the segments the user picked themselves; rejected: the (preceding text, automatic segmentation) pairs that were changed.
 
@@ -448,6 +453,7 @@ class UserModel:
         retyped: segments typed wrongly before a backspace-and-retype (text is the word finally committed, typo is the error made), used to learn typo habits.
         confirmed: (word, reading) the user confirmed as a whole (wrapped with Shift, or picked as a whole): learned at once.
         phrase: (word, reading) committed with Ctrl+Enter: becomes the user's own word.
+        take_back: journal items of earlier commits that this one corrects (aftercommit.py); following: the word after the corrected place.
         """
         cfg = self.config
         self.clock += 1
@@ -456,6 +462,8 @@ class UserModel:
         self._session_journal = []
         self._promoted = []
         self._undo = []
+        for item in take_back:
+            self._take_back(*item)
         self._learn_punct(segments, manual, prev)
         undo_hit = self.topics.hit("".join(s.text for s in segments), self.window, self.clock)
         if undo_hit is not None:
@@ -482,6 +490,8 @@ class UserModel:
                 self._add(self.bi, (prev, seg.text), w)
             prev = seg.text
             chars += len(seg.text)
+        if following is not None and prev is not None:
+            self._add(self.bi, (prev, following), cfg.accept_weight)
         for seg in retyped:
             for d in seg.typo:
                 self._add(self.typo_pat, d, cfg.typo_retype_weight)
@@ -516,6 +526,15 @@ class UserModel:
                 self.history_new.append(entry)
                 self._last_entry = entry
         self._last_journal, self._journal = self._journal, None
+
+    def _take_back(self, table: Decayed, key: object, scope: Scope, amount: float, clock: float) -> None:
+        gone = table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
+        if gone:
+            self._undo.append(lambda: table.add(key, scope, gone, self.clock, self.decay))
+
+    @property
+    def last_journal(self) -> list[tuple]:
+        return self._last_journal
 
     def _pick_symbol(self, sym: str) -> None:
         cls = symbol_class(sym)

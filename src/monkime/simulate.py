@@ -18,7 +18,7 @@ import json
 import os
 import statistics
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .dictionary import Dictionary
@@ -144,7 +144,7 @@ def _type_lazy(session: Session, units: list[tuple[str, str]]) -> list[tuple[str
     return typed
 
 
-def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]], lazy_tone: bool = False) -> SentenceResult:
+def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]], lazy_tone: bool = False, after: int = 0) -> SentenceResult:
     if lazy_tone:
         units = _type_lazy(session, units)
         keys = "".join(k for _, k in units)
@@ -157,6 +157,8 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
     unit_end, ref = _ref_spans(units)
     first = session.best.text
     norm_ref = sentence.replace(" ", "")
+    if 0 < _edit_distance(norm_ref, first.replace(" ", "")) <= after:
+        return _fix_after(session, sentence, units, first, len(keys))
     actions = 0
     gave_up = False
 
@@ -216,6 +218,32 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
         tones_typed=tones_typed,
         **_space_score(sentence, final),
     )
+
+
+def _fix_after(session: Session, sentence: str, units: list[tuple[str, str]], first: str, n_keys: int) -> SentenceResult:
+    """Send the sentence with its mistakes, delete back to the first one in the document, and type the rest again (what is still wrong then is picked)."""
+    sent = session.commit()
+    done, at = 0, 0  # units that are right, and where they end in the text
+    for text, _ in units:
+        pos = at
+        for ch in text.replace(" ", ""):
+            while sent[pos : pos + 1] == " ":
+                pos += 1
+            if sent[pos : pos + 1] != ch:
+                break
+            pos += 1
+        else:
+            done, at = done + 1, pos
+            continue
+        break
+    for _ in range(len(sent) - at):
+        session.recent.backspace()
+        session.deleted_before()
+    rest = units[done:]
+    r = simulate_sentence(session, "".join(t for t, _ in rest), rest)
+    norm = sentence.replace(" ", "")
+    return replace(r, first_correct=False, char_errors=min(_edit_distance(norm, first.replace(" ", "")), len(norm)), chars=len(norm),
+                   keys=r.keys + n_keys, actions=r.actions + len(sent) - at)
 
 
 def _space_score(ref: str, hyp: str) -> dict:
@@ -304,6 +332,7 @@ class SimOptions:
     lazy_tone: bool = False  # decide whether to type a tone based on the result (only if the composition so far is wrong)
     context: bool = True  # the learning context layer uses the thread (False: only the board, i.e. the program layer)
     terms: tuple = ()  # project terms: ((project, ((word, reading, general cost or None), ...)), ...); the window is the board
+    after: int = 0  # sentences with at most this many wrong characters are sent first and then corrected in the document
     agent: bool = False  # an agent has registered for the project named like the board
     overrides: tuple = ()  # for parameter sweeps: (("engine" | "rerank", field, value), ...); see --set
 
@@ -359,7 +388,7 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
             if opts.agent:
                 model.set_projects({board})
         session.left_position()  # the corpus is cut at punctuation: the last line does not directly precede this one
-        r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone)
+        r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone, after=opts.after)
         totals.add(r)
         seq.append(r.first_correct)
     return totals, seq, time.perf_counter() - t0

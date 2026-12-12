@@ -12,6 +12,7 @@ session.py decides which cases count as problems (see Session.report):
 - resegment: the segment length should have been changed
 - pick_far: you had to go past the second page to find it
 - abandon: edited and still gave up (cleared with Esc)
+- after_commit: sent, then deleted in the document and typed again with other characters (aftercommit.py)
 
 ratings: answers to the automatic questions (too laggy / fine / no answer), see pime/askrate.py; kv: the state of the questions (frequency, confidence for each problem kind).
 """
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 COUNTERS = ("sentences", "first_ok", "chars", "keys", "picks", "far_picks", "resizes", "retypes",
-            "mid_deletes", "toggles", "cancels", "undos")
+            "mid_deletes", "toggles", "cancels", "undos", "after_fixes")
 MAX_PROBLEMS = 2000
 KIND_NAMES = {
     "retype_unknown": "沒見過的打錯",
@@ -36,6 +37,7 @@ KIND_NAMES = {
     "pick_far": "候選排太後面",
     "abandon": "改了還是放棄",
     "many_edits": "改了很多次",
+    "after_commit": "送出後才改",
 }
 ANSWERS = ("bad", "ok", "mute", "ignored")
 
@@ -53,6 +55,8 @@ class Report:
     retypes: int = 0
     mid_deletes: int = 0
     toggles: int = 0
+    after_fixes: int = 0  # this commit corrects a word of an earlier one
+    not_ok: int = 0  # earlier sentences counted in first_ok that turned out to be wrong
     undo: bool = False
     problems: list[dict] = field(default_factory=list)  # {"kind", "sig", "sample": {...}}
 
@@ -79,6 +83,10 @@ class TypingLog:
             self._db = sqlite3.connect(self.path, check_same_thread=False)
             cols = ", ".join(f"{c} INTEGER NOT NULL DEFAULT 0" for c in COUNTERS)
             self._db.execute(f"CREATE TABLE IF NOT EXISTS daily (day TEXT, version TEXT, {cols}, PRIMARY KEY (day, version))")
+            have = {r[1] for r in self._db.execute("PRAGMA table_info(daily)")}
+            for c in COUNTERS:
+                if c not in have:  # a file from before this counter existed
+                    self._db.execute(f"ALTER TABLE daily ADD COLUMN {c} INTEGER NOT NULL DEFAULT 0")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS problems (kind TEXT, sig TEXT, count INTEGER, first_seen TEXT, "
                 "last_seen TEXT, version TEXT, sample TEXT, PRIMARY KEY (kind, sig))"
@@ -138,12 +146,12 @@ class TypingLog:
                 return
             if report.committed:
                 row["sentences"] += 1
-                row["first_ok"] += report.first_ok
+                row["first_ok"] += report.first_ok - report.not_ok
                 row["chars"] += report.chars
                 row["keys"] += report.keys
             else:
                 row["cancels"] += 1
-            for k in ("picks", "far_picks", "resizes", "retypes", "mid_deletes", "toggles"):
+            for k in ("picks", "far_picks", "resizes", "retypes", "mid_deletes", "toggles", "after_fixes"):
                 row[k] += getattr(report, k)
             now = _dt.datetime.now().isoformat(timespec="seconds")
             for p in report.problems:
@@ -243,7 +251,7 @@ def _derive(d: dict) -> dict:
     for c in COUNTERS:
         d[c] = d.get(c) or 0
     n = d["sentences"]
-    edits = d["picks"] + d["resizes"] + d["retypes"] + d["mid_deletes"] + d["toggles"]
+    edits = d["picks"] + d["resizes"] + d["retypes"] + d["mid_deletes"] + d["toggles"] + d["after_fixes"]
     d["edits"] = edits
     d["first_ok_rate"] = d["first_ok"] / n if n else None
     d["edits_per_sentence"] = edits / n if n else None
