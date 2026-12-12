@@ -38,7 +38,8 @@ Name: "zh"; MessagesFile: "ChineseTraditional.isl"
 
 [CustomMessages]
 zh.AddKeyboard=加到「中文（台灣）」的鍵盤清單（Win＋空白鍵就能切換）
-zh.OpenSettings=開啟設定（快速設定）
+zh.QuickSetup=開始快速設定
+zh.OpenSettings=開啟設定
 zh.PimeFound=這台電腦裝了 PIME。有限猴子輸入法已經內建需要的 PIME 元件，兩者不能同時安裝。%n%n要先移除 PIME 再繼續嗎？（PIME 裡的其他輸入法也會一併移除）
 zh.PimeRemoveFailed=PIME 沒有移除完成，請先從「設定 > 應用程式」移除 PIME 後再安裝。
 zh.PimeKept=沒有移除 PIME，所以不能安裝。兩者共用同一個元件，不能同時存在。
@@ -69,7 +70,9 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 ; start via File Explorer: when the installer itself runs as administrator, runasoriginaluser is still administrator,
 ; running the launcher with administrator rights would make normal programs fail to connect
 Filename: "{win}\explorer.exe"; Parameters: """{app}\PIMELauncher.exe"""; Flags: nowait runasoriginaluser
-Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --page 快速設定"; WorkingDir: "{app}\monkime"; Description: "{cm:OpenSettings}"; Flags: postinstall nowait skipifsilent runasoriginaluser
+; a first installation goes on to the quick setup; an update only offers the settings
+Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --page 快速設定 --wait 20"; WorkingDir: "{app}\monkime"; Description: "{cm:QuickSetup}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: IsFirstInstall
+Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --wait 20"; WorkingDir: "{app}\monkime"; Description: "{cm:OpenSettings}"; Flags: postinstall unchecked nowait skipifsilent runasoriginaluser; Check: not IsFirstInstall
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keyboard.ps1"" -Remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveKeyboard"
@@ -86,6 +89,12 @@ var
   { the DLLs of the installed version, moved aside during an update; put back if the installation does not finish }
   OldX64, OldX86: String;
   Installed: Boolean;
+  Updating: Boolean;
+
+function IsFirstInstall(): Boolean;
+begin
+  Result := not Updating;
+end;
 
 function OfficialPimeUninstaller(var Dir: String): String;
 var
@@ -237,6 +246,7 @@ begin
     Result := RemoveOfficialPime(Uninstaller, Dir);
   if Result <> '' then
     Exit;
+  Updating := FileExists(ExpandConstant('{app}\PIMELauncher.exe'));
   StopRunning();
   OldX64 := SetAsideDll('x64');
   OldX86 := SetAsideDll('x86');

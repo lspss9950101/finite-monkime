@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 from .. import pipe
@@ -497,14 +498,30 @@ def webview2_missing() -> bool:
     return True
 
 
+def wait_for_backend(seconds: float) -> bool:
+    """Right after the installation the engine is still loading (about 3 seconds): a window opened now would stay offline."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            pipe.call("ping")
+            return True
+        except (OSError, RuntimeError):
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.3)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=TITLE)
     ap.add_argument("--page", default="", help="一開始顯示的頁面（例：教學、外觀）")
     ap.add_argument("--debug", action="store_true", help="開 WebView2 的開發者工具")
+    ap.add_argument("--wait", type=float, default=0, help="輸入法還在啟動時，最多等幾秒再開")
     ap.add_argument("--from-backend", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if focus_existing():
         return
+    if args.wait:
+        wait_for_backend(args.wait)
     if not args.from_backend and not args.debug:  # the backend only trusts windows it started itself (Server.trusts)
         try:
             if sys.platform == "win32":

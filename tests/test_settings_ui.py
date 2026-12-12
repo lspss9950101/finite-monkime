@@ -82,3 +82,21 @@ def test_keymap_info_and_check(js):
     assert js.check_keys({}) == []
     assert js.check_keys({"toggle_raw": ["Enter"]})  # conflicts with commit
     assert js.set_settings({"keys": {"toggle_raw": ["Ctrl+R"]}}) == {"ok": True, "online": False}
+
+
+def test_waits_for_the_input_method_to_start(monkeypatch):
+    from monkime.pime import settings_ui
+
+    calls = []
+
+    def call(method, **params):
+        calls.append(method)
+        if len(calls) < 3:
+            raise settings_ui.pipe.BackendNotRunning("loading")
+        return {}
+
+    monkeypatch.setattr(settings_ui.pipe, "call", call)
+    monkeypatch.setattr(settings_ui.time, "sleep", lambda s: None)
+    assert settings_ui.wait_for_backend(5) and calls == ["ping"] * 3
+    calls.clear()
+    assert not settings_ui.wait_for_backend(0)
