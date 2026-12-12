@@ -92,6 +92,9 @@ ASCII_PUNCT = frozenset(",.;/-")
 # These three also have full-width forms (available in the candidate list). After English the default is half-width; if the user often picks full-width, that gets learned
 ASCII_FULL = {",": "，", ".": "。", ";": "；"}
 _CLOSE_OPEN = {"]": "[", "」": "「"}
+# Punctuation keys typed in a row are one segment, like a word (.. ... // and the start of a path: ./ ../ ../../); see Engine._run_edges
+PUNCT_RUN = re.compile(r"(?:\.{1,2}/)+|([./,;-])\1+")
+FULL_RUN = {"...": "……", "--": "——"}
 # Second half of English contraction apostrophes (don't, it's, we're, you'll, I'm, I'd, we've)
 CONTRACTIONS = frozenset({"t", "s", "re", "ve", "ll", "d", "m"})
 
@@ -121,6 +124,10 @@ class EngineConfig:
     punct_half_bonus: float = 3.0  # directly after English or code, half-width gets this much off
     punct_pair_cost: float = 6.0  # brackets that do not pair up (「…] or […」)
     punct_space_cost: float = 4.0  # extra cost for half-width , . ; followed by a space (which may also be tone 1)
+    # Punctuation typed in a row (see PUNCT_RUN)
+    run_cost: float = 4.0
+    run_full_extra: float = 2.0  # …… for ... (flips when the user picks it: punctuation habit)
+    run_before_zh: float = 10.0  # ./ ../ -- followed by keys that are not an English word: Chinese first (爾而言 without tones is --u0)
     en_apostrophe_cost: float = 0.5  # apostrophe in English contractions (don't)
     en_hyphen_cost: float = 0.5  # each hyphen in an English compound (top-down)
     # Penalty for splitting a run of letters when English is directly followed by Chinese without a space (see english_edges)
@@ -623,6 +630,8 @@ class Engine:
         extra = [Segment(pos, pos + 1, ch, "raw", (), cost)]
         if ch in ASCII_FULL and self.config.smart_punct:
             extra.append(Segment(pos, pos + 1, ASCII_FULL[ch], "raw", (), self.config.raw_cost))
+        if ch in ASCII_PUNCT and self.config.smart_punct:
+            extra += self._run_edges(keys, pos)
         if keys[pos] == " ":
             cost = self.config.space_cost
             if (
@@ -634,6 +643,35 @@ class Engine:
                 cost += self.config.space_after_toneless
             extra.append(Segment(pos, pos + 1, " ", "space", (), cost))
         return extra
+
+    def _run_edges(self, keys: str, pos: int) -> list[Segment]:
+        """Punctuation keys typed in a row, as typed. These keys are Bopomofo too (ㄡ ㄥ ㄝ ㄤ ㄦ), so Chinese goes first when the first one
+        can end the syllable before it (走.. is ㄗㄡˇ or ㄗㄡ + ..): then only the rest of the run is punctuation."""
+        cfg = self.config
+        start = pos
+        while start > 0 and keys[start - 1] in ASCII_PUNCT:
+            start -= 1
+        run = next((m for m in PUNCT_RUN.finditer(keys, start) if m.start() <= pos < m.end()), None)
+        if run is None or pos > run.start() + 1:
+            return []
+        end, same = run.end(), run.group(1) is not None
+        used = self._ends_syllable(keys, run.start(), run.start() + 1)
+        if pos == run.start():
+            if used and not (keys[max(0, pos - 3) : pos].isalpha() and pos >= 3 and self._english_before(keys, pos)):  # main..dev
+                return []
+        elif not used or not same or end - pos < 2:
+            return []
+        after = keys[end] if end < len(keys) else ""
+        if after and after in KEY_TO_TONE and after != " ":  # a tone: the last key is Bopomofo
+            return []
+        cost = cfg.run_cost
+        text = keys[pos:end]
+        if (not same or text[0] == "-") and after not in ("", " ") and not self._english_after(keys, end):
+            cost += cfg.run_before_zh
+        out = [Segment(pos, end, text, "raw", (), cost)]
+        if text in FULL_RUN:
+            out.append(Segment(pos, end, FULL_RUN[text], "raw", (), cost + cfg.run_full_extra))
+        return out
 
     def span_candidates(
         self,
@@ -885,7 +923,7 @@ class Engine:
                     kind = (
                         "sym" if c.text in self.symbols.all_symbols
                         else "zhuyin" if is_zhuyin_text(c.text)
-                        else "en" if c.text.isascii() else "user"
+                        else "raw" if PUNCT_RUN.fullmatch(c.text) else "en" if c.text.isascii() else "user"
                     )
                     out = [Segment(c.start, c.end, c.text, kind, (), 0.0)]
                 if not out:  # no word at all for this span (should not happen): output the keys as typed so the whole sentence can still be converted

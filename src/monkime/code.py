@@ -57,7 +57,8 @@ _AT = re.compile(rf"(?:{_W})?@{_W}(?:/{_W})*")
 _GITREF = re.compile(rf"{_W}(?:/{_W})*[~^]\d+")
 _CAMEL = re.compile(r"(?:([a-z]+)[A-Z][a-z]+[A-Za-z]*|[A-Z][a-z]+[A-Z][A-Za-z]*)\d*")
 _WORD = re.compile(_W)
-_PATH = re.compile(rf"(?:\.{{0,2}}/|~/)?{_W}(?:/{_W})+/?(?::\d+)*")
+_PATH = re.compile(rf"(?:(?:\.{{1,2}}/)+|~?/)?{_W}(?:/{_W})+/?(?::\d+)*")
+_HERE_FILE = re.compile(rf"(?:\.{{1,2}}/)+({_W})\.({'|'.join(EXTS)})")  # ./run.sh
 _VERSION_V = re.compile(rf"v\d+(?:\.\d+)+(?:-{_C}(?:[.-]{_C})*)?")
 _VERSION = re.compile(rf"\d+(?:\.\d+)+(?:-{_C}(?:[.-]{_C})*)?")
 _DOTFILE = re.compile(r"\.(?:git\w*|env\w*|claude)")
@@ -129,6 +130,8 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
         return COST_FILE, False
     if "_" in s and _WORD.fullmatch(s) and _has_letter(s):
         return COST_SNAKE, True
+    if (m := _HERE_FILE.fullmatch(s)) and (_all_known(m.group(1), known) or _file_ok(m.group(1), m.group(2), known)):
+        return COST_PATH, False
     if "/" in s and _PATH.fullmatch(s):
         segs = [x for x in re.split(r"[/:]", s.lstrip("./~")) if x]
         last = segs[-1]

@@ -19,7 +19,7 @@ from typing import Callable
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display, keys_to_zhuyin
 from .aftercommit import Fix, Recent, items_of, rejections_of
-from .engine import Candidate, Constraint, Engine, Segment
+from .engine import PUNCT_RUN, Candidate, Constraint, Engine, Segment
 from .learning import UserModel
 from .spacing import SpacingPolicy, render
 from .typinglog import Report
@@ -612,8 +612,25 @@ class Session:
             # otherwise holding Alt while picking, a highlight that stops on the first item looks like nothing changed, and the original Chinese cannot be picked back)
             cur = next((i for i, c in enumerate(cands) if c.text == seg.text), None)
             cands.insert(0, cands.pop(cur) if cur is not None else seg)
+        self._add_runs(cands, seg)
         self.candidates = cands
         self.highlight = 0
+
+    def _add_runs(self, cands: list[Segment], seg: Segment) -> None:
+        """Punctuation typed in a row: read as Chinese, the punctuation is also listed (last on the first page); and the other way round."""
+        for m in PUNCT_RUN.finditer(self.keys):
+            if m.start() < seg.end and seg.start < m.end() and m.span() != (seg.start, seg.end):
+                cands.insert(min(8, len(cands)), Segment(m.start(), m.end(), m.group(), "raw"))
+            elif m.span() == (seg.start, seg.end) and seg.kind == "raw":
+                keys = self.keys[seg.start : seg.end]
+                for r in self.engine.convert(keys, n=12, scorer=self.user, prev=self._prev_of(seg)):
+                    if all(s.kind == "zh" for s in r.segments) and all(c.text != r.text for c in cands):
+                        self._phrase_parts[r.text] = [
+                            replace(s, start=s.start + seg.start, end=s.end + seg.start) for s in r.segments
+                        ]
+                        reading = tuple(x for s in r.segments for x in s.reading)
+                        cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, r.text, "phrase", reading))
+                        break
 
     COMPOSED = 3  # how many composed conversions to list for a multi-character segment
 
@@ -883,6 +900,13 @@ class Session:
         self._rep.toggles += 1
         raw = self.keys[seg.start : seg.end]
         zhuyin = keys_to_zhuyin(raw)
+        runs = self._punct_runs(seg)  # .. is one unit: the first press changes all of it
+        if runs and seg.text != zhuyin:
+            at = (seg.start, seg.end)
+            span = runs[0] if seg.text != raw else runs[-1] if at != runs[-1] else None
+            if span is not None:
+                self._fix_span(*span)
+                return
         if seg.text == raw and zhuyin and zhuyin != raw:
             self.constraints = [
                 c for c in self.constraints if c.end <= seg.start or c.start >= seg.end
@@ -896,6 +920,25 @@ class Session:
                 c for c in self.constraints if c.end <= seg.start or c.start >= seg.end
             ] + [Constraint(seg.start, seg.end, raw)]
             self.manual.add((seg.start, seg.end))
+        self._changed()
+
+    def _punct_runs(self, seg: Segment) -> list[tuple[int, int]]:
+        """The punctuation run (engine.PUNCT_RUN) that contains this segment: from the first segment boundary inside it
+        (收.. : the first . belongs to 收), then all of it. Empty when there is none."""
+        for m in PUNCT_RUN.finditer(self.keys):
+            if m.start() <= seg.start and seg.end <= m.end():
+                first = min(s.start for s in self.segments() if s.start >= m.start())
+                return list(dict.fromkeys([(first, m.end()), m.span()]))
+        return []
+
+    def _fix_span(self, lo: int, hi: int) -> None:
+        """Fix [lo, hi) to the keys as typed, replacing what was fixed inside it."""
+        text = self.keys[lo:hi]
+        self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [Constraint(lo, hi, text)]
+        self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(lo, hi)}
+        self.cursor = lo
+        if self.caret is not None:
+            self._set_caret(hi)
         self._changed()
 
     # ---- Hold-to-pick (quasimode) ----

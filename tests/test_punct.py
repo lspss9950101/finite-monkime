@@ -126,3 +126,75 @@ def test_punct_context():
     assert punct_context(" ") == "space"
     assert punct_context("arr") == "en"
     assert punct_context("我") == "zh"
+
+
+# ---- Punctuation typed in a row is one segment (engine.PUNCT_RUN) ----
+
+def typed(engine, keys, user=None) -> Session:
+    s = Session(engine, user)
+    for k in keys:
+        s.type(k)
+    return s
+
+
+@pytest.mark.parametrize(
+    "keys, segments",
+    [
+        ("..", [".."]),
+        ("...", ["..."]),
+        ("//", ["//"]),
+        ("--", ["--"]),
+        ("cd ..", ["cd", " ", ".."]),
+        ("cd ../src", ["cd", " ", "../", "src"]),
+        ("../../src", ["../../", "src"]),
+        ("./build", ["./", "build"]),
+        ("./run.sh", ["./run.sh"]),
+        ("su3cl3..", ["你好", ".."]),
+        ("ji3ap...", ["我們", "..."]),
+        ("main..dev", ["main", "..", "dev"]),
+        ("--help", ["--help"]),
+        ("5.", ["週"]),  # the punctuation key ends the syllable: Bopomofo
+        ("5j/", ["中"]),
+        ("y.3", ["走"]),
+    ],
+)
+def test_run_is_one_segment(engine, keys, segments):
+    assert [s.text for s in typed(engine, keys).segments()] == segments
+
+
+def test_run_before_chinese_without_tones(engine):
+    assert "--" not in conv(engine, "2jow9bjo--u0")  # 爾而言 without tones
+
+
+def test_tab_changes_the_whole_run(engine):
+    s = typed(engine, "su3cl3..")
+    s.toggle_raw()
+    assert s.text == "你好ㄡㄡ"
+    s.toggle_raw()
+    assert s.text == "你好.."
+    s = typed(engine, "g..")  # the first . can belong to the syllable: the rest is tried first, then all of it
+    texts = []
+    for _ in range(2):
+        s.toggle_raw()
+        texts.append(s.text)
+    assert texts[-1].endswith("..")
+
+
+def test_run_candidates(engine):
+    s = typed(engine, "...")
+    s.open_candidates()
+    texts = [c.text for c in s.candidates]
+    assert texts[:2] == ["...", "……"] and "偶偶偶" in texts[:9]
+    s = typed(engine, "5..")  # read as Chinese: the punctuation is on the first page
+    s.open_candidates()
+    assert ".." in [c.text for c in s.candidates][:9]
+
+
+def test_run_choice_is_learned(engine):
+    user = UserModel()
+    s = typed(engine, "...", user)
+    s.open_candidates()
+    s.select([c.text for c in s.candidates].index("……"))
+    s.commit()
+    assert conv(engine, "...", user) == "……"
+    assert not user.words  # punctuation is not learned as a word

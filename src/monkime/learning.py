@@ -38,7 +38,7 @@ def is_punct(seg: Segment) -> bool:
 
 
 # Full-width / half-width punctuation habits (smart punctuation, engine.FULL_PUNCT): two forms of the same key
-PUNCT_FORMS = {"[": "「", "]": "」", "'": "、", ",": "，", ".": "。", ";": "；"}
+PUNCT_FORMS = {"[": "「", "]": "」", "'": "、", ",": "，", ".": "。", ";": "；", "...": "……", "--": "——"}
 _FULL_TO_KEY = {v: k for k, v in PUNCT_FORMS.items()}
 SESSION_LIMIT = 64  # how many sessions' punctuation habits to remember (memory only)
 
