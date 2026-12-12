@@ -26,6 +26,9 @@ def play(svc, lesson) -> list[str]:
             press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
             press(svc, ev(VK_SHIFT), up=True)
             continue
+        if k == "Shift＋←":
+            press(svc, ev(VK_LEFT, down=(VK_SHIFT,)))
+            continue
         if k == "選字鍵":
             texts = [c.text for c in svc.s.candidates[:9]]
             assert lesson["pick"] in texts, texts  # on the first page

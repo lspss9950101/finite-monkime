@@ -704,6 +704,49 @@ class Session:
             )
         return None
 
+    SYMBOL_PICKS = 2  # a symbol picked this many times is offered with Tab when its name is typed
+
+    def symbol_fix(self, ignored=None) -> tuple[str, str, int, int] | None:
+        """What Tab can turn into symbols at the current segment: (what it is now, the symbols, start, end); None if nothing.
+        - punctuation typed in a row that was read as Chinese (a..b read as 某日, 5.. as 州區)
+        - a word whose symbol or emoji the user has picked SYMBOL_PICKS times (讚 -> 👍)
+        Automatic results only: nothing for a segment the user has fixed. ignored(what it is now): the user does not want this one."""
+        seg = self.current_segment()
+        if seg is None or self.candidates is not None or seg.kind not in ("zh", "abbrev", "en") or (seg.start, seg.end) in self.manual:
+            return None
+        found = self._run_fix(seg) or self._emoji_fix(seg)
+        return None if found is None or ignored is not None and ignored(found[0]) else found
+
+    def _run_fix(self, seg: Segment) -> tuple[str, str, int, int] | None:
+        for m in PUNCT_RUN.finditer(self.keys):
+            if m.start() >= seg.end or m.end() <= seg.start:
+                continue
+            after = self.keys[m.end() : m.end() + 1]
+            over = [s for s in self.segments() if s.start < m.end() and m.start() < s.end]
+            if after != " " and after in KEY_TO_TONE or any(s.kind not in ("zh", "abbrev") or (s.start, s.end) in self.manual for s in over):
+                return None
+            lo, hi = over[0].start, over[-1].end
+            # a..b: what is stuck to both sides is a word of its own (from space to space), so it is not Bopomofo either
+            if not (lo < m.start() and m.end() < hi and self.keys[lo - 1 : lo] in ("", " ") and self.keys[hi : hi + 1] in ("", " ")):
+                lo, hi = m.span()
+            return "".join(s.text for s in over), self.keys[lo:hi], lo, hi
+        return None
+
+    def _emoji_fix(self, seg: Segment) -> tuple[str, str, int, int] | None:
+        if not self.show_symbols or self.user is None:
+            return None
+        from .symbols import EXACT
+
+        table, picks = self.engine.symbols, self.user.symbol_picks
+        least = EXACT if len(seg.text) == 1 else 0.5
+        syms = [s for s, score in table.lookup(seg.text) if score >= least and picks.get(s, 0) >= self.SYMBOL_PICKS
+                and table.category.get(s, "other") not in self.symbol_off]
+        return (seg.text, max(syms, key=lambda s: picks[s]), seg.start, seg.end) if syms else None
+
+    def apply_symbol(self, text: str, lo: int, hi: int) -> None:
+        """Accept symbol_fix with Tab."""
+        self._fix_span(lo, hi, text)
+
     def apply_completion(self, extra: str) -> None:
         """Accept the completion with Tab: English is appended after the current segment; Chinese is reverse-looked-up to Bopomofo keystrokes and typed in, fixed to the completed characters (they can still be changed afterwards as usual)."""
         seg = self.segments()[-1]
@@ -931,9 +974,9 @@ class Session:
                 return list(dict.fromkeys([(first, m.end()), m.span()]))
         return []
 
-    def _fix_span(self, lo: int, hi: int) -> None:
-        """Fix [lo, hi) to the keys as typed, replacing what was fixed inside it."""
-        text = self.keys[lo:hi]
+    def _fix_span(self, lo: int, hi: int, text: str | None = None) -> None:
+        """Fix [lo, hi) to text (default: the keys as typed), replacing what was fixed inside it."""
+        text = self.keys[lo:hi] if text is None else text
         self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [Constraint(lo, hi, text)]
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(lo, hi)}
         self.cursor = lo

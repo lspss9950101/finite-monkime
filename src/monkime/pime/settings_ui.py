@@ -151,6 +151,7 @@ class JsApi:
             "symbolCategories": [[k, name, ex] for k, (name, ex) in CATEGORIES.items()],
             "typoKinds": [[k, name, ex] for k, (name, ex) in TYPO_KINDS.items()],
             "fuzzyPairs": [a + b for a, b in FUZZY_PAIRS],
+            "mcpCommands": self.mcp_commands(),
         }
 
     def preview_style(self, values: dict) -> dict:

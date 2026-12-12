@@ -288,8 +288,11 @@ const SETUP = [
    opts: [["often", "常用", "全部類別都開"], ["some", "偶爾", "開著，照你的習慣排"], ["never", "不用", "選字清單不列符號"]]},
   {id: "log", keys: ["typing_log", "ask_rating"], title: "願意讓輸入法記錄打字狀況嗎？", note: "只記次數與出問題的那一小段，存在這台電腦，用來找出該先改善什麼。",
    opts: [["ask", "記錄，也可以偶爾問我感覺", "出了嚴重問題時問一下（F1–F3 回答）"], ["log", "只記錄，不要問", ""], ["no", "不要記錄", ""]]},
+  {id: "agent", keys: ["mcp_enabled"], when: a => (a.where || []).includes("code"), title: "你會用 AI agent 寫程式嗎？", note: "Claude Code、Codex、Gemini CLI 等。agent 可以把專案的用詞教給輸入法，你跟它對話時更好打。",
+   opts: [["yes", "會", "讓 agent 加入專案用詞"], ["no", "不會", "不讓 agent 連到輸入法"]]},
 ];
-const SETUP_NAMES = {default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "英數模式 Tab 替換拼字",
+const setupQs = () => SETUP.filter(q => !q.when || q.when(setupAns));
+const SETUP_NAMES = {mcp_enabled: "允許 agent 呼叫輸入法", default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "小視窗提示、Tab 直接替換",
   fuzzy_off: "關掉的模糊音", sel_keys: "選字鍵", symbols: "選字清單列出符號", symbol_off: "關掉的符號類別",
   typing_log: "記錄打字狀況", ask_rating: "出問題時問我感覺"};
 let setupStep = 0, setupAns = {};
@@ -304,7 +307,7 @@ function setupPlan() {
   if (where.size) {
     v.default_mode = where.has("code") && !where.has("chat") && !where.has("docs") ? "en" : "zh";
     v.ctrl_punct = !where.has("code");  // coding: Ctrl+, Ctrl+[ etc. are editor shortcuts
-    v.spell_tab = where.has("code") || where.has("docs");
+    v.spell_tab = true;  // also offers emoji and punctuation, so it is useful for chatting too
   }
   const f = new Set(a.fuzzy || []);
   if (f.size && !f.has("unsure")) v.fuzzy_off = S.fuzzyPairs.filter(p => !f.has(p));
@@ -314,6 +317,7 @@ function setupPlan() {
   if (a.emoji === "some") v.symbols = true;
   if (a.emoji === "never") v.symbols = false;
   if (a.log) { v.typing_log = a.log !== "no"; v.ask_rating = a.log === "ask"; }
+  if (a.agent && where.has("code")) v.mcp_enabled = a.agent === "yes";
   return Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(S.values[k]) || (k === "typing_log" && !S.values.typing_log_asked)));
 }
 // what happens after a change (consequences the user can understand)
@@ -321,12 +325,13 @@ function effectOf(k, x) {
   switch (k) {
     case "default_mode": return x === "en" ? "第一次在某個程式打字時是英數模式，要打中文先按 Shift" : "第一次在某個程式打字時是中文模式";
     case "ctrl_punct": return x ? "Ctrl＋, 打出「，」等；會蓋過程式自己的 Ctrl 快捷鍵" : "Ctrl＋, Ctrl＋[ 等交給程式當快捷鍵；標點改用一般方式打";
-    case "spell_tab": return x ? "打錯的英文字會在小視窗提示修正，按 Tab 替換" : "不提示英文拼字修正";
+    case "spell_tab": return x ? "打錯的英文字、常用的 emoji 會在小視窗提示，按 Tab 替換" : "不提示拼字修正與符號";
     case "fuzzy_off": return x.length ? `這些音不再互相校正：打 ${x.map(p => p[0]).join("、")} 就是 ${x.map(p => p[0]).join("、")}，打錯要自己改` : "所有模糊音都保留：打哪個都可能被校正成另一個";
     case "sel_keys": return x === "asdfghjkl" ? "候選清單用 a–l 選；候選開著時這些字母不會打進組字區" : "候選清單用 1–9 選";
     case "symbols": return x ? "選字清單會列出符號與 emoji（第一頁最多兩個，放在最後）" : "選字清單不列符號與 emoji";
     case "symbol_off": return x.length ? "部分符號類別不出現" : "所有符號類別都會出現";
     case "typing_log": return x ? "記錄打字次數與出問題的那一小段，只存在這台電腦" : "不記錄；「打字狀況」頁不會有新資料";
+    case "mcp_enabled": return x ? "agent 只能加入專案用詞，讀不到你學到的詞" : "agent 不能透過連線加詞";
     case "ask_rating": return x ? "出了嚴重問題時在游標旁問感覺（F1–F3 回答，越問越少）" : "不會主動問";
   }
   return "";
@@ -343,19 +348,20 @@ function fmtSetting(k, x) {
   return String(x);
 }
 function renderSetup() {
-  const n = SETUP.length, done = setupStep >= n;
+  const qs = setupQs(), n = qs.length, done = setupStep >= n;
   $("#setup-steps").innerHTML = Array.from({length: n + 1}, (_, i) => `<i class="${i <= setupStep ? "on" : ""}"></i>`).join("");
   $("#setup-back").disabled = setupStep === 0;
   if (done) {
     const plan = setupPlan(), keys = Object.keys(plan);
-    const tip = (setupAns.where || []).includes("code") ? `<p class="q-note">寫程式的話，也可以看看「Agent」頁：讓 AI agent 把專案用詞加進輸入法。</p>` : "";
+    const tip = (setupAns.where || []).includes("code") && setupAns.agent === "yes"
+      ? `<p class="q-note">最後，把輸入法加到你的 agent：在終端機執行一次對應的指令。之後在「Agent」頁也找得到。</p>${mcpCmds()}` : "";
     $("#setup-card").innerHTML = `<h2>${keys.length ? "要改這些設定" : "目前的設定已經符合你的習慣"}</h2>
       <p class="q-note">${keys.length ? "其他設定不變。按「套用」才會改。" : "不用改任何設定。"}</p>
       ${changesHtml(plan, keys)}${tip}`;
     $("#setup-next").textContent = keys.length ? "套用" : "完成";
     return;
   }
-  const q = SETUP[setupStep], opts = typeof q.opts === "function" ? q.opts() : q.opts;
+  const q = qs[setupStep], opts = typeof q.opts === "function" ? q.opts() : q.opts;
   const cur = q.multi ? new Set(setupAns[q.id] || []) : new Set(setupAns[q.id] ? [setupAns[q.id]] : []);
   const plan = setupPlan(), answered = q.multi ? cur.size > 0 : setupAns[q.id] != null;
   const changed = changesHtml(plan, q.keys);
@@ -375,10 +381,11 @@ function setupFinish(apply) {
 }
 
 // ---- Agent ----
+const mcpCmds = () => S.mcpCommands.map(([name, cmd]) =>
+  `<div class="cmd"><b>${esc(name)}</b><code>${esc(cmd)}</code><button class="btn ghost small" data-copy>複製</button></div>`).join("");
 async function loadProjects() {
   const box = $("#projects");
-  $("#mcp-cmds").innerHTML = (await api.mcp_commands()).map(([name, cmd]) =>
-    `<div class="cmd"><b>${esc(name)}</b><code>${esc(cmd)}</code><button class="btn ghost small" data-copy>複製</button></div>`).join("");
+  $("#mcp-cmds").innerHTML = mcpCmds();
   if (!S.online) { box.innerHTML = `<div class="empty">輸入法沒在跑。先用一下輸入法，這裡就會列出各專案的用詞。</div>`; return; }
   const r = await api.call("terms.projects", {});
   if (r.error) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
@@ -525,18 +532,27 @@ const LESSONS = /*lessons*/[
   {"id": "midword", "glyph": "們", "name": "句中換詞", "target": "你們今天", "seq": ["j", "i", "3", "a", "p", "r", "u", "p", "w", "u", "0", " ", "←", "Backspace", "s", "u", "3", "a", "p", "Enter"],
    "text": "打完「我們今天」想改成「你們今天」。按 ← 回到「我們」後面，退格刪掉整個「我們」，再打 ㄋㄧˇ ㄇㄣ。",
    "tip": "在句子中間，退格和 Delete 一次刪一個詞。"},
+  {"id": "range", "glyph": "有", "name": "自己選範圍", "target": "有事", "pick": "有事", "seq": ["u", ".", "3", "g", "4", "Shift＋←", "Shift＋←", "↓", "選字鍵", "Enter"],
+   "text": "打 ㄧㄡˇ ㄕˋ 會變成「有是」，因為它被當成兩個詞。按兩次 Shift＋← 把兩個字一起選起來，再按 ↓ 選「有事」。",
+   "tip": "斷詞斷錯時都可以這樣改；Shift＋→ 往右選。"},
   {"id": "after", "glyph": "她", "name": "送出後才改", "target": "另一個ㄊㄚ", "again": ["他", "她", "它", "牠", "祂"], "seq": ["w", "8", " ", "Enter", "Backspace", "w", "8", " ", "Enter"],
    "text": "打 ㄊㄚ 送出後，才發現不是要這個字？用退格刪掉，再打一次同樣的音，它會換一個字給你。",
    "tip": "平常這樣改，它也會知道剛才選錯了。"},
   {"id": "symbol", "glyph": "→", "name": "打出符號", "target": "→", "pick": "→", "seq": ["r", "u", "0", "4", "w", ".", "6", "↓", "選字鍵", "Enter"],
    "text": "打符號的名字就找得到符號。打「箭頭」，按 ↓ 打開候選，選「→」。",
-   "tip": "表情符號也可以，例如打「猴子」。"},
+   "tip": "表情符號也可以，例如「讚」。同一個選過兩次後，打到名稱旁邊就會提示，按 Tab 直接換。"},
   {"id": "spell", "glyph": "the", "name": "Tab 修正拼字", "target": "the", "seq": ["t", "e", "h", "Tab", "Enter"],
    "text": "英文拼錯時，旁邊會出現修正。打 teh，再按 Tab 換成 the。",
    "tip": "單字打到一半，出現提示時也是按 Tab 補完。"},
   {"id": "raw", "glyph": "原", "name": "Tab 換回原文", "target": "5j/", "seq": ["5", "j", "/", "Tab", "Enter"],
    "text": "想打「5j/」卻被轉成「中」？旁邊沒有提示時，按 Tab 會換回原本按的鍵。",
    "tip": "再按一次 Tab 可以換成注音符號。"},
+  {"id": "dots", "glyph": "..", "name": "連續標點", "target": "a..b", "seq": ["a", ".", ".", "b", "Tab", "Enter"],
+   "text": "連打的標點算一個詞。夾在字母中間、被轉成中文時，旁邊會提示原本的樣子，按 Tab 就換回來。",
+   "tip": "../src、./run.sh、main..dev 不用按 Tab，直接打就對。"},
+  {"id": "ellipsis", "glyph": "……", "name": "刪節號", "target": "……", "pick": "……", "seq": [".", ".", ".", "↓", "選字鍵", "Enter"],
+   "text": "連打三個點，按 ↓ 打開候選，就能換成中文的刪節號「……」。",
+   "tip": "連打兩個 - 可以換成破折號「——」。選過的寫法會記住。"},
   {"id": "shift", "glyph": "A", "name": "Shift 切英數", "target": "su3", "seq": ["Shift", "s", "u", "3", "Shift"],
    "text": "要打一整段英文或代碼時，單按一下 Shift 切到英數模式，打 su3。打完再按一次 Shift 切回中文。",
    "tip": "記得再按一次 Shift 切回中文。每個程式會各自記住上次用的模式。"}
@@ -717,7 +733,7 @@ function bind() {
     $("#mcp-enabled").checked = S.values.mcp_enabled; $("#mcp-read").checked = S.values.mcp_read;
     $("#mcp-read-row").classList.toggle("off", !S.values.mcp_enabled);
   });
-  $("#mcp-cmds").addEventListener("click", e => {
+  document.addEventListener("click", e => {  // the Agent page and the end of the quick setup
     const b = e.target.closest("[data-copy]");
     if (b) navigator.clipboard.writeText(b.previousElementSibling.textContent).then(() => toast("已複製指令"));
   });
@@ -784,7 +800,7 @@ function bind() {
   // quick setup
   $("#setup-card").addEventListener("click", e => {
     const b = e.target.closest("[data-opt]"); if (!b) return;
-    const q = SETUP[setupStep], k = b.dataset.opt;
+    const q = setupQs()[setupStep], k = b.dataset.opt;
     if (q.multi) {
       const cur = new Set(setupAns[q.id] || []);
       if (k === "unsure") { cur.clear(); cur.add(k); }
@@ -794,7 +810,7 @@ function bind() {
     renderSetup();
   });
   $("#setup-next").addEventListener("click", () => {
-    if (setupStep >= SETUP.length) return setupFinish(Object.keys(setupPlan()).length > 0);
+    if (setupStep >= setupQs().length) return setupFinish(Object.keys(setupPlan()).length > 0);
     setupStep++; renderSetup();
   });
   $("#setup-back").addEventListener("click", () => { if (setupStep > 0) { setupStep--; renderSetup(); } });

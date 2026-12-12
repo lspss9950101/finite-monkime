@@ -128,3 +128,55 @@ def test_phrase_table_learned_undone_and_forgotten(engine):
     u.observe_commit(segs("我", "覺得", "應該"))
     u.forget("覺得")
     assert not any(u.tri.data.values())
+
+
+# ---- Tab turns the segment into symbols (Session.symbol_fix) ----
+
+def service(engine, **picks):
+    user = UserModel()
+    user.symbol_picks.update(picks.get("picks", {}))
+    return MonkimeService(Session(engine, user), app_lookup=lambda: "test.exe")
+
+
+def test_tab_offers_punctuation_read_as_chinese(engine):
+    svc = service(engine)
+    type_keys(svc, "a..b")
+    assert svc.s.text != "a..b" and svc.spell.shown == "a..b　Tab"
+    eaten, r = press(svc, ev(VK_TAB))
+    assert eaten and r["compositionString"] == "a..b" and r["spellHint"] == ""
+    svc = service(engine)
+    type_keys(svc, "5..")
+    assert svc.spell.shown == "..　Tab"
+    press(svc, ev(VK_TAB))
+    assert svc.s.text.endswith("..")
+
+
+@pytest.mark.parametrize("keys", ["..", "...", "su3cl3..", "5j/", "5.", "y.3", "su3cl3"])
+def test_no_symbol_hint_when_nothing_to_change(engine, keys):
+    svc = service(engine)
+    type_keys(svc, keys)
+    assert svc.spell.shown == ""
+
+
+def test_tab_offers_an_emoji_the_user_picks(engine):
+    keys = sentence_to_keys("讚", engine.dict)
+    for n, shown in ((0, ""), (1, ""), (2, "👍　Tab")):
+        svc = service(engine, picks={"👍": n} if n else {})
+        type_keys(svc, keys)
+        assert svc.s.text == "讚" and svc.spell.shown == shown
+    press(svc, ev(VK_TAB))
+    assert svc.s.text == "👍" and svc.spell.shown == ""
+    svc.cfg.symbols = False
+    press(svc, ev(0x1B))
+    type_keys(svc, keys)
+    assert svc.spell.shown == ""
+
+
+def test_symbol_hint_stops_after_two_refusals(engine):
+    svc = service(engine, picks={"👍": 3})
+    keys = sentence_to_keys("讚", engine.dict)
+    for shown in ("👍　Tab", "👍　Tab", ""):
+        type_keys(svc, keys)
+        assert svc.spell.shown == shown
+        press(svc, ev(0x0D))  # Enter: committed as it was
+        assert svc.spell.shown == ""

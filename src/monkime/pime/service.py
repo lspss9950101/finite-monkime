@@ -122,6 +122,8 @@ class MonkimeService:
         self._fix: tuple[str, str] | None = None
         self._complete: str | None = None  # completion: the text Tab would append (see complete.py)
         self._hinted: dict[str, str] = {}
+        self._symbol: tuple[str, str, int, int] | None = None  # symbols offered with Tab (Session.symbol_fix)
+        self._offered: dict[str, str] = {}  # those offered during this composition: what was there -> the symbols
         self.english = False
         self.page = 0
         self._shift_tap = False
@@ -406,6 +408,14 @@ class MonkimeService:
                 and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the completion
             s.apply_completion(self._complete)
             return self._update(True)
+        if (self.composing and self._symbol is not None and s.candidates is None and not s.picking
+                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the symbols
+            now, text, lo, hi = self._symbol
+            self._offered.pop(now, None)
+            s.apply_symbol(text, lo, hi)
+            if s.user is not None:
+                s.user.spell_ignored.pop(now.lower(), None)
+            return self._update(True)
         if not self.composing and self.spell.wants_tab(ev):  # English mode: Tab replaces with the correction
             self._reply["replaceBeforeCaret"] = self.spell.accept()
             self._spell_hint()
@@ -605,7 +615,7 @@ class MonkimeService:
     def _compose_hint(self) -> None:
         """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
         s = self.s
-        self._fix, self._complete, text = None, None, ""
+        self._fix, self._complete, self._symbol, text = None, None, None, ""
         if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
             # completion and spelling correction compete by which is closer to what was typed; when equally close, completion wins (both use Tab; see complete.py)
@@ -622,6 +632,13 @@ class MonkimeService:
                 self._fix = found
                 self._hinted[found[0]] = found[1]
                 text = f"{seg.text} → {found[1]}　Tab"
+            elif self.cfg.spell_tab:
+                s.show_symbols, s.symbol_off = self.cfg.symbols, frozenset(self.cfg.symbol_off)
+                self._symbol = s.symbol_fix(self._ignored)
+                if self._symbol is not None:
+                    now, new = self._symbol[:2]
+                    self._offered[now] = new
+                    text = f"{new}　Tab"
         elif self.cfg.explain_candidates and self.custom_dll and s.candidates and s.user is not None:
             # candidate explanations (history.py): why the highlighted candidate is ranked here; the DLL places the small window beside the candidate window when picking
             from ..history import explain
@@ -641,6 +658,12 @@ class MonkimeService:
                 if w in words:
                     u.spell_ignored[w.lower()] = u.spell_ignored.get(w.lower(), 0) + 1
         self._hinted = {}
+        if u is not None and self._offered:
+            out, names = self.s.text, {seg.text for seg in self.s.segments()}
+            for now, text in self._offered.items():
+                if text not in out and (now in names or now in out):  # committed as it was
+                    u.spell_ignored[now.lower()] = u.spell_ignored.get(now.lower(), 0) + 1
+        self._offered = {}
 
     # ---- automatic questions ----
 
@@ -737,8 +760,8 @@ class MonkimeService:
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
             self._window = self._reading = ""
-            if self._fix is not None or self._complete is not None or (not self.english and self.spell.shown):
-                self._hinted = {}
+            if self._fix is not None or self._complete is not None or self._symbol is not None or (not self.english and self.spell.shown):
+                self._hinted, self._offered = {}, {}
                 self._compose_hint()  # composition ended: hide the hint
             return ret
         self._compose_hint()
