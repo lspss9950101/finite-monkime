@@ -97,7 +97,8 @@ begin
     RegQueryStringValue(HKLM32, Key, 'UninstallString', Result);
   Result := RemoveQuotes(Result);
   Dir := ExpandConstant('{commonpf32}\PIME');
-  if (Result = '') and FileExists(Dir + '\Uninstall.exe') then
+  { not registered: it only counts with its launcher; a removed PIME can leave Uninstall.exe behind }
+  if (Result = '') and FileExists(Dir + '\Uninstall.exe') and FileExists(Dir + '\PIMELauncher.exe') then
     Result := Dir + '\Uninstall.exe';
   if Result <> '' then
     Dir := ExtractFileDir(Result);
