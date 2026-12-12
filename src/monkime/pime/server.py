@@ -533,6 +533,18 @@ def start_api(server: Server) -> None:
         log.exception("The local API did not open (the settings window and MCP will not work; typing is not affected)")
 
 
+def take_stdin():
+    """The requests from the launcher, on a handle of their own; standard input itself becomes empty.
+    Windows makes every other call on a pipe wait while it is being read, and DLLs look at standard input when they load: the engine
+    (loaded in another thread, see Starter) would not finish loading before the first request arrives."""
+    fd = sys.stdin.fileno()
+    own = os.dup(fd)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, fd)
+    os.close(null)
+    return open(own, encoding="utf-8", errors="replace")
+
+
 def main() -> None:
     ldir = log_dir()
     ldir.mkdir(parents=True, exist_ok=True)
@@ -541,7 +553,7 @@ def main() -> None:
     )
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
     # the protocol uses the original stdout only; other output (print calls from libraries) goes to stderr so it cannot mix into the protocol
-    stdin = open(sys.stdin.fileno(), encoding="utf-8", errors="replace", closefd=False)
+    stdin = take_stdin()
     stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)
     sys.stdout = sys.stderr
     icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # the working directory is PIME\monkime
