@@ -13,6 +13,7 @@ session.py decides which cases count as problems (see Session.report):
 - pick_far: you had to go past the second page to find it
 - abandon: edited and still gave up (cleared with Esc)
 - after_commit: sent, then deleted in the document and typed again with other characters (aftercommit.py)
+- not_found: looked up in the candidate list and then deleted: what was wanted was not there
 
 ratings: answers to the automatic questions (too laggy / fine / no answer), see pime/askrate.py; kv: the state of the questions (frequency, confidence for each problem kind).
 """
@@ -38,6 +39,7 @@ KIND_NAMES = {
     "abandon": "改了還是放棄",
     "many_edits": "改了很多次",
     "after_commit": "送出後才改",
+    "not_found": "候選裡沒有要的字",
 }
 ANSWERS = ("bad", "ok", "mute", "ignored")
 

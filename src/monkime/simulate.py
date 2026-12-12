@@ -144,7 +144,7 @@ def _type_lazy(session: Session, units: list[tuple[str, str]]) -> list[tuple[str
     return typed
 
 
-def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]], lazy_tone: bool = False, after: int = 0) -> SentenceResult:
+def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]], lazy_tone: bool = False, after: int = 0, extra: int = 0, give_up=None) -> SentenceResult:
     if lazy_tone:
         units = _type_lazy(session, units)
         keys = "".join(k for _, k in units)
@@ -158,7 +158,7 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
     first = session.best.text
     norm_ref = sentence.replace(" ", "")
     if 0 < _edit_distance(norm_ref, first.replace(" ", "")) <= after:
-        return _fix_after(session, sentence, units, first, len(keys))
+        return _fix_after(session, sentence, units, first, len(keys), extra, give_up)
     actions = 0
     gave_up = False
 
@@ -220,8 +220,27 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
     )
 
 
-def _fix_after(session: Session, sentence: str, units: list[tuple[str, str]], first: str, n_keys: int) -> SentenceResult:
+def _pick_any(session: Session, units: list[tuple[str, str]], rng) -> None:
+    """Open the candidates of the first wrong word and take one at random that is not right either."""
+    _, ref = _ref_spans(units)
+    segs = session.segments()
+    i = _first_wrong(segs, ref)
+    if i is None:
+        return
+    session.cursor = segs[i].start
+    session.open_candidates()
+    right = ref.get((segs[i].start, segs[i].end))
+    wrong = [j for j, c in enumerate((session.candidates or [])[:PAGE_SIZE]) if j and c.kind == "zh" and c.text != right]
+    if wrong:
+        session.select(rng.choice(wrong))
+    else:
+        session.close_candidates()
+
+
+def _fix_after(session: Session, sentence: str, units: list[tuple[str, str]], first: str, n_keys: int, extra: int = 0, give_up=None) -> SentenceResult:
     """Send the sentence with its mistakes, delete back to the first one in the document, and type the rest again (what is still wrong then is picked)."""
+    if give_up is not None:
+        _pick_any(session, units, give_up)
     sent = session.commit()
     done, at = 0, 0  # units that are right, and where they end in the text
     for text, _ in units:
@@ -236,6 +255,9 @@ def _fix_after(session: Session, sentence: str, units: list[tuple[str, str]], fi
             done, at = done + 1, pos
             continue
         break
+    for text, _ in reversed(units[max(0, done - extra) : done]):  # deleted further back than necessary
+        at -= len(text.replace(" ", ""))
+        done -= 1
     for _ in range(len(sent) - at):
         session.recent.backspace()
         session.deleted_before()
@@ -333,6 +355,8 @@ class SimOptions:
     context: bool = True  # the learning context layer uses the thread (False: only the board, i.e. the program layer)
     terms: tuple = ()  # project terms: ((project, ((word, reading, general cost or None), ...)), ...); the window is the board
     after: int = 0  # sentences with at most this many wrong characters are sent first and then corrected in the document
+    after_extra: float = 0.0  # probability that 1-4 characters more than necessary are deleted then
+    give_up: float = 0.0  # probability that the first wrong word is looked up before sending, and any other wrong candidate is taken
     agent: bool = False  # an agent has registered for the project named like the board
     overrides: tuple = ()  # for parameter sweeps: (("engine" | "rerank", field, value), ...); see --set
 
@@ -388,7 +412,9 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
             if opts.agent:
                 model.set_projects({board})
         session.left_position()  # the corpus is cut at punctuation: the last line does not directly precede this one
-        r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone, after=opts.after)
+        r = simulate_sentence(session, text, units, lazy_tone=opts.lazy_tone, after=opts.after,
+                              extra=drop.randint(1, 4) if opts.after and drop.random() < opts.after_extra else 0,
+                              give_up=drop if opts.give_up and drop.random() < opts.give_up else None)
         totals.add(r)
         seq.append(r.first_correct)
     return totals, seq, time.perf_counter() - t0

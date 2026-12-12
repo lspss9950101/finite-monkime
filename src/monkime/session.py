@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display, keys_to_zhuyin
-from .aftercommit import Fix, Recent, items_of
+from .aftercommit import Fix, Recent, items_of, rejections_of
 from .engine import Candidate, Constraint, Engine, Segment
 from .learning import UserModel
 from .spacing import SpacingPolicy, render
@@ -39,6 +39,22 @@ class Committed:
     keys: str = ""
     journal: list[tuple] = field(default_factory=list)  # what it taught (UserModel.last_journal)
     first_ok: bool = False  # sent without any change, and no mistake found since
+    tried: set[int] = field(default_factory=set)  # segments that were looked up in the candidate list
+
+    def replaced(self, seg: int) -> list[str]:
+        """The automatic results that were replaced by a pick here."""
+        return [s.text for _, s in self.rejected if s.start == self.segments[seg].start]
+
+
+@dataclass
+class Dropped:
+    """A word that was looked up in the candidate list and then deleted while composing: what was wanted was not there."""
+
+    start: int
+    keys: str
+    text: str
+    reading: tuple[str, ...]
+    rejected: list[tuple[str | None, Segment]]  # what the pick replaced
 
 
 @dataclass
@@ -88,6 +104,8 @@ class Session:
     adjacent: bool = False  # context_text directly precedes the insertion point (no key that moves the caret since the last commit)
     last_commit: Committed | None = None
     recent: Recent = field(default_factory=Recent)  # follows deletions in the document after a commit
+    looked: set[tuple[int, int]] = field(default_factory=set)  # ranges whose candidate list was opened
+    dropped: list[Dropped] = field(default_factory=list)
     learn_after: bool = True  # learn from a word deleted after the commit and typed again
     _best: Candidate | None = None
     # typing log (typinglog.py): edit counts during composition and problems worth analyzing; handed to report_sink on commit or abandon
@@ -112,9 +130,24 @@ class Session:
             self._best = self.engine.convert(
                 self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context,
                 context=self.context_text, before=self.context_text[-3:] if self.adjacent else "",
-                after=self.after_text,
+                after=self.after_text, avoid=self._avoid(),
             )[0]
         return self._best
+
+    def _avoid(self) -> tuple[tuple[int, str], ...]:
+        if not self.learn_after:
+            return ()
+        out = [(0, t) for t in self.recent.deleted()]
+        for d in self._dropped_again():
+            out += [(d.start, t) for t in (d.text, *(s.text for _, s in d.rejected))]
+        return tuple(dict.fromkeys(out))
+
+    def _dropped_again(self) -> list[Dropped]:
+        """Dropped words whose keystrokes are there again."""
+        return [d for d in self.dropped if self.keys.startswith(d.keys, d.start)]
+
+    def _tried(self, seg: Segment) -> bool:
+        return seg.kind == "zh" and any(a < seg.end and b > seg.start for a, b in self.looked)
 
     def segments(self) -> list[Segment]:
         return self.best.segments
@@ -196,6 +229,8 @@ class Session:
 
     def type(self, key: str) -> None:
         self._backspacing = False
+        if not self.keys:
+            self.recent.cut_selection()  # typing replaces what is selected in the document
         at = self.caret_pos()
         self.keys = self.keys[:at] + key + self.keys[at:]
         self._shift(at, at, len(key))
@@ -218,6 +253,7 @@ class Session:
             for c in self.constraints if keep(c.start, c.end)
         ]
         self.manual = {move(a, b) for a, b in self.manual if keep(a, b)}
+        self.looked = {move(a, b) for a, b in self.looked if keep(a, b)}
         self.wrapped = [(*move(a, b), t) for a, b, t in self.wrapped if keep(a, b)]
 
     def backspace(self) -> None:
@@ -255,7 +291,17 @@ class Session:
         stops = bounds if at in bounds else self.units()
         self._delete(at, min(u for u in stops if u > at))
 
+    def _drop_tried(self, start: int, end: int) -> None:
+        if not self.looked:
+            return
+        for seg in self.segments():
+            if seg.start < end and seg.end > start and self._tried(seg):
+                replaced = [(p, s) for p, s in self.rejected if s.start == seg.start]
+                self.rejected = [(p, s) for p, s in self.rejected if s.start != seg.start]  # whether it was wrong is seen when it is typed again
+                self.dropped = [*self.dropped[-4:], Dropped(seg.start, self.keys[seg.start : seg.end], seg.text, seg.reading, replaced)]
+
     def _delete(self, start: int, end: int) -> None:
+        self._drop_tried(start, end)
         if start > 0 and end < len(self.keys):
             self._freeze_away_from(start, end)
         self.keys = self.keys[:start] + self.keys[end:]
@@ -522,11 +568,13 @@ class Session:
     def open_candidates(self) -> None:
         inside = self._range_segments()
         if inside is not None:
+            self.looked.add((inside[0].start, inside[-1].end))
             self._open_range(inside[0].start, inside[-1].end, inside)
             return
         seg = self.current_segment()
         if seg is None:
             return
+        self.looked.add((seg.start, seg.end))
         cands = self.engine.span_candidates(
             self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg)
         )
@@ -881,9 +929,11 @@ class Session:
         best = self.best
         segs = best.segments
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
+        self._settle_dropped(segs)
         # Decide the output first according to the habit from before the commit, then learn
         record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context, keys=self.keys)
         record.first_ok = self._rep.first_ok
+        record.tried = {i for i, s in enumerate(segs) if self._tried(s)}
         fix, replaced = self._compare_with_deleted(record) if self.learn_after else (None, 0)
         learn = fix or Fix(segs, manual_idx, self.prev_context)
         rate = getattr(self.engine, "typo_rate", None)
@@ -903,6 +953,7 @@ class Session:
                 learn.segments, learn.manual, [*record.rejected, *learn.rejected], prev=learn.prev, keys=self.keys,
                 retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs), phrase=phrase,
                 take_back=learn.take_back, following=learn.following,
+                wrong_last=any(r.clock == self.user.clock for r in learn.records),
             )
             record.clock = self.user.clock
             record.journal = self.user.last_journal
@@ -914,6 +965,19 @@ class Session:
         self.context_text = (self.context_text + record.text)[-64:]
         self.adjacent = True
         return record.text
+
+    def _settle_dropped(self, segs: list[Segment]) -> None:
+        """Words looked up and then deleted while composing: typed again the same, the automatic result was wrong unless it is there now."""
+        again = self._dropped_again()
+        for d in self.dropped:
+            final = next((s.text for s in segs if s.start <= d.start < s.end), "")
+            if d in again:
+                self.rejected += [(p, s) for p, s in d.rejected if s.text != final]
+            self._not_found(d.text, d.reading, final)
+
+    def _not_found(self, picked: str, reading: tuple[str, ...], final: str) -> None:
+        if final != picked:
+            self._problem("not_found", " ".join(reading), {"auto": picked, "final": final, "reading": " ".join(reading)})
 
     def _compare_with_deleted(self, record: Committed) -> tuple[Fix | None, int]:
         """Is this the corrected version of something committed and then deleted? Also counts it in the typing log."""
@@ -930,6 +994,15 @@ class Session:
             if any(t.start == 0 for t in self._retyped_typos(record.segments)):
                 fix = Fix(record.segments, record.manual, self.prev_context, take_back=items_of(first.record, {first.seg}))  # type: ignore[arg-type]
                 wrong = [first.record]
+        if (c := self.recent.given_up()) is not None:
+            seg = c.record.segments[c.seg]  # type: ignore[index]
+            if fix is None:  # other sounds: neither the pick nor what it replaced says anything
+                items = [*items_of(c.record, {c.seg}), *rejections_of(c.record, c.seg)]  # type: ignore[arg-type]
+                fix = Fix(record.segments, record.manual, self.prev_context, take_back=items)
+                wrong = [c.record]
+            self._not_found(seg.text, seg.reading, record.segments[0].text if record.segments else "")
+        if fix is not None:
+            fix.records = wrong
         if wrong:
             self._rep.after_fixes += 1
             for rec in wrong:
@@ -1086,6 +1159,8 @@ class Session:
         self.keys = ""
         self.constraints = []
         self.manual = set()
+        self.looked = set()
+        self.dropped = []
         self.wrapped = []
         self.rejected = []
         self.cursor = 0

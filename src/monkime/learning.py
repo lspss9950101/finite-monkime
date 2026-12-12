@@ -446,6 +446,7 @@ class UserModel:
         phrase: tuple[str, tuple[str, ...]] | None = None,
         take_back: list[tuple] = (),  # type: ignore[assignment]
         following: str | None = None,
+        wrong_last: bool = False,
     ) -> None:
         """One commit. manual: indices of the segments the user picked themselves; rejected: the (preceding text, automatic segmentation) pairs that were changed.
 
@@ -454,8 +455,14 @@ class UserModel:
         confirmed: (word, reading) the user confirmed as a whole (wrapped with Shift, or picked as a whole): learned at once.
         phrase: (word, reading) committed with Ctrl+Enter: becomes the user's own word.
         take_back: journal items of earlier commits that this one corrects (aftercommit.py); following: the word after the corrected place.
+        wrong_last: a word of the last commit turned out to be wrong: what it taught about new words is dropped.
         """
         cfg = self.config
+        if wrong_last:
+            self.fragments.undo()
+            for w in self._promoted:
+                if w in self.auto_words:
+                    self.forget(w)
         self.clock += 1
         self.version += 1
         self._journal = []

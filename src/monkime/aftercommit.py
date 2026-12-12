@@ -5,7 +5,8 @@ where the program tells, from the text around the caret (so a mouse click is fol
 
 - same sounds, other characters: the old word was the wrong choice. What its commit taught is taken back, it counts as rejected and the new word as picked
 - same sounds, same characters (typed again because they were behind the mistake): taken back too, otherwise they would count twice
-- other sounds: another wording, nothing to learn (a typo is recognized by Session._retyped_typos from the keystrokes)
+- other sounds: another wording, nothing to learn (a typo is recognized by Session._retyped_typos from the keystrokes). But if the first deleted word
+  had been looked up in the candidate list (Committed.tried), the right one was not there and any was taken: that pick is taken back
 
 The position can be wrong (a terminal tells nothing about its text), so nothing is concluded from a deletion alone: the sounds have to match.
 """
@@ -179,6 +180,28 @@ class Recent:
         self.cells = [c for c in self.cells if c.record is not record]
         self.removed, self.anchor = [], None
 
+    def deleted(self) -> list[str]:
+        """Beginnings that are probably wrong when the same sounds are typed again: everything that was deleted (something in it was wrong);
+        up to a word that was looked up in the candidate list, with the word taken there and with the one it replaced."""
+        if not any(c.sound is not None for c in self.removed):
+            return []
+        out, text, last = ["".join(c.char for c in self.removed)], "", None
+        for c in self.removed:
+            if c.seg is not None and (c.record, c.seg) != last and c.seg in c.record.tried and self._whole(c):
+                out += [text + t for t in (c.record.segments[c.seg].text, *c.record.replaced(c.seg))]
+            last = (c.record, c.seg)
+            text += c.char
+        return list(dict.fromkeys(out))
+
+    def _whole(self, cell: Cell) -> bool:
+        """All of the word is deleted."""
+        return not any(c.record is cell.record and c.seg == cell.seg for c in self.cells)
+
+    def given_up(self) -> Cell | None:
+        """The first deleted word, if it was looked up in the candidate list: what was wanted was not there."""
+        c = self.removed[0] if self.removed else None
+        return c if c is not None and c.seg is not None and c.seg in c.record.tried and self._whole(c) else None
+
     # ---- Comparing ----
 
     def old_keys(self) -> str | None:
@@ -233,6 +256,8 @@ class Recent:
                 fix.manual |= {i for k in changed if (i := new[k].seg) is not None}
                 if not any(r is rec for r in fix.records):
                     fix.records.append(rec)
+                if word in rec.replaced(si):  # back to what it was before the pick
+                    fix.take_back += rejections_of(rec, si)
             if changed or complete:
                 touched.setdefault(rid, (rec, set()))[1].add(si)
         for rec, idx in touched.values():
@@ -253,6 +278,18 @@ class Recent:
                 i = end
             fix.segments, fix.manual = segments, manual
         return fix, n
+
+
+def rejections_of(record: Committed, seg: int) -> list[tuple]:
+    """What the commit held against the words that were replaced by this one."""
+    texts = set(record.replaced(seg))
+    want = Counter(k for p, s in record.rejected if s.text in texts for k in (s.text, (p, s.text)))
+    out = []
+    for item in reversed(record.journal):  # rejections come after the counts
+        if want[item[1]] > 0:
+            want[item[1]] -= 1
+            out.append(item)
+    return out
 
 
 def items_of(record: Committed, segs: set[int]) -> list[tuple]:

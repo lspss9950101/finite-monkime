@@ -148,6 +148,7 @@ class EngineConfig:
     # and the deleted key is usually another character (ㄕㄅㄨ is 「是不」, not 「不」); dropping a syllable also saves one toneless_penalty, which has to be paid back
     typo_untoned_drop: float = 8.0
     typo_valid_extra: float = 4.0  # extra penalty when the typed result is a legal syllable but treated as a typo (fuzzy sound, neighboring key, tone)
+    avoid_cost: float = 6.0  # text that was just deleted in the document and is typed again the same (see convert, avoid)
 
 
 class Engine:
@@ -824,11 +825,14 @@ class Engine:
         context: str | None = None,
         before: str = "",
         after: str = "",
+        avoid: tuple[tuple[int, str], ...] = (),
     ) -> list[Candidate]:
         """Return at most n whole-sentence candidates (lowest cost first, no duplicate text).
         constraints: confirmed segments; scorer: user-model and other adjustments; prev: the last word before the composition area (context).
         context: text already committed before the composition area; when there is a reranking model, it reranks the top candidates using this.
         before / after: the characters directly next to the composition area in the document: a first (last) segment that forms a word with them gets cheaper (改 + ㄨㄢˊ).
+        avoid: (keystroke position, text): results with this text there get more expensive (it was just deleted and is typed again).
+        Only whole words count: after 汽 was deleted, 汽車 is fine.
         """
         if not keys:
             return [Candidate("", 0.0, [])]
@@ -889,9 +893,12 @@ class Engine:
             outs[pos] = out
 
         self._join_neighbours(outs, before, after, scorer)
+        for pos in {p for p, _ in avoid if p < size}:  # already here, so that other results get into the beam
+            if pos not in forced and outs[pos]:
+                outs[pos] = [replace(s, cost=s.cost + self.config.avoid_cost) if (pos, s.text) in avoid else s for s in outs[pos]]  # type: ignore[union-attr]
 
         rr = self.reranker if context is not None else None
-        k = max(n, rr.top_k) if rr is not None else n  # type: ignore[attr-defined]
+        k = max(n, rr.top_k) if rr is not None else max(n, 4) if avoid else n  # type: ignore[attr-defined]
         lm = self.lm
         smart = self.config.smart_punct
         if self.core is not None:
@@ -903,10 +910,10 @@ class Engine:
                 PUNCT_FINALS, self.config.punct_final_bonus, _SMART_TEXTS,
                 (lambda head, seg, text: self._smart_punct(keys, head, seg, text)) if smart else None,
             )
-            results = [Candidate(text, cost, segs) for text, cost, segs in found]
+            results = self._avoided([Candidate(text, cost, segs) for text, cost, segs in found], avoid)
             if rr is not None:
-                results = rr.rerank(context, results)[:n]  # type: ignore[attr-defined]
-            return results
+                results = rr.rerank(context, results)  # type: ignore[attr-defined]
+            return results[:n]
 
         hyps: list[dict[str, tuple[float, tuple | None]]] = [{} for _ in range(size + 1)]
         hyps[0][""] = (0.0, None)
@@ -946,9 +953,33 @@ class Engine:
                 chain = chain[1]
             segs.reverse()
             results.append(Candidate(text, cost, segs))
+        results = self._avoided(results, avoid)
         if rr is not None:
-            results = rr.rerank(context, results)[:n]  # type: ignore[attr-defined]
-        return results
+            results = rr.rerank(context, results)  # type: ignore[attr-defined]
+        return results[:n]
+
+
+    def _avoided(self, results: list[Candidate], avoid: tuple[tuple[int, str], ...]) -> list[Candidate]:
+        """The same for text made of several segments (in one segment it already costs more)."""
+        if not avoid:
+            return results
+
+        def repeats(segs: list[Segment]) -> bool:
+            if any((s.start, s.text) in avoid for s in segs):
+                return False
+            for start, text in avoid:
+                at = next((i for i, s in enumerate(segs) if s.start == start), len(segs))
+                made = ""
+                for s in segs[at:]:
+                    made += s.text
+                    if made == text:
+                        return True
+                    if len(made) >= len(text):
+                        break
+            return False
+
+        out = [replace(r, cost=r.cost + self.config.avoid_cost) if repeats(r.segments) else r for r in results]
+        return sorted(out, key=lambda r: r.cost)
 
 
 def _cap(segs: list[Segment], cap: int | None, extra: object | None) -> list[Segment]:

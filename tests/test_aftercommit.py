@@ -139,6 +139,32 @@ def test_session_learns_from_the_document(engine):  # noqa: F811
     assert [p["sig"] for p in reports[1].problems if p["kind"] == "after_commit"] == [f"{wrong}→{right}"]
 
 
+def test_deleted_text_is_not_offered_first_again(engine):  # noqa: F811
+    s = Session(engine, UserModel())
+
+    def typed(keys):
+        for k in keys:
+            s.type(k)
+        return s.text
+
+    wrong = typed("w8 ")  # 他, 她, 它
+    s.commit()
+    s.recent.backspace()
+    assert typed("w8 ") != wrong
+    s.open_candidates()
+    assert wrong in [c.text for c in s.candidates]  # it can still be picked
+    s.cancel(), s.cancel()
+    s.recent.lost()
+    assert typed("w8 ") == wrong
+    # only the same text as a whole: the right beginning of a reworded sentence stays
+    s.cancel()
+    both = typed("ji3ap6u.3")
+    s.commit()
+    for _ in both:
+        s.recent.backspace()
+    assert typed("ji3ap6") == both[:2]
+
+
 def test_keys_that_go_to_the_program(svc):  # noqa: F811
     r = svc.s.recent
     type_keys(svc, "ji3ji3")
@@ -163,3 +189,85 @@ def test_old_typing_log_gets_the_new_counter(tmp_path):
     log = TypingLog(path)
     assert log.summary()["totals"]["all"]["after_fixes"] == 0
     log.close()
+
+
+# ---- Looked up in the candidate list, not there, any taken, deleted ----
+
+
+def typed(s, keys):
+    for k in keys:
+        s.type(k)
+    return s.text
+
+
+def take_any(s):
+    """Take the second candidate of the current word."""
+    s.open_candidates()
+    i = next(i for i, c in enumerate(s.candidates) if i and c.kind == "zh" and c.end == s.candidates[0].end)
+    text = s.candidates[i].text
+    s.select(i)
+    return text
+
+
+@pytest.mark.parametrize("at_once", [True, False])
+def test_picked_and_deleted_in_the_middle_of_a_sentence(engine, at_once):  # noqa: F811
+    u = UserModel()
+    s = Session(engine, u)
+    reports = []
+    s.report_sink = reports.append
+    typed(s, "w8 cp3cl3")  # 他/她/它 很好
+    s._set_caret(3)
+    seg = s.segments()[0]
+    assert (seg.start, seg.end) == (0, 3)
+    s.cursor = 0
+    picked = take_any(s)
+    if at_once:
+        assert s.caret == 3
+        s.backspace()
+        assert s.keys == "cp3cl3"
+    else:  # the whole sentence is deleted from the end
+        s._set_caret(9)
+        while s.keys:
+            s.backspace()
+    assert [d.text for d in s.dropped] == [picked] and not s.rejected
+    typed(s, "w8 " if at_once else "w8 cp3cl3")
+    assert s.text[0] not in (picked, seg.text) and s.text[1:] == "很好"
+    s.commit()
+    assert u._effective(u.uni, picked) == 0 < u._effective(u.neg_uni, seg.text)
+    assert [p["kind"] for p in reports[0].problems if p["kind"] == "not_found"] == ["not_found"]
+
+
+def test_picked_then_deleted_and_something_else_typed(engine):  # noqa: F811
+    u = UserModel()
+    s = Session(engine, u)
+    auto = typed(s, "w8 ")
+    picked = take_any(s)
+    s.backspace()
+    typed(s, "cl3")  # other sounds
+    s.commit()
+    assert not u._effective(u.neg_uni, auto) and not u._effective(u.uni, picked)
+
+
+def test_picked_sent_and_deleted(engine):  # noqa: F811
+    for again in ("w8 ", "cl3"):
+        u = UserModel()
+        s = Session(engine, u)
+        auto = typed(s, "w8 ")
+        picked = take_any(s)
+        s.commit()
+        assert u._effective(u.uni, picked) > 0
+        s.recent.backspace()
+        s.deleted_before()
+        assert typed(s, again) not in (auto, picked)
+        s.commit()
+        assert u._effective(u.uni, picked) == 0
+        assert (u._effective(u.neg_uni, auto) > 0) == (again == "w8 ")
+
+
+def test_longer_word_is_not_avoided(engine):  # noqa: F811
+    s = Session(engine, UserModel())
+    first = typed(s, "fu4")  # ㄑㄧˋ
+    s.commit()
+    s.recent.backspace()
+    plain = typed(Session(engine, UserModel()), "fu4tk ")  # ㄑㄧˋ ㄔㄜ
+    assert typed(s, "fu4tk ") == plain == "汽車" and first != "汽車"
