@@ -26,6 +26,13 @@ from .spacing import SpacingPolicy, char_lang, edge_lang, render
 from .typinglog import Report
 
 BEFORE = 24  # document text before the composition handed to the engine (Chinese words use up to 3 characters, English parts of a word up to 24)
+# Tab on punctuation cycles the forms of the key it was typed with: the full-width form (Ctrl+key) -> the half-width form -> the key without
+# Shift, when that is a Bopomofo key (ㄝㄡㄤㄥㄅㄞㄢ) and so can't be typed in Chinese mode (？ ? /). Per key and Shift layer, so , is in
+# two cycles (，, and 《<,): the cycle is the one of the key typed (a typed Bopomofo key is not punctuation and keeps the usual cycle)
+PUNCT_CYCLES = (
+    "，,", "。.", "；;", "、'", "「[", "」]",  # Ctrl+key / key
+    "《<,", "》>.", "：:;", "？?/", "！!1", "（(9", "）)0", "『{", "』}",  # Ctrl+Shift+key / Shift+key / key
+)
 log = logging.getLogger("monkime.session")
 PAGE_SIZE = 9
 _SESSION_IDS = itertools.count(1)
@@ -85,6 +92,14 @@ class _Selection:
     hi: int
     segs: list[Segment] = field(default_factory=list)  # the segments when the selection started: what is shown stays these (#15)
     base: list = field(default_factory=list)  # the constraints when the selection started (outside the range they come back on a pick)
+
+
+_KEY_CYCLE = {ch: c for c in PUNCT_CYCLES for ch in c if keys_to_zhuyin(ch) is None}  # punctuation key typed -> its cycle
+
+
+def _next_form(key: str, ch: str) -> str:
+    cycle = _KEY_CYCLE[key]
+    return cycle[(cycle.index(ch) + 1) % len(cycle)]
 
 
 @dataclass
@@ -1129,6 +1144,11 @@ class Session:
             return
         self._rep.toggles += 1
         raw = self.keys[seg.start : seg.end]
+        run = self._width_run(seg)
+        if run:  # punctuation: the other forms of the same key (#6: Ctrl+, then Tab = ,)
+            lo, hi = run[0].start, run[-1].end
+            self._fix_span(lo, hi, "".join(_next_form(k, ch) for g in run for k, ch in zip(self.keys[g.start : g.end], g.text)))
+            return
         zhuyin = keys_to_zhuyin(raw)
         runs = self._punct_runs(seg)  # .. is one unit: the first press changes all of it
         if runs and seg.text != zhuyin:
@@ -1151,6 +1171,26 @@ class Session:
             ] + [Constraint(seg.start, seg.end, raw)]
             self.manual.add((seg.start, seg.end))
         self._changed()
+
+    def _width_run(self, seg: Segment) -> list[Segment]:
+        """The punctuation marks around seg whose forms Tab cycles (PUNCT_CYCLES): typed as punctuation (Ctrl+key, or with Shift),
+        not with a Bopomofo key (, typed as ㄝ keeps the Chinese -> keys -> Bopomofo cycle). Consecutive ones change together (？？)."""
+        def ok(g: Segment) -> bool:
+            keys = self.keys[g.start : g.end]
+            return len(g.text) == len(keys) > 0 and all(k in _KEY_CYCLE and ch in _KEY_CYCLE[k] for k, ch in zip(keys, g.text))
+
+        if not ok(seg):
+            return []
+        segs = self.segments()
+        i = segs.index(seg) if seg in segs else -1
+        if i < 0:
+            return [seg]
+        lo = hi = i
+        while lo > 0 and ok(segs[lo - 1]):
+            lo -= 1
+        while hi + 1 < len(segs) and ok(segs[hi + 1]):
+            hi += 1
+        return segs[lo : hi + 1]
 
     def _punct_runs(self, seg: Segment) -> list[tuple[int, int]]:
         """The punctuation run (engine.PUNCT_RUN) that contains this segment: from the first segment boundary inside it

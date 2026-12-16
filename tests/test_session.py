@@ -927,3 +927,35 @@ def test_space_next_to_the_document_text(engine, mode, habit, want):
     assert _spacing_text(engine, user, pg, before="", after="is") == ("蘋果 " if want else "蘋果")
     assert _spacing_text(engine, user, pg, before="我喜歡") == "蘋果"  # same language: nothing
     assert _spacing_text(engine, user, "e", before="I like appl") == "e"  # a letter typed into a word (#12)
+
+
+@pytest.mark.parametrize("typed,forms", [
+    ("，", ["，", ",", "，"]),  # Ctrl+, : the only way to get a half-width comma in Chinese mode (, is ㄝ)
+    ("。", ["。", ".", "。"]),
+    ("？", ["？", "?", "/", "？"]),  # the / key: Ctrl+/, Shift+/, / (ㄥ)
+    ("?", ["?", "/", "？", "?"]),
+    ("《", ["《", "<", ",", "《"]),
+    ("！", ["！", "!", "1", "！"]),
+    ("？？", ["？？", "??", "//", "？？"]),  # consecutive marks change together
+])
+def test_tab_cycles_the_forms_of_a_punctuation_key(engine, typed, forms):
+    """#6: Tab on punctuation goes through the forms of the key it was typed with."""
+    s = Session(engine)
+    for k in _keys(engine, "蘋果") + typed:
+        s.type(k)
+    got = [s.text]
+    for _ in forms[1:]:
+        s.toggle_raw()
+        got.append(s.text)
+    assert got == ["蘋果" + f for f in forms]
+
+
+def test_tab_on_a_bopomofo_key_keeps_its_cycle(engine):
+    s = Session(engine)
+    for k in _keys(engine, "蘋果") + ",":
+        s.type(k)
+    got = [s.text]
+    for _ in range(3):
+        s.toggle_raw()
+        got.append(s.text)
+    assert got[1:3] == ["蘋果,", "蘋果ㄝ"]  # Chinese -> keys -> Bopomofo, as before
