@@ -1,5 +1,5 @@
 diff --git a/src/CandidateWindow.cpp b/src/CandidateWindow.cpp
-index db2898c..b37adc8 100644
+index db2898c..aa738f0 100644
 --- a/src/CandidateWindow.cpp
 +++ b/src/CandidateWindow.cpp
 @@ -189,119 +189,84 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp , LPARAM lp) {
@@ -178,7 +178,15 @@ index db2898c..b37adc8 100644
      resize(width, height);
  }
  
-@@ -375,42 +340,40 @@ void CandidateWindow::setUseCursor(bool use) {
+@@ -364,6 +329,7 @@ void CandidateWindow::setCurrentSel(int sel) {
+ void CandidateWindow::clear() {
+     items_.clear();
+     selKeys_.clear();
++    dimmed_.clear();
+     currentSel_ = 0;
+     hasResult_ = false;
+ }
+@@ -375,42 +341,41 @@ void CandidateWindow::setUseCursor(bool use) {
  }
  
  void CandidateWindow::paintItem(HDC hDC, int i,  int x, int y) {
@@ -229,7 +237,8 @@ index db2898c..b37adc8 100644
      }
 +    tx += selKeyWidth_;
 +    wstring& item = items_.at(i);
-+    ::SetTextColor(hDC, theme.text);
++    const bool dim = static_cast<size_t>(i) < dimmed_.size() && dimmed_[i];
++    ::SetTextColor(hDC, dim ? theme.subtext : theme.text);
 +    ::TextOutW(hDC, tx, ty, item.c_str(), item.length());
  }
  
@@ -249,10 +258,26 @@ index db2898c..b37adc8 100644
  }
  
 diff --git a/src/CandidateWindow.h b/src/CandidateWindow.h
-index 2ea3635..f8a0768 100644
+index 2ea3635..37055aa 100644
 --- a/src/CandidateWindow.h
 +++ b/src/CandidateWindow.h
-@@ -123,6 +123,10 @@ private:
+@@ -65,6 +65,11 @@ public:
+         refresh();
+     }
+ 
++    // finite-monkime: items drawn in the secondary text color (corrected candidates); one flag per item, missing = normal
++    void setDimmed(std::vector<bool> dimmed) {
++        dimmed_ = std::move(dimmed);
++    }
++
+     void add(std::wstring item, wchar_t selKey) {
+         items_.push_back(item);
+         selKeys_.push_back(selKey);
+@@ -120,9 +125,14 @@ private:
+     int rowSpacing_;
+     std::vector<wchar_t> selKeys_;
+     std::vector<std::wstring> items_;
++    std::vector<bool> dimmed_; // finite-monkime: see setDimmed
      int currentSel_;
      bool hasResult_;
      bool useCursor_;

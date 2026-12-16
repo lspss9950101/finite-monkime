@@ -282,6 +282,7 @@ function renderTypoSwitches() {
 }
 function renderDefaultMode() {
   document.querySelectorAll("#default-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.default_mode || "zh")));
+  document.querySelectorAll("#typo-mark button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.typo_mark || "dim")));
   document.querySelectorAll("#zh-en-space button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.zh_en_space || "auto")));
 }
 
@@ -779,6 +780,10 @@ function bind() {
   $("#default-mode").addEventListener("click", e => {
     const b = e.target.closest("[data-v]"); if (!b) return;
     setValue("default_mode", b.dataset.v); renderDefaultMode();
+  });
+  $("#typo-mark").addEventListener("click", e => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    setValue("typo_mark", b.dataset.v); renderDefaultMode();
   });
   $("#zh-en-space").addEventListener("click", e => {
     const b = e.target.closest("[data-v]"); if (!b) return;

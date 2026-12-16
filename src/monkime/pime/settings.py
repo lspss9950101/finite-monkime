@@ -19,6 +19,7 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | fuzzy_off | [] | fuzzy-sound pairs turned off: "ㄣㄥ", "ㄓㄗ", "ㄔㄘ", "ㄕㄙ", "ㄈㄏ", "ㄌㄋ", "ㄢㄤ" |
 | setup_done | false | whether the settings window's "quick setup" was done (or skipped); when false, the first time the settings window opens it starts with the Q&A |
 | zh_en_space | "auto" | spaces between Chinese and English: "auto" follows your habit (learned from where a space is optional; with a clear habit one is added where you typed none, also next to the text already in the document), "keep" outputs them as you type, "always" adds one at every boundary, "never" leaves them out |
+| typo_mark | "dim" | how corrected candidates are marked in the candidate list: "dim" in the secondary text color (finite-monkime DLL), "dim_plus" that and ⁺ after them, "plus" only ⁺ (also with the official DLL), "reading" their reading (我（ㄨㄛˇ）), "none" not marked |
 | default_mode | "zh" | programs with no remembered mode start in Chinese ("zh") or English ("en") |
 | complete_en | true | English mode, and English / file names / function names being typed while composing in Chinese mode: when only one project word or your English word matches, a hint appears next to the cursor and Tab completes it (needs the finite-monkime DLL) |
 | complete_zh | true | a phrase you have typed yourself 3 or more times, and that almost always continues this way (天賦 → 天賦樹): hint next to the cursor, Tab completes it (needs the finite-monkime DLL) |
@@ -53,6 +54,8 @@ log = logging.getLogger("monkime.pime")
 VK_MENU = 0x12
 
 
+TYPO_MARKS = ("dim", "dim_plus", "plus", "reading", "none")  # setting typo_mark
+
 @dataclass
 class Settings:
     sel_keys: str = "123456789"
@@ -86,6 +89,7 @@ class Settings:
     fuzzy_off: list = field(default_factory=list)  # fuzzy-sound pairs turned off ("ㄣㄥ")
     default_mode: str = "zh"  # programs with no remembered mode start in Chinese (zh) or English (en)
     zh_en_space: str = "auto"  # spaces at Chinese-English boundaries (spacing.MODES)
+    typo_mark: str = "dim"  # how corrected candidates are marked (TYPO_MARKS)
     setup_done: bool = False  # whether the settings window's "quick setup" Q&A was done (or skipped)
     # the key for holding to pick. TSF does not pass Alt to the input method; when the server installs the keyboard hook (althook), it becomes F24 (not exposed in settings)
     pick_key: int = VK_MENU
@@ -175,7 +179,7 @@ def merge(base: dict, over: dict) -> dict:
 USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words",
-    "typo_off", "fuzzy_off", "default_mode", "zh_en_space", "setup_done",
+    "typo_off", "fuzzy_off", "default_mode", "zh_en_space", "typo_mark", "setup_done",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -227,6 +231,8 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, list) and all(v in {a + b for a, b in FUZZY_PAIRS} for v in value)
     if key == "default_mode":
         return value in ("zh", "en")
+    if key == "typo_mark":
+        return value in TYPO_MARKS
     if key == "zh_en_space":
         from ..spacing import MODES
 

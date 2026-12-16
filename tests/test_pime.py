@@ -588,3 +588,23 @@ def test_the_table_keeps_the_highlight_of_the_page(svc):
     want = r["candidateList"][r["candidateCursor"]]
     _, r = press(svc, ev(VK_RIGHT))
     assert r["candidateList"][r["candidateCursor"]] == want
+
+
+def test_corrected_candidates_are_dimmed(svc):
+    """typo_mark "dim" (default): corrected candidates are sent as dimmed (the DLL draws them in the secondary text color) and keep
+    their plain text, so the list stays narrow; in the expanded table the flags follow the cells."""
+    type_keys(svc, "5k4ru8")  # 這家: many corrections
+    _, r = press(svc, ev(VK_DOWN))
+    items, dim = r["candidateList"], r["candidateDimmed"]
+    assert len(dim) == len(items) and any(dim) and not all(dim)
+    assert not any("（" in x for x in items)
+    _, r = press(svc, ev(VK_RIGHT))
+    cols = r["customizeUI"]["candPerRow"]
+    assert len(r["candidateDimmed"]) == len(r["candidateList"]) and r["candidateDimmed"][::cols][: len(dim)] == dim
+
+
+def test_typo_mark_plus(svc):
+    svc.cfg.typo_mark = "plus"
+    type_keys(svc, "5k4ru8")
+    _, r = press(svc, ev(VK_DOWN))
+    assert r["candidateDimmed"] == [] and any(x.endswith("⁺") for x in r["candidateList"])

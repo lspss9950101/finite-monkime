@@ -910,12 +910,15 @@ class MonkimeService:
             page = s.candidates[self.page * size : (self.page + 1) * size]
             # only mark corrected segments when some typed characters are present (if the whole page is corrections, marking them is just noise)
             mark = any(c.kind == "zh" and not c.typo for c in s.candidates)
-            items = [_cand_label(c, s.engine) if mark else c.text for c in page]
+            style = self.cfg.typo_mark
+            items = [_cand_label(c, s.engine, style) if mark else c.text for c in page]
+            dimmed = [bool(mark and _corrected(c)) for c in page] if style in ("dim", "dim_plus") else []
             at = max(0, s.highlight - self.page * size)
             if self.expanded:
-                items, labels, at, cols = self._table(items, at)
+                items, labels, at, cols, dimmed = self._table(items, at, dimmed)
                 self._window_mode(labels, cursor=True, per_row=cols)
             self._reply["candidateList"] = items
+            self._reply["candidateDimmed"] = dimmed  # drawn in the secondary text color (finite-monkime DLL)
             self._reply["candidateCursor"] = at
             self._reply["showCandidates"] = True
         elif self.cfg.show_reading:
@@ -931,21 +934,23 @@ class MonkimeService:
             self._window = ""
         return ret
 
-    def _table(self, items: list[str], at: int) -> tuple[list[str], str, int, int]:
+    def _table(self, items: list[str], at: int, dimmed: list[bool]) -> tuple[list[str], str, int, int, list[bool]]:
         """Expanded list: the page goes down the columns, but the window lays items out row by row (candPerRow), so reorder them. Only
         the highlighted column gets selection-key labels; the rest are blank (not drawn). PIME shows only as many items as there are
-        labels, so the label string covers every cell. Returns (cells, labels, cursor cell, columns)."""
+        labels, so the label string covers every cell. Returns (cells, labels, cursor cell, columns,
+        dimmed cells)."""
         rows, sel = self._rows(), self.cfg.sel_keys
         cols = max(1, -(-len(items) // rows))
         rows_used = min(rows, len(items))
         hc, hr = divmod(at, rows)
-        cells, labels = [], []
+        cells, labels, dim = [], [], []
         for r in range(rows_used):
             for c in range(cols):
                 k = c * rows + r
                 cells.append(items[k] if k < len(items) else "")
                 labels.append(sel[r] if c == hc and k < len(items) else " ")
-        return cells, "".join(labels), hr * cols + hc, cols
+                dim.append(k < len(dimmed) and dimmed[k])
+        return cells, "".join(labels), hr * cols + hc, cols, (dim if dimmed else [])
 
     def _window_mode(self, sel_keys: str, cursor: bool, per_row: int = 1) -> None:
         self._reply["setSelKeys"] = sel_keys
@@ -954,11 +959,21 @@ class MonkimeService:
         ui["candPerRow"] = per_row
 
 
-def _cand_label(c, engine) -> str:
-    """Characters shown in the candidate list: corrected candidates get their correct reading attached (「我（ㄨㄛˇ）」), so it is visible that they are not typed as-is."""
-    if not (c.typo and c.kind == "zh" and c.reading and len(c.reading) <= 3):
+def _corrected(c) -> bool:
+    return bool(c.typo and c.kind == "zh" and c.reading)
+
+
+def _cand_label(c, engine, style: str = "dim") -> str:
+    """Characters shown in the candidate list. Corrected candidates are marked so it is visible that they are not typed as-is
+    (setting typo_mark): "dim" only in color (candidateDimmed), "plus" / "dim_plus" with ⁺ after them (折價⁺), "reading" with
+    their reading (「我（ㄨㄛˇ）」, up to 3 syllables), "none" not at all."""
+    if not _corrected(c):
         return c.text
-    return f"{c.text}（{''.join(engine.true_reading(c))}）"
+    if style in ("plus", "dim_plus"):
+        return c.text + "⁺"
+    if style == "reading" and len(c.reading) <= 3:
+        return f"{c.text}（{''.join(engine.true_reading(c))}）"
+    return c.text
 
 
 def taskbar_is_light() -> bool:

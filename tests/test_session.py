@@ -567,20 +567,23 @@ def test_single_char_typo_candidates(engine):
     texts = [c.text for c in s.candidates]
     i = texts.index("我")
     assert 5 <= i < PAGE_SIZE and texts[:5] == [c.text for c in s.candidates[:5] if not c.typo]
-    assert _cand_label(s.candidates[i], engine) == "我（ㄨㄛˇ）"
+    assert _cand_label(s.candidates[i], engine, "reading") == "我（ㄨㄛˇ）"
     s.select(i)
     assert s.text == "我" and s.segments()[0].typo
     # tone-wrong single characters are listed too; the reading shows the correct tone
     s = _typed(engine, "2k6")  # ㄉㄜˊ
     s.cursor = 0
     s.open_candidates()
-    labels = [_cand_label(c, engine) for c in s.candidates]
+    labels = [_cand_label(c, engine, "reading") for c in s.candidates]
     assert "的（ㄉㄜ˙）" in labels[:PAGE_SIZE]
     # tone correction in multi-character words: the reading is marked on the right character
     s = _typed(engine, "ji3vu;3")
     s.cursor = 0
     s.open_candidates()
-    assert any(_cand_label(c, engine) == "我向（ㄨㄛˇㄒㄧㄤˋ）" for c in s.candidates)
+    assert any(_cand_label(c, engine, "reading") == "我向（ㄨㄛˇㄒㄧㄤˋ）" for c in s.candidates)
+    # the other ways to mark them (setting typo_mark): ⁺ after the word, or nothing (dim is only a color)
+    assert any(_cand_label(c, engine, "plus") == "我向⁺" for c in s.candidates)
+    assert any(_cand_label(c, engine, "dim") == "我向" and c.typo for c in s.candidates)
 
 
 # ---- Learning words that are not in the dictionary (改完) ----
