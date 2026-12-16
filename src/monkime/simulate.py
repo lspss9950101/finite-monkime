@@ -358,6 +358,7 @@ class SimOptions:
     after_extra: float = 0.0  # probability that 1-4 characters more than necessary are deleted then
     give_up: float = 0.0  # probability that the first wrong word is looked up before sending, and any other wrong candidate is taken
     agent: bool = False  # an agent has registered for the project named like the board
+    sittings: bool = False  # short-term memory sessions from users/<code>.sessions (scripts/build_bahamut_sessions.py) instead of threads
     overrides: tuple = ()  # for parameter sweeps: (("engine" | "rerank", field, value), ...); see --set
 
 
@@ -396,9 +397,14 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
 
     drop = random.Random(f"{user}-tone-drop")
     seq = []
+    sittings = None
+    if opts.sittings and model is not None:
+        sittings = (CORPUS / "users" / f"{user}.sessions").read_text(encoding="utf-8").split()
     t0 = time.perf_counter()
-    for line in lines:
+    for n_line, line in enumerate(lines):
         board, thread, text = line.split("	", 2)
+        if sittings is not None:
+            model.stm_session = ("sitting", sittings[n_line])
         try:
             units = sentence_to_units(text, d, with_tones=not opts.no_tone, separators=opts.separators,
                                       abbrev=opts.abbrev, typist=typist)

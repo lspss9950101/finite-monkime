@@ -281,6 +281,7 @@ class UserModel:
         self.session_punct: dict[object, dict[tuple, float]] = {}
         self._session_journal: list[tuple[dict, tuple, float]] = []  # what the last commit added (for undo)
         self.stm = ShortTerm()  # LearnConfig.stm (experiment)
+        self.stm_session: object | None = None  # the simulation's sessions (sittings); None = this typing session and scope
         # user new words: bases -> [Entry]; prefixes are for engine pruning
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
@@ -438,8 +439,8 @@ class UserModel:
         return -bonus - typo
 
     def _stm_session(self) -> object:
-        """Short-term memory is per session and scope (in the simulation each thread is a scope of its own)."""
-        return (self.session, self.scope)
+        """Short-term memory is per session and scope, unless the simulation gives its own sessions (stm_session)."""
+        return self.stm_session if self.stm_session is not None else (self.session, self.scope)
 
     def _gain(self, prev: str | None, seg: Segment, term: float = 0.0) -> float:
         """How much likelier the word is for this user than in general: log P(word | prev, what the user typed) - log P(word).
