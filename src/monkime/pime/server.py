@@ -309,6 +309,7 @@ class Server:
         s = self.settings
         self.shared.engine.set_typo_options(s.typo_off, s.fuzzy_off)
         self.shared.user.history_on = s.learn_history  # learning history (history.py)
+        self.shared.user.spacing_mode = s.zh_en_space  # spaces at Chinese-English boundaries (spacing.py)
 
     def _report(self, rep, svc=None) -> None:
         """Typing log for Session commit and abandon; not recorded when the setting is off. When a problem is serious and the feeling about it is still unclear, ask automatically."""

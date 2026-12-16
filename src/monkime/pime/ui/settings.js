@@ -282,6 +282,7 @@ function renderTypoSwitches() {
 }
 function renderDefaultMode() {
   document.querySelectorAll("#default-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.default_mode || "zh")));
+  document.querySelectorAll("#zh-en-space button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.zh_en_space || "auto")));
 }
 
 // ---- Quick setup: asks about habits, not setting names ----
@@ -778,6 +779,10 @@ function bind() {
   $("#default-mode").addEventListener("click", e => {
     const b = e.target.closest("[data-v]"); if (!b) return;
     setValue("default_mode", b.dataset.v); renderDefaultMode();
+  });
+  $("#zh-en-space").addEventListener("click", e => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    setValue("zh_en_space", b.dataset.v); renderDefaultMode();
   });
   $("#mcp-enabled").addEventListener("change", e => { setValue("mcp_enabled", e.target.checked); $("#mcp-read-row").classList.toggle("off", !e.target.checked); });
   $("#mcp-read").addEventListener("change", e => setValue("mcp_read", e.target.checked));

@@ -7,6 +7,9 @@
 Learning looks only at free boundaries. On output:
 - Required separator: kept or dropped according to the habit
 - Free boundary with no typed space: when the habit is clear (enough evidence, high ratio), a space is inserted automatically
+- The boundary with the document (the text right before or after the composition; #5): a space is added there the same way
+
+The setting zh_en_space replaces the habit with a fixed choice (MODES).
 """
 
 from __future__ import annotations
@@ -26,10 +29,30 @@ class Boundary:
     required: bool  # whether the space is a required separator
 
 
+# zh_en_space: "auto" follows the learned habit; "keep" outputs spaces as typed; "always" adds one at every boundary; "never" drops them
+MODES = ("auto", "keep", "always", "never")
+
+
 @dataclass(frozen=True, slots=True)
 class SpacingPolicy:
     keep_required: bool = True  # whether to output required-separator spaces
     auto_insert: bool = False  # whether to auto-insert spaces at free boundaries typed without one
+    keep_free: bool = True  # whether to output spaces typed at free boundaries ("never" drops them)
+    lead: bool = False  # a space before the composition: the document text before it is the other language (decided by Session)
+    tail: bool = False  # a space after it, likewise for the text after it (added to the whole text only, not to partial renders)
+
+
+def char_lang(ch: str) -> str | None:
+    """The language of a character of the document next to the composition: "en" for ASCII letters and digits, "zh" for CJK."""
+    if not ch:
+        return None
+    if ch.isascii():
+        return "en" if ch.isalnum() else None
+    return "zh" if "\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff" else None
+
+
+def edge_lang(seg: Segment) -> str | None:
+    return _lang(seg)
 
 
 def _lang(seg: Segment) -> str | None:
@@ -74,11 +97,11 @@ def render(segments: list[Segment], keys: str, policy: SpacingPolicy) -> str:
     drop: set[int] = set()
     insert_after: set[int] = set()
     for b in find_boundaries(segments, keys):
-        if b.space is not None and b.required and not policy.keep_required:
+        if b.space is not None and (not policy.keep_required if b.required else not policy.keep_free):
             drop.add(b.space)
         elif b.space is None and policy.auto_insert:
             insert_after.add(b.left)
-    parts = []
+    parts = [" "] if policy.lead else []
     for i, seg in enumerate(segments):
         if i not in drop:
             parts.append(seg.text)

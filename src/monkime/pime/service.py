@@ -853,7 +853,7 @@ class MonkimeService:
         self._compose_hint()
         text = s.text
         segs = s.segments()
-        policy = s.user.spacing_policy() if s.user is not None else SpacingPolicy()
+        policy = s.spacing_policy()
         idx = s.cursor_index()
         self._reply["compositionString"] = text
         self._reply["compositionCursor"] = s.caret_text_pos()

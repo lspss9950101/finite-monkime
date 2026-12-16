@@ -883,3 +883,47 @@ def test_a_letter_typed_into_an_english_word_stays_english(engine, before, after
 ])
 def test_english_around_changes_nothing_when_no_word_is_formed(engine, before, keys):
     assert _around(engine, before, "", keys) == _around(engine, "", "", keys)
+
+
+def _spaced_user(mode, habit=None):
+    user = UserModel()
+    user.spacing_mode = mode
+    for _ in range(10 if habit is not None else 0):
+        user._add(user.spacing, "spaced" if habit else "tight", 1.0)
+    return user
+
+
+def _spacing_text(engine, user, keys, before=None, after=""):
+    s = Session(engine, user)
+    if before is not None:
+        s.set_surroundings(before, after)
+    for k in keys:
+        s.type(k)
+    return s.text
+
+
+@pytest.mark.parametrize("mode,habit,spaced,tight", [
+    ("auto", False, "I like蘋果", "I like蘋果"),  # the habit drops the typed separator (as before)
+    ("auto", True, "I like 蘋果", "I like 蘋果"),
+    ("keep", False, "I like 蘋果", "I like蘋果"),  # as typed, whatever the habit
+    ("always", None, "I like 蘋果", "I like 蘋果"),
+    ("never", True, "I like蘋果", "I like蘋果"),
+])
+def test_spacing_setting_replaces_the_habit(engine, mode, habit, spaced, tight):
+    """#5: zh_en_space chooses how spaces between Chinese and English are output."""
+    pg = _keys(engine, "蘋果")
+    user = _spaced_user(mode, habit)
+    assert _spacing_text(engine, user, "I like " + pg) == spaced
+    assert _spacing_text(engine, user, "I like" + pg) == tight
+
+
+@pytest.mark.parametrize("mode,habit,want", [("auto", True, True), ("always", None, True), ("auto", None, False), ("keep", None, False),
+                                             ("never", None, False)])
+def test_space_next_to_the_document_text(engine, mode, habit, want):
+    """#5: when spaces are added, the boundary with the text already in the document counts too (before and after)."""
+    pg = _keys(engine, "蘋果")
+    user = _spaced_user(mode, habit)
+    assert _spacing_text(engine, user, pg, before="I like") == (" 蘋果" if want else "蘋果")
+    assert _spacing_text(engine, user, pg, before="", after="is") == ("蘋果 " if want else "蘋果")
+    assert _spacing_text(engine, user, pg, before="我喜歡") == "蘋果"  # same language: nothing
+    assert _spacing_text(engine, user, "e", before="I like appl") == "e"  # a letter typed into a word (#12)

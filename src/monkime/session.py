@@ -22,7 +22,7 @@ from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display, keys_to_zhuyi
 from .aftercommit import Fix, Recent, items_of, rejections_of
 from .engine import PUNCT_RUN, Candidate, Constraint, Engine, Segment
 from .learning import UserModel
-from .spacing import SpacingPolicy, render
+from .spacing import SpacingPolicy, char_lang, edge_lang, render
 from .typinglog import Report
 
 BEFORE = 24  # document text before the composition handed to the engine (Chinese words use up to 3 characters, English parts of a word up to 24)
@@ -165,8 +165,22 @@ class Session:
     @property
     def text(self) -> str:
         """The text actually output (spaces at Chinese-English boundaries are handled according to the user's habit; see spacing.py)."""
+        policy = self.spacing_policy()
+        return render(self.segments(), self.keys, policy) + (" " if policy.tail else "")
+
+    def spacing_policy(self) -> SpacingPolicy:
+        """How spaces at Chinese-English boundaries are output (spacing.py): the user's habit or setting, plus a space before (after)
+        the composition when the document text right next to it is the other language and spaces are being added (#5)."""
         policy = self.user.spacing_policy() if self.user is not None else SpacingPolicy()
-        return render(self.segments(), self.keys, policy)
+        segs = self.segments()
+        if not policy.auto_insert or not segs:
+            return policy
+        first, last = edge_lang(segs[0]), edge_lang(segs[-1])
+        before = char_lang(self.context_text[-1:]) if self.adjacent else None
+        after = char_lang(self.after_text[:1])
+        lead = first is not None and before is not None and before != first
+        tail = last is not None and after is not None and after != last
+        return replace(policy, lead=lead, tail=tail) if lead or tail else policy
 
     def cursor_index(self) -> int:
         segs = self.segments()
@@ -203,7 +217,7 @@ class Session:
         """Position of the insertion point in the composition text (in characters)."""
         caret = self.caret_pos()
         segs = self.segments()
-        policy = self.user.spacing_policy() if self.user is not None else SpacingPolicy()
+        policy = self.spacing_policy()
         done = [s for s in segs if s.end <= caret]
         pos = len(render(done, self.keys, policy))
         inside = next((s for s in segs if s.start < caret < s.end), None)

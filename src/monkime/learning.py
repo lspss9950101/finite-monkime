@@ -270,6 +270,7 @@ class UserModel:
         self.neg_bi = Decayed()
         self.volume = Decayed()  # key = "", scope -> typing volume
         self.spacing = Decayed()  # key = "spaced" | "tight": whether free Chinese-English boundaries are typed with a space
+        self.spacing_mode = "auto"  # setting zh_en_space (spacing.MODES; memory only, set by the frontend)
         # typo habits: key = error description (typo.py) / (word, error descriptions)
         self.typo_pat = Decayed()
         self.typo_word = Decayed()
@@ -531,7 +532,15 @@ class UserModel:
         return out[:n]
 
     def spacing_policy(self) -> SpacingPolicy:
-        """Decide the output form from the spacing habit of the current scope. With no data: keep required separators as typed, and do not auto-insert."""
+        """Decide the output form from the spacing habit of the current scope. With no data: keep required separators as typed, and do not auto-insert.
+        spacing_mode (setting zh_en_space) other than "auto" replaces the habit."""
+        mode = self.spacing_mode
+        if mode == "keep":
+            return SpacingPolicy(keep_required=True, auto_insert=False)
+        if mode == "always":
+            return SpacingPolicy(keep_required=True, auto_insert=True)
+        if mode == "never":
+            return SpacingPolicy(keep_required=False, auto_insert=False, keep_free=False)
         spaced = self._effective(self.spacing, "spaced")
         tight = self._effective(self.spacing, "tight")
         ratio = (spaced + 1.0) / (spaced + tight + 2.0)  # prior: half and half
