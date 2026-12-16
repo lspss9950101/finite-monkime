@@ -836,7 +836,7 @@ class Engine:
 
     def _join_neighbours(self, outs: list, before: str, after: str, scorer: Scorer | None) -> None:
         """A word typed in two parts: the part already in the document plus this segment is a known word -> the segment costs
-        join_weight of what one word saves over two. Measured on cut sentences: DESIGN.md, 「接上前後文」."""
+        join_weight of what one word saves over two. Measured on cut sentences: docs/learning.md, 「接上前後文」."""
         if not before and not after:
             return
         freq = self.dict.word_freq

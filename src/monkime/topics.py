@@ -13,7 +13,7 @@ Evidence halves every HALF_COMMITS commits and every HALF_SECONDS seconds. An ag
 (pime/agents.py) makes it certain from the start. Within a project, a category whose terms were typed is ahead of the others.
 
 Relevance (0 to 1) only ever makes terms cheaper: the project is a second source of words next to general text (UserModel._gain). Making the terms of irrelevant projects more expensive was measured and
-is worse than leaving them alone (DESIGN.md), and a term that can always be typed is also how a project gets noticed without an agent.
+is worse than leaving them alone (docs/project-words.md), and a term that can always be typed is also how a project gets noticed without an agent.
 
 The evidence is kept in memory only; what is saved are the terms, their topics and aliases.
 """

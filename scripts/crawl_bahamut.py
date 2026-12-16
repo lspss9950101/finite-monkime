@@ -1,4 +1,4 @@
-"""Fetch Bahamut forum threads (the Lounge board etc.) as corpus for evaluation and parameter tuning (not part of the product; see 「評測」 in DESIGN.md).
+"""Fetch Bahamut forum threads (the Lounge board etc.) as corpus for evaluation and parameter tuning (not part of the product; see docs/evaluation.md).
 
 Usage:
     uv run python scripts/crawl_bahamut.py --boards 7506 60030 ... [--list-pages 20] [--threads 40]

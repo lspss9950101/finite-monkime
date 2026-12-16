@@ -1,6 +1,6 @@
 """Session state machine: the frontend maps keystrokes to actions; Session carries out the actions and maintains the composition state.
 
-The engine only understands actions (see DESIGN.md, "keyboard shortcuts"); which key maps to which action is decided by the frontend or the settings file.
+The engine only understands actions (see docs/keys.md); which key maps to which action is decided by the frontend or the settings file.
 
 State:
 - keys: keystrokes in the composition area

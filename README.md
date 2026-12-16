@@ -54,7 +54,7 @@
 - 不想從零開始，可以匯入筆記、文章或 LINE 聊天記錄，先學會你的用詞
 
 用論壇文章模擬 12 個人各打 250 句，一個字都不用改的句子，從不學習時的 70% 提高到 79%。
-<!--- <sub>（模擬結果，量法見 [DESIGN.md](DESIGN.md)）</sub> --->
+<!--- <sub>（模擬結果，量法見 [docs/evaluation.md](docs/evaluation.md)）</sub> --->
 
 ### 🤖 懂你的專案
 
@@ -194,7 +194,7 @@ flowchart LR
     AGENT["Claude Code、Codex、Gemini CLI"] -- "MCP，預設關閉" --> BACK
 ```
 
-<!--- 設計決定與評測數字見 [DESIGN.md](DESIGN.md)。 --->
+<!--- 設計決定與評測數字見 [docs/](docs/README.md)。 --->
 
 ## 隱私
 

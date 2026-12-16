@@ -6,7 +6,7 @@ Two kinds, each with its own switch (settings complete_en and complete_zh):
   (composit: composite is 1 away, composition is 3 away -> corrected to composite; bop -> bopomofo, no correction).
 - Chinese phrases: collocations the user has typed. After the current segment, if the user has typed the next word >= MIN_COUNT times and it makes up >= MIN_SHARE of all collocations after the previous word (天賦 -> 樹, 超分 -> 演算法), several words can be chained.
 
-The thresholds were measured with the Bahamut simulation (DESIGN.md, 「補完」): with 3 or more sightings and an 80% or higher share, the suggestions are almost always right, but they rarely appear (conservative: a wrong guess is more annoying than no hint).
+The thresholds were measured with the Bahamut simulation (docs/frontend.md, 「補完」): with 3 or more sightings and an 80% or higher share, the suggestions are almost always right, but they rarely appear (conservative: a wrong guess is more annoying than no hint).
 """
 
 from __future__ import annotations

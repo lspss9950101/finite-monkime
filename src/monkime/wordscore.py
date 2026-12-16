@@ -9,7 +9,7 @@ kind of evidence adds its weight; the counts decay with time):
 - function characters at its edges, longer fragments, fragments that contain known words: start lower
 
 A fragment reaching LEARN becomes an automatic user word (UserModel._promote). From SHOW on it is offered in the candidate list.
-A fragment never cuts a known word in two. Weights were tuned on simulated users and checked on others (DESIGN.md, 「詞的分數」);
+A fragment never cuts a known word in two. Weights were tuned on simulated users and checked on others (docs/learning.md, 「詞的分數」);
 cohesion in Wikipedia was tried as a starting score and made things worse (the words to learn are exactly those Wikipedia lacks).
 
 Stored with the learning data: fragments of at most 4 characters and their neighbouring characters, at most LIMIT of them.

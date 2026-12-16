@@ -3,7 +3,7 @@
 Each PIME client (each program that loads the input method) gets one MonkimeService and one Session; the engine and the user model are shared by the server.
 No I/O happens here, so it can be tested directly with fake key events (tests/test_pime.py).
 
-Key mapping (DESIGN.md, "keyboard shortcuts"):
+Key mapping (docs/keys.md):
 - While composing: Enter commits, Ctrl+Enter commits and saves the segment as a user word, Esc closes the candidate list or clears, Backspace,
   ←/→ move between segments, Shift+←/→ select a range from the character before the insertion point, to the left or right (the first press shrinks to that character), ↓ opens the candidates,
   Tab switches Chinese <-> raw English; when the current segment is a misspelled English word, the correction is shown next to the cursor and Tab accepts it (spelling hint, setting spell_tab)
@@ -188,7 +188,7 @@ class MonkimeService:
             self.page = 0
         elif method == "onCommand":
             # clicked the language-bar Chinese/English icon: PIME has no edit session at this point, so text cannot be committed or messages shown
-            # (the official DLL crashes, see DESIGN.md). Do not switch while composing
+            # (the official DLL crashes, see docs/frontend.md). Do not switch while composing
             cid = msg.get("id")
             if cid == 1 and not self.composing:
                 self._toggle_english(notify=False)
