@@ -423,10 +423,10 @@ index 44c77b1..457a2b1 100644
 +    ::DeleteObject(brush);
 +}
 diff --git a/src/DrawUtils.h b/src/DrawUtils.h
-index 703f18f..f86ac60 100644
+index 703f18f..4c49912 100644
 --- a/src/DrawUtils.h
 +++ b/src/DrawUtils.h
-@@ -27,4 +27,61 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
+@@ -27,4 +27,60 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
  void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
  void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
  
@@ -468,7 +468,6 @@ index 703f18f..f86ac60 100644
 +    int compLineStyle = 0, targetLineStyle = 0;
 +    bool compLineBold = false, targetLineBold = false;
 +    int ghostLineStyle = 0;  // the ghost's underline (TF_DA_LINESTYLE)
-+    int ghostDebug = 0;  // tests: 1 the ghost gets the normal composition attribute, 2 the caret goes after the ghost, 3 both
 +};
 +
 +struct ImeTheme {
@@ -596,18 +595,10 @@ index 581f89f..8c6fa1a 100644
      SIZE size;
      GetTextExtentPoint32W(hDC, text_.c_str(), len, &size);
 diff --git a/src/TextService.cpp b/src/TextService.cpp
-index f27ba61..3a7560a 100644
+index f27ba61..0fa436d 100644
 --- a/src/TextService.cpp
 +++ b/src/TextService.cpp
-@@ -23,6 +23,7 @@
- #include "LangBarButton.h"
- #include "DisplayAttributeInfoEnum.h"
- #include "ImeModule.h"
-+#include "DrawUtils.h"
- 
- #include <assert.h>
- #include <string>
-@@ -134,6 +135,21 @@ bool TextService::isKeyboardOpened() const {
+@@ -134,6 +134,21 @@ bool TextService::isKeyboardOpened() const {
      return isKeyboardOpened_;
  }
  
@@ -629,7 +620,7 @@ index f27ba61..3a7560a 100644
  void TextService::setKeyboardOpen(bool open) {
      if(open != isKeyboardOpened_) {
          // The event handler triggered by the compartment value will update isKeyboardOpened_.
-@@ -211,6 +227,7 @@ void TextService::endComposition(ITfContext* context) {
+@@ -211,6 +226,7 @@ void TextService::endComposition(ITfContext* context) {
          [self](EditSession* session, TfEditCookie cookie) {
              ITfContext* ctx = session->context();
              if (self->composition_) {
@@ -637,7 +628,7 @@ index f27ba61..3a7560a 100644
                  // move current insertion point to end of the composition string
                  ComPtr<ITfRange> compositionRange;
                  if (self->composition_->GetRange(&compositionRange) == S_OK) {
-@@ -266,6 +283,7 @@ std::wstring TextService::compositionString(EditSession* session) const {
+@@ -266,6 +282,7 @@ std::wstring TextService::compositionString(EditSession* session) const {
  }
  
  void TextService::setCompositionString(EditSession* session, const wchar_t* str, int len) const {
@@ -645,7 +636,7 @@ index f27ba61..3a7560a 100644
      ITfContext* context = session->context();
      if(context) {
          TfEditCookie editCookie = session->editCookie();
-@@ -300,6 +318,95 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
+@@ -300,6 +317,84 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
      }
  }
  
@@ -676,8 +667,7 @@ index f27ba61..3a7560a 100644
 +
 +// finite-monkime: the ghost display attribute from start to the end of the composition (call after setCompositionString)
 +int TextService::setCompositionGhost(EditSession* session, int start) const {
-+    const int debug = GetImeStyle().ghostDebug;
-+    const DisplayAttributeInfo* ghost = (debug & 1) ? module_->inputAttrib() : module_->ghostAttrib();
++    const DisplayAttributeInfo* ghost = module_->ghostAttrib();
 +    if (!composition_)
 +        return 1;
 +    if (!ghost || start < 0)
@@ -703,16 +693,6 @@ index f27ba61..3a7560a 100644
 +    if (dispAttrProp->SetValue(cookie, range, &val) != S_OK)
 +        return 5;
 +    ghostStart_ = start;
-+    if (debug & 2) {  // test: the caret after the ghost
-+        TF_SELECTION selection;
-+        ULONG count = 0;
-+        if (session->context()->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) == S_OK && count == 1) {
-+            selection.range->ShiftEndToRange(cookie, compositionRange, TF_ANCHOR_END);
-+            selection.range->Collapse(cookie, TF_ANCHOR_END);
-+            session->context()->SetSelection(cookie, 1, &selection);
-+            selection.range->Release();
-+        }
-+    }
 +    return 0;
 +}
 +
@@ -741,7 +721,7 @@ index f27ba61..3a7560a 100644
  // set cursor position in the composition area
  // 0 means the start pos of composition string
  void TextService::setCompositionCursor(EditSession* session, int pos) const {
-@@ -724,6 +831,9 @@ STDMETHODIMP TextService::OnEndEdit(ITfContext *pContext, TfEditCookie ecReadOnl
+@@ -724,6 +819,9 @@ STDMETHODIMP TextService::OnEndEdit(ITfContext *pContext, TfEditCookie ecReadOnl
                          if(compareResult1 == +1 || compareResult2 == -1) {
                              // the selection is not entirely in composion
                              // end compositon here
@@ -751,7 +731,7 @@ index f27ba61..3a7560a 100644
                              endComposition(pContext);
                          }
                      }
-@@ -751,6 +861,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL fForeground) {
+@@ -751,6 +849,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL fForeground) {
  STDMETHODIMP TextService::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -759,7 +739,7 @@ index f27ba61..3a7560a 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
-@@ -764,6 +875,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+@@ -764,6 +863,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
      // So we need to test it again here! Windows TSF sucks!
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -767,7 +747,7 @@ index f27ba61..3a7560a 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
-@@ -792,6 +904,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+@@ -792,6 +892,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
  STDMETHODIMP TextService::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -775,7 +755,7 @@ index f27ba61..3a7560a 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
-@@ -805,6 +918,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lP
+@@ -805,6 +906,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lP
      // So we need to test it again here! Windows TSF sucks!
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -783,7 +763,7 @@ index f27ba61..3a7560a 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
-@@ -831,6 +945,13 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BO
+@@ -831,6 +933,13 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BO
  
  // ITfCompositionSink
  STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite, ITfComposition *pComposition) {
