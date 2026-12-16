@@ -106,3 +106,12 @@ def test_pick_hold_can_be_disabled(engine):
     type_keys(svc, "g4")
     assert not svc.handle({"method": "filterKeyDown", **ev(svc.cfg.pick_key)})["return"]
     assert not Keymap({"pick_hold": []}).pick_enabled
+
+
+def test_ctrl_arrow_moves_a_word_and_old_char_actions_are_ignored():
+    """Ctrl+arrow used to stop inside words (one character at a time); it now moves a word like the arrow keys. Settings that still
+    name the removed actions are not rejected as a whole."""
+    km = Keymap()
+    assert "Ctrl+Left" in km.bindings["caret_left"] and "Ctrl+Right" in km.bindings["caret_right"]
+    assert validate({"caret_char_left": ["Alt+Left"], "commit": ["Enter"]}) == []
+    assert Keymap({"caret_char_left": ["Alt+Left"], "commit": ["Ctrl+J"]}).bindings["commit"] == ("Ctrl+J",)

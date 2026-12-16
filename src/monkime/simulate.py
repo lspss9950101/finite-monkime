@@ -109,11 +109,16 @@ def _select_span(session: Session, start: int, end: int) -> int | None:
     session._end_selection()
     session._set_caret(end)
     for presses in range(1, 40):
-        session.shrink()
+        sel = session.selection
+        # Shift+← takes in one more character on the left; once the left end is past start (the first press may take the whole word), Shift+→ gives it back
+        if sel is not None and sel[0] < start:
+            session.extend()
+        else:
+            session.shrink()
         sel = session.selection
         if sel == (start, end):
             return presses
-        if sel is None or sel[0] < start or sel[1] != end:
+        if sel is None or sel[1] != end:
             break
     return None
 

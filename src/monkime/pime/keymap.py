@@ -56,10 +56,10 @@ ACTIONS: tuple[Action, ...] = (
     Action("backspace", "compose", "刪前一個詞／字", ("Backspace",),
            "句中一次刪一個詞；在最後面一次刪一個字，還沒打聲調的音節一次刪一個鍵"),
     Action("delete_forward", "compose", "刪後一個詞", ("Delete",), "游標停在詞中間時刪一個字"),
-    Action("caret_left", "compose", "游標往前一個詞", ("Left",)),
-    Action("caret_right", "compose", "游標往後一個詞", ("Right",)),
-    Action("caret_char_left", "compose", "游標往前一個字", ("Ctrl+Left",)),
-    Action("caret_char_right", "compose", "游標往後一個字", ("Ctrl+Right",)),
+    # One word at a time only: stops inside a word follow the current syllable cuts, which a typo can get wrong, and keys inserted
+    # there join the keys around them. Ctrl+arrow does the same (bound so it is not handed to the program while composing)
+    Action("caret_left", "compose", "游標往前一個詞", ("Left", "Ctrl+Left")),
+    Action("caret_right", "compose", "游標往後一個詞", ("Right", "Ctrl+Right")),
     Action("caret_home", "compose", "游標到開頭", ("Home",)),
     Action("caret_end", "compose", "游標到結尾", ("End",)),
     # Action names are kept (custom keys still work); the behavior is selecting a range with the character before the insertion point as one end (Session._select_move)
@@ -80,6 +80,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("pick_cancel", "pick", "按住選字：取消", ("Esc",)),
 )
 BY_ID = {a.id: a for a in ACTIONS}
+REMOVED = {"caret_char_left", "caret_char_right"}  # old settings may still name these: ignored, not an error
 CONTEXTS = {"global": "任何時候", "compose": "組字中", "cand": "候選開著", "pick": "按住選字"}
 
 
@@ -114,6 +115,8 @@ def validate(overrides: object) -> list[str]:
     errors = []
     for aid, combos in overrides.items():
         a = BY_ID.get(aid)
+        if a is None and aid in REMOVED:
+            continue
         if a is None:
             errors.append(f"沒有這個動作：{aid}")
             continue

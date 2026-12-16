@@ -629,9 +629,42 @@ def test_wrapping_untouched_characters_converts_as_before(engine):
     s._changed()
     s.cursor = 3
     s.shrink()
-    assert s.selection == (0, 6) and s.text in ("改為", "改元")
+    # 改為 and 改元 need a correction and score worse than 改 + 完: what is shown stays (#15)
+    assert s.selection == (0, 6) and s.text == "改完"
     s.commit()
     assert not learned(user, engine)
+
+
+def _keys(engine, sentence, tones=True):
+    from monkime.reverse import sentence_to_units
+
+    return "".join(k for _, k in sentence_to_units(sentence, engine.dict, with_tones=tones))
+
+
+@pytest.mark.parametrize("sentence", ["今天天氣很好我們去公園散步", "我想要買一台新的筆記型電腦", "這個問題應該可以很快解決"])
+@pytest.mark.parametrize("tones", [True, False])
+def test_moving_the_selection_does_not_change_the_text(engine, sentence, tones):
+    """#15: every Shift+← used to convert again with the range as a constraint; a range edge inside a word turned both halves into
+    other characters (散步 → 三|部, 筆記型 → 比|紀行)."""
+    s = typed(engine, _keys(engine, sentence, tones))
+    shown = s.text
+    for _ in range(8):
+        s.shrink()
+        assert s.text == shown
+    for _ in range(3):
+        s.extend()
+        assert s.text == shown
+
+
+def test_selecting_a_wrongly_cut_word_makes_it_the_word(engine):
+    k = _keys(engine, "公園")
+    s = typed(engine, k)
+    cut = s.units()[1]
+    s.constraints = [Constraint(0, cut, "工"), Constraint(cut, len(k), "圓")]
+    s._changed()
+    assert s.text == "工圓"
+    s.shrink()  # 圓 is already a segment, so the first press takes [工圓]: 公園 covers it and scores better
+    assert s.selection == (0, len(k)) and s.text == "公園"
 
 
 def test_wrapping_past_a_word_keeps_its_characters(engine):

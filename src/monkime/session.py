@@ -82,6 +82,8 @@ class _Selection:
     anchor: int
     lo: int
     hi: int
+    segs: list[Segment] = field(default_factory=list)  # the segments when the selection started: what is shown stays these (#15)
+    base: list = field(default_factory=list)  # the constraints when the selection started (outside the range they come back on a pick)
 
 
 @dataclass
@@ -265,7 +267,7 @@ class Session:
 
     def backspace(self) -> None:
         """At the end: delete the previous character. A syllable whose tone has been typed is deleted whole (like ordinary Bopomofo); a syllable still being typed (no tone key yet) is deleted keystroke by keystroke.
-        In the middle of a sentence: with the insertion point at a word boundary (where the arrow keys stop), delete the previous word; with Ctrl+arrow stopped in the middle of a word, delete one character."""
+        In the middle of a sentence: with the insertion point at a word boundary (where the arrow keys stop), delete the previous word; inside a word (an edit joined words around it), delete one character."""
         if not self.keys:
             return
         if not self._backspacing:
@@ -446,8 +448,12 @@ class Session:
                 return
             caret = self.caret_pos()
             a = max((i for i in range(len(units) - 1) if units[i] < caret), default=0)
-            sel = self._sel = _Selection(self.keys, self.caret, units, a, a, a + 1)
+            sel = self._sel = _Selection(self.keys, self.caret, units, a, a, a + 1, list(self.segments()), list(self.constraints))
             seg = self.current_segment()
+            if self.select_first_word and seg is not None and seg.start in units and units[a + 1] == seg.end:
+                sel.lo = units.index(seg.start)
+                self._apply_selection(sel)
+                return
             if seg is None or (seg.start, seg.end) != (units[a], units[a + 1]):
                 self._apply_selection(sel)  # first press: shrink to the selected character
                 return
@@ -468,44 +474,96 @@ class Session:
         self._apply_selection(sel)
 
     def _apply_selection(self, sel: _Selection) -> None:
+        """Moving the selection does not change what is shown (#15): the whole composition is fixed to the characters shown when the
+        selection started (a word an edge of the range cuts, character by character). Only when a word exactly covers the range, what
+        is shown there is not a word, and that word scores better, the range becomes that word (工圓 → 公園)."""
         lo, hi = sel.units[sel.lo], sel.units[sel.hi]
         if self._keep_wrapped(lo, hi):
             return
-        # If a word exactly covers the range, make it one segment (as the segment length used to be adjusted); otherwise fix only both ends and leave the inside to the lattice
-        whole = any(s.kind != "raw" for s in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user))
         self._rep.resizes += 1
         if self._seg_snapshot is None:
             self._seg_snapshot = [(g.start, g.end, g.text) for g in self.segments()]
         span = (lo, hi) if self._resize_span is None else (min(lo, self._resize_span[0]), max(hi, self._resize_span[1]))
         self._resize_span = span
-        self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [
-            Constraint(lo, hi, None, whole=whole)
-        ]
+        pieces = self._pieces(lo, hi, sel.segs, sel.units) if self.select_keeps_text else None
+        if pieces is not None:
+            inside = [c for c in pieces if c.start >= lo and c.end <= hi]
+            outside = [c for c in pieces if c.end <= lo or c.start >= hi]
+            current = "".join(c.text or "" for c in inside)
+            words = [w for w in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user, prev=self._prev_at(lo))
+                     if w.kind != "raw"]
+            if any(w.text == current for w in words):
+                inside = [Constraint(lo, hi, current)]
+            elif self._word_is_better(lo, hi, inside, words):
+                inside = [Constraint(lo, hi, None)]
+            before = self.constraints
+            self.constraints = outside + inside
+            self._best = None
+            shown = "".join(g.text for g in sel.segs)
+            if inside[0].text is not None and self.text != shown:  # cannot be fixed this way (e.g. a corrected syllable)
+                self.constraints = before
+                pieces = None
+        if pieces is None:  # as before: only the range is constrained
+            whole = any(w.kind != "raw" for w in self.engine.span_candidates(self.keys, lo, hi, scorer=self.user))
+            self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [
+                Constraint(lo, hi, None, whole=whole)
+            ]
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi}
         self.cursor = lo
         self._changed()
 
-    def _keep_wrapped(self, lo: int, hi: int) -> bool:
-        """The range contains characters the user picked: keep the text exactly as it is (only the selection changes), and remember
-        the range as a word the user confirmed. Returns False when nothing was picked inside (the engine converts the range as usual)."""
-        if not any(a >= lo and b <= hi for a, b in self.manual):
+    def _word_is_better(self, lo: int, hi: int, inside: list[Constraint], words: list[Segment]) -> bool:
+        """Whether the best word covering [lo, hi) scores better than what is shown there (both with the word before the range)."""
+        if not words:
             return False
-        text, fixed = self.text, []
-        for seg in self.segments():
-            if seg.end <= lo or seg.start >= hi or seg.kind == "space":
+        prev = self._prev_at(lo)
+        shown = [replace(c, start=c.start - lo, end=c.end - lo) for c in inside]
+        keys = self.keys[lo:hi]
+        best = self.engine.convert(keys, n=1, constraints=[Constraint(0, hi - lo, None)], scorer=self.user, prev=prev)
+        now = self.engine.convert(keys, n=1, constraints=shown, scorer=self.user, prev=prev)
+        return bool(best) and (not now or best[0].cost < now[0].cost)
+
+    def _prev_at(self, pos: int) -> str | None:
+        prev = self.prev_context
+        for s in self.segments():
+            if s.start >= pos:
+                break
+            if s.kind not in ("space", "raw"):
+                prev = s.text
+        return prev
+
+    def _pieces(self, lo: int, hi: int, segs: list[Segment], units: list[int], only_overlap: bool = False) -> list[Constraint] | None:
+        """segs as constraints fixed to their text; a segment an edge of [lo, hi) cuts is fixed character by character on both sides
+        of the cut. only_overlap: only the segments that overlap the range. None when a cut word cannot be split that way (not Chinese,
+        or picked by hand)."""
+        fixed = []
+        for seg in segs:
+            if only_overlap and (seg.end <= lo or seg.start >= hi or seg.kind == "space"):
                 continue
             cuts = [seg.start, *(p for p in (lo, hi) if seg.start < p < seg.end), seg.end]
             if len(cuts) == 2:
                 fixed.append(Constraint(seg.start, seg.end, seg.text))
                 continue
             if seg.kind != "zh" or (seg.start, seg.end) in self.manual:
-                return False
-            units = self.units()
+                return None
             done = 0
-            for a, b in zip(cuts, cuts[1:]):  # an edge of the range cuts this word: fix the characters on both sides
+            for a, b in zip(cuts, cuts[1:]):
                 n = sum(1 for u in units if a < u <= b)
                 fixed.append(Constraint(a, b, seg.text[done : done + n]))
                 done += n
+            if done != len(seg.text):
+                return None
+        return fixed
+
+    def _keep_wrapped(self, lo: int, hi: int) -> bool:
+        """The range contains characters the user picked: keep the text exactly as it is (only the selection changes), and remember
+        the range as a word the user confirmed. Returns False when nothing was picked inside (_apply_selection decides)."""
+        if not any(a >= lo and b <= hi for a, b in self.manual):
+            return False
+        text = self.text
+        fixed = self._pieces(lo, hi, self.segments(), self.units(), only_overlap=True)
+        if fixed is None:
+            return False
         before = self.constraints
         self.constraints = [c for c in before if not any(c.end > f.start and c.start < f.end for f in fixed)] + fixed
         self.cursor = lo
@@ -536,6 +594,17 @@ class Session:
 
     def _end_selection(self) -> None:
         self._sel = None
+
+    def _unfreeze(self) -> list[Constraint] | None:
+        """Picking a candidate while selecting: outside the range the constraints go back to those before the selection (what was
+        fixed only to keep the text still while selecting is let go), so the rest of the sentence can follow the pick. Inside the
+        range they stay as they are (the pick replaces what it covers). None when nothing is being selected."""
+        sel = self._active_selection()
+        if sel is None or not self.select_keeps_text:
+            return None
+        lo, hi = sel.units[sel.lo], sel.units[sel.hi]
+        return [c for c in sel.base if c.end <= lo or c.start >= hi] + [
+            c for c in self.constraints if c.start >= lo and c.end <= hi]
 
     # ---- Candidate selection ----
 
@@ -569,7 +638,9 @@ class Session:
         raw = self.keys[lo:hi]
         if raw.strip() and raw not in have:
             phrases.insert(min(8, len(phrases)), Segment(lo, hi, raw, "raw"))
-        self.candidates = phrases + cands  # the current conversion comes first
+        # the current conversion first, then the words that cover the range (a range the user made is usually meant to be one word),
+        # then the other conversions of the range
+        self.candidates = phrases[:1] + cands + phrases[1:]
         self.highlight = 0
 
     def open_candidates(self) -> None:
@@ -661,6 +732,8 @@ class Session:
         cands[at:at] = found
 
     show_spelling = True  # set by spell_candidates (changed by the frontend)
+    select_keeps_text = True  # #15: moving the selection does not convert again (False: the old behavior, for comparing in the simulation)
+    select_first_word = False  # the first Shift+arrow selects the whole word before the insertion point (False: only its last character)
 
     def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
         """If the current segment is a misspelled English word: (the misspelled word, the corrected segment text) (spelling hint: shown next to the cursor, adopted with Tab); None if there is none.
@@ -881,6 +954,7 @@ class Session:
         if chosen.kind == "phrase":
             self._select_phrase(index, chosen)
             return
+        outside = self._unfreeze()
         self._end_selection()
         prev = self._prev_of(chosen)
         self._note_pick(index, chosen)
@@ -890,7 +964,7 @@ class Session:
                 if s.text != chosen.text and s.kind not in ("space", "raw", "code"):
                     self.rejected.append((prev, s))
         self.constraints = [
-            c for c in self.constraints if c.end <= chosen.start or c.start >= chosen.end
+            c for c in (outside if outside is not None else self.constraints) if c.end <= chosen.start or c.start >= chosen.end
         ] + [Constraint(chosen.start, chosen.end, chosen.text)]
         self.manual = {m for m in self.manual if m[1] <= chosen.start or m[0] >= chosen.end}
         self.manual.add((chosen.start, chosen.end))
@@ -902,6 +976,7 @@ class Session:
     def _select_phrase(self, index: int, chosen: Segment) -> None:
         """Picked the whole-range conversion: split it back into segments, each fixed as a manual pick."""
         parts = self._phrase_parts.get(chosen.text, [])
+        outside = self._unfreeze()
         self._end_selection()
         prev = self._prev_of(chosen)
         self._note_pick(index, chosen)
@@ -911,9 +986,8 @@ class Session:
             if s.end > lo and s.start < hi and (s.start, s.end) not in self.manual:
                 if (s.start, s.end, s.text) not in texts and s.kind not in ("space", "raw", "code"):
                     self.rejected.append((prev, s))
-        self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [
-            Constraint(p.start, p.end, p.text) for p in parts
-        ]
+        self.constraints = [c for c in (outside if outside is not None else self.constraints)
+                            if c.end <= lo or c.start >= hi] + [Constraint(p.start, p.end, p.text) for p in parts]
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(p.start, p.end) for p in parts}
         self._add_wrapped(lo, hi, chosen.text)
         self.cursor = lo
