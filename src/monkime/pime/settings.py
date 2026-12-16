@@ -22,6 +22,7 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | default_mode | "zh" | programs with no remembered mode start in Chinese ("zh") or English ("en") |
 | complete_en | true | English mode, and English / file names / function names being typed while composing in Chinese mode: when only one project word or your English word matches, a hint appears next to the cursor and Tab completes it (needs the finite-monkime DLL) |
 | complete_zh | true | a phrase you have typed yourself 3 or more times, and that almost always continues this way (天賦 → 天賦樹): hint next to the cursor, Tab completes it (needs the finite-monkime DLL) |
+| online_weights | false | adjust a few conversion weights to how you type, from each sentence you send (how much a missing tone costs, how much typo correction to trust, how much the language models count); only offsets from the defaults are kept, in the user model, and Ctrl+Backspace takes the last step back. Replaces the in-memory typo-rate adjustment |
 | learn_history | false | learning history: each thing learned on commit (characters you picked, things you changed, typing habits, new words; whole sentences are not stored) is recorded, and the settings window can undo them one by one; kept for 30 days |
 | explain_candidates | false | while picking, explain next to the candidate window why the highlighted candidate ranks here (how often you typed it, what usually follows the preceding word, typing habits) (needs the finite-monkime DLL) |
 | spell_tab | true | a misspelled English word shows the correction in a small window, and Tab replaces it directly: English mode, and English segments while composing in Chinese mode. Also offers punctuation in a row read as Chinese (a..b), and symbols and emoji picked twice for a word (讚 → 👍; needs symbols) (needs the finite-monkime DLL) |
@@ -70,6 +71,7 @@ class Settings:
     complete_en: bool = True  # English or identifiers typed partway: Tab completes (project words, user English words)
     complete_zh: bool = True  # Chinese: phrases the user often continues this way; Tab completes
     learn_history: bool = False  # learning history (undo one by one; history.py)
+    online_weights: bool = False  # per-user weights learned from each commit (online.py)
     explain_candidates: bool = False  # while picking, explain why the highlighted candidate ranks here
     learn_en_words: bool = True  # English words typed a few times are learned by themselves (both modes; pime/wordask.py)
     ask_words: bool = True  # an unseen English word, on its second commit, asks whether to remember it
@@ -171,7 +173,7 @@ def merge(base: dict, over: dict) -> dict:
 
 
 USER_KEYS = (
-    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "explain_candidates", "sel_keys", "style",
+    "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words",
     "typo_off", "fuzzy_off", "default_mode", "zh_en_space", "setup_done",
 )
@@ -213,7 +215,7 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words", "setup_done"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words", "setup_done"):
         return isinstance(value, bool)
     if key == "typo_off":
         from ..typo import TYPO_KINDS

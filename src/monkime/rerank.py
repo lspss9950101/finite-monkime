@@ -123,6 +123,7 @@ class Reranker:
                 s[i] = sc
         for c, sc, bonus in zip(head, s, self.length_bonus(texts)):
             c.cost = c.cost - self.weight * (sc + bonus)
+            c.rerank = sc + bonus
         head.sort(key=lambda c: c.cost)
         return head + tail
 

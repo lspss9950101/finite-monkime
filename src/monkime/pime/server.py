@@ -310,6 +310,14 @@ class Server:
         self.shared.engine.set_typo_options(s.typo_off, s.fuzzy_off)
         self.shared.user.history_on = s.learn_history  # learning history (history.py)
         self.shared.user.spacing_mode = s.zh_en_space  # spaces at Chinese-English boundaries (spacing.py)
+        engine, online = self.shared.engine, self.shared.user.online
+        if s.online_weights and online.engine is not engine:
+            online.attach(engine)  # also turns TypoRate off: the typo multiplier is one of the weights
+        elif not s.online_weights and online.engine is not None:
+            online.detach()
+            from ..typo import TypoRate
+
+            engine.typo_rate = TypoRate()
 
     def _report(self, rep, svc=None) -> None:
         """Typing log for Session commit and abandon; not recorded when the setting is off. When a problem is serious and the feeling about it is still unclear, ask automatically."""

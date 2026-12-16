@@ -388,6 +388,7 @@ class SimOptions:
     give_up: float = 0.0  # probability that the first wrong word is looked up before sending, and any other wrong candidate is taken
     agent: bool = False  # an agent has registered for the project named like the board
     sittings: bool = False  # short-term memory sessions from users/<code>.sessions (scripts/build_bahamut_sessions.py) instead of threads
+    online: bool = False  # learn a few engine weights per user from each commit (online.py; replaces adapt)
     overrides: tuple = ()  # for parameter sweeps: (("engine" | "rerank", field, value), ...); see --set
 
 
@@ -416,6 +417,13 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
 
     engine.typo_rate = TypoRate() if opts.adapt else None
     engine.set_project_words(opts.project_words)
+    if opts.online and model is not None:
+        for target, key, value in opts.overrides:
+            if target == "online":
+                if not hasattr(model.online.config, key):
+                    raise ValueError(f"online has no {key}")
+                setattr(model.online.config, key, value)
+        model.online.attach(engine)
     session = Session(engine, model)
     for target, key, value in opts.overrides:
         if target == "session":
@@ -452,6 +460,8 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
                               give_up=drop if opts.give_up and drop.random() < opts.give_up else None)
         totals.add(r)
         seq.append(r.first_correct)
+    if model is not None:
+        model.online.detach()  # the engine is shared by the next user
     return totals, seq, time.perf_counter() - t0
 
 
@@ -472,7 +482,7 @@ def _apply_overrides(engine: Engine, overrides: tuple) -> None:
     for k, v in _BASE[1].items():
         setattr(_RR, k, v)
     for target, key, value in overrides:
-        if target in ("session", "learn"):
+        if target in ("session", "learn", "online"):
             continue  # set after simulate_user has built the Session and the user model
         obj = engine.config if target == "engine" else _RR
         if obj is None:
@@ -487,8 +497,8 @@ def parse_override(text: str) -> tuple[str, str, object]:
     """engine.toneless_penalty=3、rerank.top_k=16、rerank.margin=null"""
     name, _, raw = text.partition("=")
     target, _, key = name.partition(".")
-    if target not in ("engine", "rerank", "session", "learn") or not key or not raw:
-        raise argparse.ArgumentTypeError(f"format is engine.field=value, rerank.field=value, session.field=value or learn.field=value: {text}")
+    if target not in ("engine", "rerank", "session", "learn", "online") or not key or not raw:
+        raise argparse.ArgumentTypeError(f"format is engine.field=value, rerank.field=value, session.field=value, learn.field=value or online.field=value: {text}")
     try:
         value = json.loads(raw)
     except ValueError:
@@ -574,6 +584,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-rerank", action="store_true", help="do not use the candidate reranking model")
     ap.add_argument("--typo-scale", type=float, default=1.0, help="fixed correction cost multiplier")
     ap.add_argument("--adapt", action="store_true", help="adjust the correction cost automatically from the recent typo rate")
+    ap.add_argument("--online", action="store_true", help="learn a few engine weights per user from each commit (online.py)")
     ap.add_argument("--project-words", type=Path, help="add the English words of this git project to the engine")
     ap.add_argument("--set", dest="overrides", type=parse_override, action="append", default=[],
                     help="change engine or reranker parameters (repeatable): engine.toneless_penalty=3, rerank.top_k=16")
@@ -597,7 +608,7 @@ def main(argv: list[str] | None = None) -> None:
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
                    not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words, args.no_tone,
                    overrides=tuple(args.overrides), tone_drop=args.tone_drop, lazy_tone=args.lazy_tone,
-                   context=not args.no_context)
+                   context=not args.no_context, online=args.online)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)

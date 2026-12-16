@@ -24,6 +24,7 @@ from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 
+from .online import OnlineWeights
 from .learning import TABLE_NAMES, Decayed, Entry, LearnConfig, UserModel, _dec, _enc
 from .wordscore import WordScore
 
@@ -116,6 +117,7 @@ class UserStore:
         m.symbol_stats = {k: list(v) for k, v in meta.get("symbol_stats", {}).items()}
         m.spell_ignored = dict(meta.get("spell_ignored", {}))
         m.word_ask = dict(meta.get("word_ask", {}))
+        m.online = OnlineWeights.from_dump(meta.get("online"))
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         return m
@@ -158,6 +160,7 @@ class UserStore:
                 "symbol_stats": m.symbol_stats,
                 "spell_ignored": m.spell_ignored,
                 "word_ask": m.word_ask,
+                "online": m.online.dump(),
             }
             db.executemany(
                 "INSERT OR REPLACE INTO meta VALUES (?, ?)",

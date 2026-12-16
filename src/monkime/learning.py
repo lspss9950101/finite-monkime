@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .online import OnlineWeights
 from .dictionary import Entry
 from .engine import Segment
 from .spacing import SpacingPolicy, find_boundaries
@@ -315,6 +316,8 @@ class UserModel:
         self._last_entry: dict | None = None  # the entry of the last commit
         self._promoted: list[str] = []  # words promoted to new words in this commit
         self._undo: list = []  # what the last commit changed outside the count tables: functions that put it back
+        # a few engine weights learned from each commit (online.py; used when attached to the engine, setting online_weights)
+        self.online = OnlineWeights()
 
     # ---- Context ----
 
@@ -997,6 +1000,7 @@ class UserModel:
             "symbol_stats": self.symbol_stats,
             "spell_ignored": self.spell_ignored,
             "word_ask": self.word_ask,
+            "online": self.online.dump(),
         }
 
     @classmethod
@@ -1022,6 +1026,7 @@ class UserModel:
         m.symbol_stats = {k: list(v) for k, v in data.get("symbol_stats", {}).items()}
         m.spell_ignored = dict(data.get("spell_ignored", {}))
         m.word_ask = dict(data.get("word_ask", {}))
+        m.online = OnlineWeights.from_dump(data.get("online"))
         return m
 
     def save(self, path: str | Path) -> None:

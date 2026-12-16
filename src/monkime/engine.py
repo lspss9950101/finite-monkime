@@ -55,6 +55,7 @@ class Candidate:
     text: str
     cost: float
     segments: list[Segment] = field(default_factory=list)
+    rerank: float = 0.0  # the reranker's score (before its weight) already taken off cost; 0 when not reranked
 
 
 @dataclass(frozen=True, slots=True)

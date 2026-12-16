@@ -1261,6 +1261,7 @@ class Session:
             rate.observe(sum(len(s.reading) for s in zh), sum(len(s.typo) for s in zh), self._n_reverted)
         if self.learning and self.report_sink is not None:
             self._finish_report(segs, record.text)
+        online = self._learn_weights(record.text) if self.learning else None
         if self.learning and self.user is not None:
             self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
             phrase = None
@@ -1276,6 +1277,9 @@ class Session:
             )
             record.clock = self.user.clock
             record.journal = self.user.last_journal
+            if online is not None:  # Ctrl+Backspace takes the step back too
+                user = self.user
+                user._undo.append(lambda: user.online.restore(online))
         self.recent.commit(record, replaced)
         last_word = next((s.text for s in reversed(fix.segments) if s.kind not in ("space", "raw")), self.prev_context)
         self.last_commit = record if self.learning else None
@@ -1284,6 +1288,25 @@ class Session:
         self.context_text = (self.context_text + record.text)[-64:]
         self.adjacent = True
         return record.text
+
+    def _learn_weights(self, text: str) -> tuple | None:
+        """Online learning (online.py): one step toward the committed text over the N-best of the keys, before the user model learns
+        this sentence (otherwise the N-best would already favor it). Returns the state from before the step (for undo), or None."""
+        online = self.user.online if self.user is not None else None
+        if online is None or online.engine is not self.engine:
+            return None
+        snap = online.snapshot()
+        corrected = bool(self.manual or self.rejected or self.constraints)
+        try:
+            done = online.observe(
+                self.keys, text, self.prev_context, corrected, scorer=self.user, context=self.context_text,
+                before=self.context_text[-3:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+            )
+        except Exception:
+            log.exception("Online learning failed; the weights stay as they were")
+            online.restore(snap)
+            return None
+        return snap if done else None
 
     def _settle_dropped(self, segs: list[Segment]) -> None:
         """Words looked up and then deleted while composing: typed again the same, the automatic result was wrong unless it is there now."""
