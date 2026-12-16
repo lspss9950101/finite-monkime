@@ -1300,7 +1300,7 @@ class Session:
         try:
             done = online.observe(
                 self.keys, text, self.prev_context, corrected, scorer=self.user, context=self.context_text,
-                before=self.context_text[-3:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+                before=self.context_text[-BEFORE:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
             )
         except Exception:
             log.exception("Online learning failed; the weights stay as they were")

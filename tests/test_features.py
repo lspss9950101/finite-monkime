@@ -109,3 +109,12 @@ def test_user_parts_add_up_to_adjust(engine):
             kinds |= {k for k, v in parts.items() if v}
             assert F.total(w, parts) == pytest.approx(user.adjust(prev, seg), abs=1e-12), (prev, seg.text, parts)
     assert {"user_gain", "user_typo_habit", "user_punct_form", "user_punct_bi"} <= kinds
+
+
+def test_explain_english_letters_joined_with_the_document(engine):
+    """#12: an English segment that forms a word with the letters around the composition (appl + e)."""
+    for keys, before, after in [("e", "I like appl", ""), ("l", "he", "lo"), ("b", "githu", ""), ("e", "hello", "")]:
+        cands = engine.convert(keys, n=8, before=before, after=after)
+        _check(engine, keys, cands, None, before=before, after=after)
+    cands = engine.convert("e", n=8, before="appl")
+    assert any(F.explain(engine, "e", c, None, before="appl").get("en_join") for c in cands)

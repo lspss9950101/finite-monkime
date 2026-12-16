@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from .bopomofo import format_syllable
 from .engine import (
     _HAN_ONLY, _SMART_TEXTS, ASCII_FULL, FULL_PUNCT, FULL_RUN, PUNCT_FINALS, Candidate, Constraint, Engine, Segment,
-    _is_letter,
+    _LETTERS_END, _LETTERS_START, _is_letter,
 )
 
 
@@ -75,6 +75,7 @@ WEIGHTS: dict[str, Weight] = {
     "user_punct_bi": Weight("learn", "bi_scale", "user", "punctuation after this word"),
     # context: this conversion only
     "join": Weight("engine", "join_weight", "context", "forms a word with the text next to the composition (value −saving)"),
+    "en_join": Weight("engine", "en_join_weight", "context", "English letters that form a word with the letters next to the composition (value −saving)"),
     "avoid": Weight("engine", "avoid_cost", "context", "the text just deleted, typed again"),
     "rerank": Weight("rerank", "weight", "context", "−student LM log-probability given the text before (N-best only)"),
 }
@@ -367,6 +368,11 @@ def explain(
             if j:
                 out["join"] = out.get("join", 0.0) - j
                 own += cfg.join_weight * j
+        elif seg.kind == "en":
+            j = _en_join_gain(engine, seg, before if seg.start == 0 else "", after if seg.end == size else "")
+            if j:
+                out["en_join"] = out.get("en_join", 0.0) - j
+                own += cfg.en_join_weight * j
         if seg.start not in forced and (seg.start, seg.text) in avoid:
             out["avoid"] = out.get("avoid", 0.0) + 1
             own -= cfg.avoid_cost
@@ -388,6 +394,13 @@ def explain(
     if avoid and _repeats(cand.segments, avoid):
         out["avoid"] = out.get("avoid", 0.0) + 1
     return out
+
+
+def _en_join_gain(engine: Engine, seg: Segment, before: str, after: str) -> float:
+    """What Engine._join_english took off this segment, divided by en_join_weight."""
+    m, n = _LETTERS_END.search(before), _LETTERS_START.match(after)
+    a, b = (m.group() if m else ""), (n.group() if n else "")
+    return engine._en_join_gain(a, seg.text, b) if a or b else 0.0
 
 
 def _join_gain(engine: Engine, seg: Segment, before: str, after: str, scorer) -> float:
