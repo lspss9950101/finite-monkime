@@ -235,7 +235,7 @@ index 6a7aae5..9e298b0 100644
  
  	HWND targetHwnd = NULL;
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..eec2b01 100644
+index 8b4e4a7..abe9a5e 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,13 +25,19 @@
@@ -287,7 +287,7 @@ index 8b4e4a7..eec2b01 100644
  	}
  	return success;
  }
-@@ -119,6 +140,108 @@ void Client::updateUI(json& data) {
+@@ -119,6 +140,109 @@ void Client::updateUI(json& data) {
  			textService_->setCandUseCursor(value.get<bool>());
  		}
  	}
@@ -389,6 +389,7 @@ index 8b4e4a7..eec2b01 100644
 +	flag("compLineBold", style.compLineBold);
 +	flag("targetLineBold", style.targetLineBold);
 +	num("ghostLineStyle", style.ghostLineStyle, 0, 4);
++	num("ghostDebug", style.ghostDebug, 0, 3);
 +	const auto& module = textService_->imeModule();
 +	ApplyCompositionStyle(const_cast<Ime::DisplayAttributeInfo*>(module->inputAttrib()),
 +	                      const_cast<Ime::DisplayAttributeInfo*>(module->targetAttrib()),
@@ -396,7 +397,7 @@ index 8b4e4a7..eec2b01 100644
  }
  
  void Client::updateSelectionKeys(json& msg) {
-@@ -137,10 +260,8 @@ void Client::updateMessageWindow(json& msg, Ime::EditSession* session, bool& end
+@@ -137,10 +261,8 @@ void Client::updateMessageWindow(json& msg, Ime::EditSession* session, bool& end
  		auto& message = showMessageVal["message"];
  		auto& duration = showMessageVal["duration"];
  		if (message.is_string() && duration.is_number_integer()) {
@@ -409,7 +410,7 @@ index 8b4e4a7..eec2b01 100644
  			textService_->showMessage(session, utf8ToUtf16(message.get<string>().c_str()), duration.get<int>());
  		}
  	}
-@@ -226,6 +347,27 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+@@ -226,6 +348,27 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
@@ -437,7 +438,7 @@ index 8b4e4a7..eec2b01 100644
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
-@@ -320,7 +462,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -320,7 +463,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  
  	// show message
  	bool endComposition = false;
@@ -452,7 +453,7 @@ index 8b4e4a7..eec2b01 100644
  
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
-@@ -330,6 +478,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -330,6 +479,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  	}
  
  	if (session != nullptr) { // if an edit session is available
@@ -466,7 +467,7 @@ index 8b4e4a7..eec2b01 100644
  		updateCandidateList(msg, session);
  
  		updateCommitString(msg, session);
-@@ -375,6 +530,15 @@ void Client::updateCandidateList(json& msg, Ime::EditSession* session) {
+@@ -375,6 +531,15 @@ void Client::updateCandidateList(json& msg, Ime::EditSession* session) {
  				candidates.emplace_back(utf8ToUtf16(candidate.get<string>().c_str()));
  			}
  		}
@@ -482,7 +483,7 @@ index 8b4e4a7..eec2b01 100644
  		textService_->updateCandidates(session);
  		if (showCandidatesVal.is_boolean() && !showCandidatesVal.get<bool>()) {
  			textService_->hideCandidates();
-@@ -397,12 +561,19 @@ bool Client::ensureConnected() {
+@@ -397,12 +562,19 @@ bool Client::ensureConnected() {
  	if (state_ == State::Disconnected && isActivated_) {
  		startAsyncConnect();
  	}
@@ -502,7 +503,7 @@ index 8b4e4a7..eec2b01 100644
  	if (state_ == State::Ready) {
  		json req = createRpcRequest("onActivate");
  		req["isKeyboardOpen"] = textService_->isKeyboardOpened();
-@@ -419,6 +590,7 @@ void Client::onActivate() {
+@@ -419,6 +591,7 @@ void Client::onActivate() {
  
  void Client::onDeactivate() {
  	isActivated_ = false;
@@ -510,7 +511,7 @@ index 8b4e4a7..eec2b01 100644
  	state_ = State::Disconnected;
  	if (connector_) {
  		connector_->cancel();
-@@ -435,13 +607,18 @@ void Client::onDeactivate() {
+@@ -435,13 +608,18 @@ void Client::onDeactivate() {
  	}
  }
  
@@ -530,7 +531,7 @@ index 8b4e4a7..eec2b01 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -458,6 +635,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+@@ -458,6 +636,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
  
  	json req = createRpcRequest("onKeyDown");
  	addKeyEventToRpcRequest(req, keyEvent);
@@ -545,7 +546,7 @@ index 8b4e4a7..eec2b01 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -467,13 +652,15 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+@@ -467,13 +653,15 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
  	return false;
  }
  
@@ -562,7 +563,7 @@ index 8b4e4a7..eec2b01 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -642,6 +829,19 @@ HMENU Client::onMenu(LangBarButton* btn) {
+@@ -642,6 +830,19 @@ HMENU Client::onMenu(LangBarButton* btn) {
  	return NULL;
  }
  
@@ -582,7 +583,7 @@ index 8b4e4a7..eec2b01 100644
  // called when a compartment value is changed
  void Client::onCompartmentChanged(const GUID& key) {
  	if (!ensureConnected()) {
-@@ -697,13 +897,22 @@ void Client::startAsyncConnect() {
+@@ -697,13 +898,22 @@ void Client::startAsyncConnect() {
  	}
  
  	state_ = State::Connecting;
@@ -605,7 +606,7 @@ index 8b4e4a7..eec2b01 100644
  
  	connector_ = std::make_shared<AsyncConnector>();
  	bool started = connector_->connect(getPipeName(L"Launcher"), std::move(initReq), [this](RpcPipe pipe, json initResp) {
-@@ -714,6 +923,7 @@ void Client::startAsyncConnect() {
+@@ -714,6 +924,7 @@ void Client::startAsyncConnect() {
  			// Mark Ready before handling init response so any compartment updates
  			// or callbacks check ensureConnected() successfully:
  			state_ = State::Ready;
@@ -613,7 +614,7 @@ index 8b4e4a7..eec2b01 100644
  			handleRpcResponse(initResp);
  
  			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
-@@ -734,9 +944,61 @@ void Client::startAsyncConnect() {
+@@ -734,9 +945,61 @@ void Client::startAsyncConnect() {
  }
  
  
@@ -675,7 +676,7 @@ index 8b4e4a7..eec2b01 100644
  
  	// TODO: add other environment info?
  	return request;
-@@ -772,6 +1034,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
+@@ -772,6 +1035,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
  		state_ = State::Disconnected;
  		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
  		if (methodName != "onDeactivate" && isActivated_) {
