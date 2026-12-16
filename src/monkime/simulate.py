@@ -192,6 +192,8 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
             want = ref.get((lo, hi))
             if want is None:
                 return False
+            if session.near_typos and hi - lo >= 2 and any(c.text == want for c in session.engine.near_candidates(session.keys, lo, hi)):
+                return True  # words one symbol away go after the usual candidates (Session._add_near)
             if not shift:
                 return any(c.end == hi and c.text == want for c in session.engine.span_candidates(session.keys, lo, scorer=session.user)) \
                     or any(c.end == hi and c.text == want for c in session.engine.single_typo_candidates(session.keys, lo, hi))

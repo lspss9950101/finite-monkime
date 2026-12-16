@@ -654,8 +654,10 @@ class Session:
         if raw.strip() and raw not in have:
             phrases.insert(min(8, len(phrases)), Segment(lo, hi, raw, "raw"))
         # the current conversion first, then the words that cover the range (a range the user made is usually meant to be one word),
-        # then the other conversions of the range
-        self.candidates = phrases[:1] + cands + phrases[1:]
+        # then the other conversions of the range, then words one symbol away (a typo inside the range)
+        cands = phrases[:1] + cands + phrases[1:]
+        self._add_near(cands, lo, hi)
+        self.candidates = cands
         self.highlight = 0
 
     def open_candidates(self) -> None:
@@ -687,6 +689,8 @@ class Session:
             fixes = [c for c in self.engine.single_typo_candidates(self.keys, seg.start, seg.end) if c.text not in have]
             at = min(5, sum(1 for c in cands if c.kind in ("zh", "abbrev")))
             cands[at:at] = fixes
+        if seg.kind in ("zh", "abbrev", "raw") and len(seg.reading) != 1:
+            self._add_near(cands, seg.start, seg.end)
         self._add_spelling(cands, seg, raw)
         self._add_symbols(cands, seg, raw)
         zhuyin = keys_to_zhuyin(raw)
@@ -723,6 +727,18 @@ class Session:
                         break
 
     COMPOSED = 3  # how many composed conversions to list for a multi-character segment
+
+    def _add_near(self, cands: list[Segment], lo: int, hi: int) -> None:
+        """Words one Bopomofo symbol or tone away from the keys (a dropped symbol often leaves another legal syllable, and decoding then
+        does not offer the word): after the last word or conversion, so nothing that was listed moves."""
+        if not self.near_typos or hi - lo < 2:
+            return
+        have = {c.text for c in cands}
+        found = [c for c in self.engine.near_candidates(self.keys, lo, hi) if c.text not in have]
+        if not found:
+            return
+        at = max((i + 1 for i, c in enumerate(cands) if c.kind in ("zh", "abbrev", "phrase")), default=len(cands))
+        cands[at:at] = found
 
     def _add_range_conversions(self, cands: list[Segment], seg: Segment) -> None:
         """The user selected exactly this word with Shift+arrow: also list conversions of its keys that are not words (a rare name,
@@ -775,6 +791,7 @@ class Session:
     # A Shift+arrow range that is exactly one word: also list up to this many more whole-range conversions (typo corrections too),
     # after all the words, so the words keep their places (0: only the usual composed ones)
     select_word_phrases = 6
+    near_typos = True  # list dictionary words one Bopomofo symbol or tone away from what was typed, after the usual words (Engine.near_candidates)
 
     def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
         """If the current segment is a misspelled English word: (the misspelled word, the corrected segment text) (spelling hint: shown next to the cursor, adopted with Tab); None if there is none.

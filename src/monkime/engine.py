@@ -102,6 +102,17 @@ FULL_RUN = {"...": "……", "--": "——"}
 CONTRACTIONS = frozenset({"t", "s", "re", "ve", "ll", "d", "m"})
 
 
+def _one_edit(a: str, b: str) -> bool:
+    """One Bopomofo symbol apart: one dropped, one extra, one replaced, or two neighbors swapped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
+
+
 @dataclass(slots=True)
 class EngineConfig:
     toneless_penalty: float = 2.0  # penalty for each syllable typed without a tone (a value tuned by evaluation)
@@ -763,6 +774,90 @@ class Engine:
                     out[entry.word] = Segment(start, end, entry.word, "zh", (format_syllable(base, et or tone),),
                                               cost, typo, cost0)
         return sorted(out.values(), key=lambda s: s.cost)[:limit]
+
+    NEAR_EDIT_COST = 4.0  # added to a word's cost for the one edit (only orders these after each other; they always go after the usual candidates)
+
+    def near_candidates(self, keys: str, start: int, end: int, limit: int = 18) -> list[Segment]:
+        """Wide correction for the candidate list only (not for decoding): dictionary words covering exactly [start, end) whose syllables
+        are all as typed except one, which differs by one Bopomofo symbol (dropped, extra, another one, two swapped) or only by its
+        tone. Decoding keeps a few likely corrections per typed syllable, so a dropped symbol that leaves another legal syllable
+        (面 ㄇㄧㄢˋ typed as ㄇㄧˋ) is often missing from the list: here every word one edit away is found, cheaply, because all the
+        other syllables must match. Sorted by word frequency."""
+        if not self.config.typo:
+            return []
+        d = self.dict
+        # typed syllables: every span a syllable edge (as typed or corrected) cuts, read as the symbols actually typed
+        spans: dict[int, set[int]] = defaultdict(set)
+        syl = self.syllable_edges(keys)
+        for i in range(start, end):
+            for edge in syl[i]:
+                if edge[0] <= end:
+                    spans[i].add(edge[0])
+            # also a run of symbols ended by a tone key, even when no legal syllable or known correction reads it (ㄌˇ for ㄌㄩˇ)
+            for j in range(i, min(end, i + MAX_SYLLABLE_SYMBOLS + 1)):
+                if keys[j] in KEY_TO_TONE and j > i:
+                    spans[i].add(j + 1)
+                    break
+                if keys[j] not in KEY_TO_SYMBOL:
+                    break
+        out: dict[str, Segment] = {}
+
+        def typed_at(a: int, b: int) -> tuple[str, int | None] | None:
+            body, tone = keys[a:b], None
+            if body and body[-1] in KEY_TO_TONE and (len(body) > 1 or body != " "):
+                body, tone = body[:-1], KEY_TO_TONE[body[-1]]
+            syms = [KEY_TO_SYMBOL.get(c) for c in body]
+            if not syms or None in syms:
+                return None
+            return "".join(syms), tone
+
+        def walk(pos: int, path: list[tuple[str, int | None]]) -> None:
+            if pos == end:
+                if len(path) >= 2:  # single characters: single_typo_candidates
+                    self._near_words(path, start, end, out)
+                return
+            if len(path) >= max(d.max_word_len, 1):
+                return
+            for b in sorted(spans.get(pos, ())):
+                t = typed_at(pos, b)
+                if t is not None:
+                    walk(b, path + [t])
+
+        walk(start, [])
+        return sorted(out.values(), key=lambda s: s.cost)[:limit]
+
+    def _near_bases(self, typed: str) -> list[str]:
+        """Legal syllables one Bopomofo symbol away from what was typed (cached)."""
+        cache = self.__dict__.setdefault("_near_cache", {})
+        if typed not in cache:
+            cache[typed] = [b for b in self.dict.syllables if b != typed and _one_edit(typed, b)]
+        return cache[typed]
+
+    def _near_words(self, path: list[tuple[str, int | None]], start: int, end: int, out: dict[str, Segment]) -> None:
+        d = self.dict
+        bases = [b for b, _ in path]
+        tones = [t for _, t in path]
+        options: list[tuple[int | None, tuple[str, ...]]] = []
+        if all(b in d.syllables for b in bases):
+            options.append((None, tuple(bases)))  # all as typed: only the tone may differ
+        for i, b in enumerate(bases):
+            if any(x not in d.syllables for j, x in enumerate(bases) if j != i):
+                continue
+            for nb in self._near_bases(b):
+                options.append((i, tuple(bases[:i]) + (nb,) + tuple(bases[i + 1 :])))
+        for edited, key in options:
+            for entry in d.by_bases.get(key, ()):
+                wrong = [j for j, (t, et) in enumerate(zip(tones, entry.tones)) if t is not None and et and t != et]
+                if edited is None:
+                    if len(wrong) != 1:
+                        continue  # nothing differs (the usual candidates have it) or more than one edit
+                elif wrong and wrong != [edited]:
+                    continue  # the edited syllable may also have its tone wrong; the others must match
+                cost = d.cost(entry.freq) + self.NEAR_EDIT_COST + self.config.toneless_penalty * sum(t is None for t in tones)
+                old = out.get(entry.word)
+                if old is None or cost < old.cost:
+                    reading = tuple(format_syllable(b, et or t) for b, t, et in zip(key, tones, entry.tones))
+                    out[entry.word] = Segment(start, end, entry.word, "zh", reading, cost, (("near", "", ""),), self.NEAR_EDIT_COST)
 
     # ---- Decoding ----
 

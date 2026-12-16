@@ -788,6 +788,7 @@ def test_shift_selecting_one_word_lists_more_conversions_after_the_words(engine)
     k = _keys(engine, "馬庫斯")
     s = typed(engine, k)
     assert s.text == "馬克思"
+    s.near_typos = False  # only the usual words (words one symbol away go after them and move with what is added)
     s.open_candidates()
     plain = [c.text for c in s.candidates]
     s.close_candidates()
@@ -800,3 +801,22 @@ def test_shift_selecting_one_word_lists_more_conversions_after_the_words(engine)
     assert "馬庫斯" in listed and "馬庫斯" not in plain
     s.select(listed.index("馬庫斯"))
     assert s.text == "馬庫斯"
+
+
+def test_word_one_symbol_away_is_listed_after_the_usual_candidates(engine):
+    """面 ㄇㄧㄢˋ with ㄢ dropped is ㄇㄧˋ, a legal syllable, so decoding gives 李密 and the list of the usual corrections has no 裡面.
+    Words one Bopomofo symbol away are listed after the usual ones, which keep their places."""
+    keys = "xu3au4"  # ㄌㄧˇㄇㄧˋ
+    s = typed(engine, keys)
+    s.near_typos = False
+    s.open_candidates()
+    plain = [c.text for c in s.candidates]
+    s.close_candidates()
+    s.near_typos = True
+    s.open_candidates()
+    listed = [c.text for c in s.candidates]
+    assert "裡面" not in plain and "裡面" in listed
+    i = listed.index("裡面")
+    assert all(t in listed for t in plain) and listed.index(plain[1]) < i
+    s.select(i)
+    assert s.text == "裡面"
