@@ -157,7 +157,10 @@ def licenses(dest: Path, site: Path) -> None:
         "  我們的修改在同資料夾的 pime-patches，套用後以 scripts/build_pime_dll.py 就能重新編譯並替換 PIMETextService.dll。", "",
         "Python 與套件（各套件的授權全文在 monkime\\python\\Lib\\site-packages 的 *.dist-info）",
         f"- Python {sys.version.split()[0]}：PSF License（monkime\\python\\LICENSE.txt）",
-        "- Microsoft Visual C++ Runtime：依 Microsoft Visual Studio 的可散布元件條款",
+        "- Microsoft Visual C++ Runtime：依 Microsoft Visual Studio 的可散布元件條款", "",
+        "資料（授權全文在 monkime 資料夾，與資料檔同名）",
+        "- 符號與 emoji 名稱：Unicode CLDR（Unicode License v3）、GitHub gemoji（MIT）：symbols_unicode.LICENSE",
+        "- 顏文字：kaomoji-collection（kaomojiya.org，MIT）：symbols_kaomoji.LICENSE",
     ]
     for d in distributions(path=[str(site)]):
         m = d.metadata

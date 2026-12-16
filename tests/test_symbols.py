@@ -139,3 +139,40 @@ def test_categories_hard_switch(engine):
         s.type(k)
     s.open_candidates()
     assert "→" not in [c.text for c in s.candidates]
+
+
+def test_kaomoji_by_name():
+    """Kaomoji are typed by name like emoji (symbols_kaomoji.txt, scripts/build_kaomoji.py), counted apart from emoji and symbols."""
+    from monkime.learning import symbol_class
+
+    t = SymbolTable.load()
+    flip = t.symbols("翻桌", EARLY)
+    assert flip and all("┻" in s for s in flip[:3])
+    k = flip[0]
+    assert t.category[k] == "kaomoji" and symbol_class(k) == "kaomoji"
+    assert symbol_class("👍") == "emoji" and symbol_class("→") == "symbol"
+    # no Japanese in the generated table (the hand-written classics in symbols.txt may have it: ¯\_(ツ)_/¯)
+    import re
+
+    from monkime.symbols import HERE
+
+    kana = re.compile(r"[ぁ-ヿｦ-ﾟ]")
+    generated = SymbolTable.parse((HERE / "symbols_kaomoji.txt").read_text(encoding="utf-8"))
+    assert generated and not any(kana.search(sym) for sym, *_ in generated)
+    assert t.symbols("魔貫光殺砲", EARLY) and "ツ" in t.symbols("聳肩", EARLY)[2]
+
+
+def test_range_lists_symbols_named_by_it():
+    """A name that is not one word (翻桌) is reached by selecting it (Shift+arrows)."""
+    from monkime.dictionary import Dictionary
+    from monkime.engine import Engine
+    from monkime.reverse import sentence_to_units
+    from monkime.session import Session
+
+    d = Dictionary.load()
+    s = Session(Engine(d))
+    s.type("".join(k for _, k in sentence_to_units("翻桌", d)))
+    s.shrink()
+    s.shrink()
+    s.open_candidates()
+    assert any("┻" in c.text for c in s.candidates)

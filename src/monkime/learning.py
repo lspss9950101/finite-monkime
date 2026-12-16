@@ -201,7 +201,11 @@ class Decayed:
 
 
 def symbol_class(sym: str) -> str:
-    """Emoji or other symbols (→, °): the two habits are counted separately."""
+    """Kaomoji, emoji or other symbols (→, °): the habits are counted separately."""
+    from .symbols import KAOMOJI
+
+    if sym in KAOMOJI:
+        return "kaomoji"
     return "emoji" if "\ufe0f" in sym or any(ord(c) >= 0x1F000 for c in sym) else "symbol"
 
 
