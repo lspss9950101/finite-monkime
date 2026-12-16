@@ -66,7 +66,7 @@ def gradients(engine, keys: str, cand, prev: str | None) -> dict[str, float]:
         p = seg.text
     rr = engine.reranker
     if rr is not None:
-        out["rerank"] = -rr.weight * cand.rerank
+        out["rerank"] = -rr.weight * (cand.rerank or 0.0)
     return out
 
 
@@ -167,6 +167,10 @@ class OnlineWeights:
         rr = e.reranker
         n = max(rr.top_k if rr is not None else 0, 8)
         cands = e.convert(keys, n=n, prev=prev, **convert)
+        if any(c.rerank is not None for c in cands):
+            # Only the candidates close to the first are reranked (Reranker.margin): their costs carry −weight × score and the
+            # others' do not, so the two cannot be compared. Learn among the reranked ones
+            cands = [c for c in cands if c.rerank is not None]
         want = answer.replace(" ", "")
         label = next((i for i, c in enumerate(cands) if c.text.replace(" ", "") == want), -1)
         if label < 0 or len(cands) < 2:
