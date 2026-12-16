@@ -1113,7 +1113,7 @@ class Engine:
                     new_cost = cost + seg.cost
                     if scorer is not None or lm is not None or seg.text in PUNCT_FINALS:
                         p = chain[0].text if chain else prev
-                        ak = (p, seg.text, seg.kind, seg.typo)
+                        ak = (p, seg.text, seg.kind, seg.typo, seg.cost - seg.typo_cost, seg.typo_cost)  # see Seg.group in core/src/beam.rs
                         adj = adjust_memo.get(ak)
                         if adj is None:
                             adj = (scorer.adjust(p, seg) if scorer is not None else 0.0) + (

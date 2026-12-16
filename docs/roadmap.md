@@ -28,7 +28,35 @@
 - 重排模型變成只在 N-best 上算的特徵（乘權重加進分數），不再用「第一名 +4 以內」的門檻；扣分保留成計數特徵
 - 好處：權重可以用模擬資料對 N-best 學（條件似然或排序損失），取代手調常數
 - 步驟：(1) 盤點每項成本屬於哪層、哪種形式 (2) 只重構不改行為：權重填現在的常數，評測數字必須完全一樣（Rust core 要接受權重向量）
+  ——(1)(2) 完成，見下面
   (3) 學權重 (4) 階層 Dirichlet 取代專屬度 (5) 加強工作階段層。下面兩節等這個做完再接著做
+
+### (1)(2) 盤點與特徵拆解（features.py，2026-12-16，完成）
+`features.WEIGHTS` 列出每個權重住在哪（EngineConfig／TypoConfig／LMConfig／Reranker／LearnConfig 的欄位），`explain()` 把任一候選的成本
+拆成 {特徵: 值}，Σ 權重×值 == 引擎的成本（`tests/test_features.py`；另外掛在模擬上檢查每次 convert 的每個候選：
+乾淨、雜訊＋習慣＋自動校正倍率＋漏聲調、沒聲調、簡拼＋holdout 四組約兩萬個候選，全部相符，重排後的順序與成本也相符）。
+`set_weights()` 把權重寫回原處（打錯的成本烤在 TypoTable 裡，要重建）；Rust 每次呼叫都從設定讀 Params，所以不必改 Rust 介面。
+權重加 δ，候選成本剛好加 δ×特徵值（測試）。
+
+| 層 | 特徵（權重現值） | 形式 |
+|---|---|---|
+| 按鍵（channel） | toneless 2、order 0.5、order_split 4、typo_neighbor 4／fuzzy 2.5／delete 4.5／insert 4.5／swap 4／overwrite 2／overwrite_syllable 6／tone 3、typo_valid 4、typo_neutral 2.5、typo_untoned_drop 8、abbrev 3（每字）、en 2、en_split_case 0.5／known 3／upper_oov 5、en_hyphen 0.5、en_apostrophe 0.5、raw 25、literal 1、space 1、space_after_toneless 2、punct_half 3、punct_run 4／run_full 2／run_before_zh 10 | 計數；typo_* 的值是 typo_scale（TypoRate 的倍率），不是 1 |
+| 一般語言 | lex（詞頻 −log P，權重 1）、en_lex（英文 −log P，1）、en_upper 4、en_project 10、en_oov 14＋en_oov_char 2、en_dict 20、en_compound 3、lm_bigram 0.5、punct_final 1.5 | 機率；英文未知字是計數，五種情況取最小（分段線性） |
+| 使用者 | user_gain（1，裡面是貝氏 `_gain`：prior_words、prior_after、ctx_weight、term_prior、專屬度）、user_neg_uni 0.8／neg_bi 2.5、user_typo_habit（1，pattern／word／neg scale，上限 typo_cost）、user_punct_form 2、user_punct_bi 2 | 前者是比值；扣分是 log1p(次數) |
+| 這次轉換 | join 0.5（值 = −省下的成本）、avoid 6、rerank 0.3（只在 N-best 頭、第一名 +4 以內） | |
+| 合成（權重 1，還沒拆） | code（code.py／number.py 每種樣式的成本＋code_split 2、code_unknown_tail 6）、smart_punct（裡面用 punct_half_bonus 3、punct_pair_cost 6、punct_space_cost 4、literal−raw、全形 +1）、const（引號包英文 literal−0.5） | 規則 |
+
+盤點時發現、學權重（步驟 3）之前要知道的：
+- **修掉一個不一致**：解碼的調整快取原本以（前詞, 字, 種類, 打錯）為鍵，但 `_gain` 對字典沒有的詞（使用者新詞、英文）用
+  `seg.cost − typo_cost` 當一般機率，同一個詞有沒有打聲調成本不同，卻共用先算到的那一個值，候選成本跟走訪順序有關（雜訊模擬約千分之一的候選差 2）。
+  鍵加上 `cost − typo_cost` 與 `typo_cost`（core/src/beam.rs、engine.py 的 Python 版）。評測兩種模式、乾淨模擬 12 人×400 句完全一樣；
+  雜訊模擬第一次對一樣，動作 4.320625 → 4.320833（4800 句多 1 次）
+- 同一個原因：`_gain` 的一般機率混進了按鍵成本（沒聲調、簡拼、英文切換、接上前後文都會改它）。步驟 4 改成只用 lex／en_lex
+- 共用的權重：typo_valid 同時用在「打出來是合法音節的打錯」和聲調錯（聲調錯 =(tone + valid)×scale）；要分開學得先拆成兩個特徵
+- typo_scale 乘在所有打錯特徵上，是工作階段層的動態量（TypoRate）：在 log-linear 裡是交互作用，步驟 5 處理
+- 不是線性的地方：英文成本與打錯習慣取 min、LM 比值截在 [0, 8]、重排只在第一名 +4 以內與前 8 名。explain 回報實際走到的分支
+- 剪枝跟成本有關：每段的同音詞上限、beam、TypoTable 每種打法只留幾個。改權重會改候選集合，不只是分數，
+  所以學權重時 N-best 要用新權重重新產生（迭代），不能只在固定的 N-best 上算一次
 
 ## 錯誤訊號與修正模式（2026-12-16，還沒做）
 現有訊號與用途：

@@ -18,7 +18,8 @@ struct Seg<'py> {
     cost: f64,
     text: String,
     text_id: u32,
-    group: u32,     // index of (text, kind, correction): cache key for score adjustments
+    group: u32,     // index of (text, kind, correction, cost − typo_cost, typo_cost): cache key for score adjustments
+                    // (the user model reads the last two: the general probability of a word not in the dictionary, and the cap of a correction's offset)
     lm_kind: bool,  // zh or abbrev: the language model only looks at these two
     smart: bool,    // raw, and a character that smart punctuation may adjust
     finals: Option<String>, // sentence-final punctuation: which preceding final characters earn a bonus
@@ -89,7 +90,7 @@ pub fn beam_search<'py>(
 
     // segments: text index (cache key for the previous word) and (text, kind, correction) index
     let mut text_ids: HashMap<String, u32> = HashMap::new();
-    let mut groups: HashMap<(u32, String, String), u32> = HashMap::new();
+    let mut groups: HashMap<(u32, String, String, u64, u64), u32> = HashMap::new();
     let mut segs: Vec<Option<Vec<Seg<'py>>>> = Vec::with_capacity(size);
     for row in outs.iter() {
         if row.is_none() {
@@ -103,13 +104,16 @@ pub fn beam_search<'py>(
             let kind: String = obj.getattr("kind")?.extract()?;
             let typo = obj.getattr("typo")?;
             let typo_key = if typo.len()? == 0 { String::new() } else { typo.str()?.to_string() };
+            let cost: f64 = obj.getattr("cost")?.extract()?;
+            let typo_cost: f64 = obj.getattr("typo_cost")?.extract()?;
             let n = text_ids.len() as u32;
             let text_id = *text_ids.entry(text.clone()).or_insert(n);
             let n = groups.len() as u32;
-            let group = *groups.entry((text_id, kind.clone(), typo_key)).or_insert(n);
+            let group_key = (text_id, kind.clone(), typo_key, (cost - typo_cost).to_bits(), typo_cost.to_bits());
+            let group = *groups.entry(group_key).or_insert(n);
             v.push(Seg {
                 end: obj.getattr("end")?.extract()?,
-                cost: obj.getattr("cost")?.extract()?,
+                cost,
                 lm_kind: kind == "zh" || kind == "abbrev",
                 smart: kind == "raw" && smart_texts.contains(&text),
                 finals: finals.get(&text).cloned(),

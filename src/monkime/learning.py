@@ -439,6 +439,40 @@ class UserModel:
         bonus -= cfg.neg_uni_scale * math.log1p(self._effective(self.neg_uni, seg.text))
         return -bonus - typo
 
+    def adjust_parts(self, prev: str | None, seg: Segment) -> dict[str, float]:
+        """adjust() taken apart into features (features.py): adjust = sum(weight × value). user_gain and user_typo_habit have weight 1
+        (their parameters are inside them); the others are scaled by the LearnConfig field named in features.WEIGHTS."""
+        out: dict[str, float] = {}
+        cfg = self.config
+        if seg.kind in _SKIP_KINDS:
+            if seg.kind == "raw" and (self.punct.data or self.session_punct.get(self.session)):
+                form = punct_form(seg)
+                if form is not None:
+                    key, kind = form
+                    ctx = punct_context(prev)
+                    other = "full" if kind == "half" else "half"
+                    out["user_punct_form"] = -(math.log1p(self._punct_count((key, ctx, kind)))
+                                               - math.log1p(self._punct_count((key, ctx, other))))
+            if prev is not None and is_punct(seg) and self.bi.data.get((prev, seg.text)):
+                out["user_punct_bi"] = -math.log1p(self._effective(self.bi, (prev, seg.text)))
+            return out
+        t = seg.text
+        if seg.typo:
+            out["user_typo_habit"] = -self._typo_bonus(seg)
+        term = cfg.term_prior * self.relevance(t)[1] if t in self.term_sources and seg.kind != "en" else 0.0
+        if (
+            not term and not self.uni.data.get(t) and not self.neg_uni.data.get(t)
+            and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
+            and not (cfg.stm and (self.stm.has(self._stm_session(), "uni", t)
+                                  or (prev is not None and self.stm.has(self._stm_session(), "bi", (prev, t)))))
+        ):
+            return out
+        out["user_gain"] = -self._gain(prev, seg, term)
+        if prev is not None:
+            out["user_neg_bi"] = math.log1p(self._effective(self.neg_bi, (prev, seg.text)))
+        out["user_neg_uni"] = math.log1p(self._effective(self.neg_uni, seg.text))
+        return out
+
     def _stm_session(self) -> object:
         """Short-term memory is per session and scope, unless the simulation gives its own sessions (stm_session)."""
         return self.stm_session if self.stm_session is not None else (self.session, self.scope)
