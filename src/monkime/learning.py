@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .completion import CompletionModel
 from .online import OnlineWeights
 from .dictionary import Entry
 from .engine import Segment
@@ -318,6 +319,7 @@ class UserModel:
         self._undo: list = []  # what the last commit changed outside the count tables: functions that put it back
         # a few engine weights learned from each commit (online.py; used when attached to the engine, setting online_weights)
         self.online = OnlineWeights()
+        self.completion = CompletionModel()  # completion.py: which word each start of a word turned out to be
 
     # ---- Context ----
 
@@ -1001,6 +1003,7 @@ class UserModel:
             "spell_ignored": self.spell_ignored,
             "word_ask": self.word_ask,
             "online": self.online.dump(),
+            "completion": self.completion.dump(),
         }
 
     @classmethod
@@ -1027,6 +1030,7 @@ class UserModel:
         m.spell_ignored = dict(data.get("spell_ignored", {}))
         m.word_ask = dict(data.get("word_ask", {}))
         m.online = OnlineWeights.from_dump(data.get("online"))
+        m.completion = CompletionModel.from_dump(data.get("completion"))
         return m
 
     def save(self, path: str | Path) -> None:

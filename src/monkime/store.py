@@ -24,6 +24,7 @@ from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 
+from .completion import CompletionModel
 from .online import OnlineWeights
 from .learning import TABLE_NAMES, Decayed, Entry, LearnConfig, UserModel, _dec, _enc
 from .wordscore import WordScore
@@ -118,6 +119,7 @@ class UserStore:
         m.spell_ignored = dict(meta.get("spell_ignored", {}))
         m.word_ask = dict(meta.get("word_ask", {}))
         m.online = OnlineWeights.from_dump(meta.get("online"))
+        m.completion = CompletionModel.from_dump(meta.get("completion"))
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         return m
@@ -161,6 +163,7 @@ class UserStore:
                 "spell_ignored": m.spell_ignored,
                 "word_ask": m.word_ask,
                 "online": m.online.dump(),
+                "completion": m.completion.dump(),
             }
             db.executemany(
                 "INSERT OR REPLACE INTO meta VALUES (?, ?)",
