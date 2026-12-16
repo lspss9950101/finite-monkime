@@ -952,6 +952,43 @@ function bind() {
   $("#setup-skip").addEventListener("click", () => setupFinish(false));
   // typing status
   $("#stats-refresh").addEventListener("click", loadStats);
+  // export: numbers only, or with the examples the user kept in the preview
+  let exportProblems = [];
+  const renderExport = () => {
+    const list = $("#stats-export-list"), on = $("#stats-export-samples").checked;
+    list.hidden = !on;
+    list.innerHTML = exportProblems.length ? exportProblems.map((p, i) => `<div class="tr xrow"><span class="kind">${esc(p.name)}</span>
+      <div class="what">${problemText(p)}</div><span class="meta">×${p.count}</span><button class="btn ghost" data-drop="${i}">刪掉</button></div>`).join("")
+      : `<div class="empty">沒有例子。</div>`;
+  };
+  $("#stats-export").addEventListener("click", () => {
+    $("#stats-export-box").hidden = false; $("#stats-export-samples").checked = false; exportProblems = []; renderExport();
+  });
+  $("#stats-export-cancel").addEventListener("click", () => { $("#stats-export-box").hidden = true; });
+  $("#stats-export-samples").addEventListener("change", async e => {
+    if (e.target.checked) {
+      const r = await api.call("stats.problems", {limit: 500});
+      if (r.error) { toast(r.error, true); e.target.checked = false; return; }
+      exportProblems = r.result;
+    }
+    renderExport();
+  });
+  $("#stats-export-list").addEventListener("click", e => {
+    const b = e.target.closest("[data-drop]"); if (!b) return;
+    exportProblems.splice(+b.dataset.drop, 1); renderExport();
+  });
+  $("#stats-export-save").addEventListener("click", async () => {
+    const samples = $("#stats-export-samples").checked;
+    const p = await api.pick_file(true, `finite-monkime-打字狀況${samples ? "-含例子" : ""}.json`); if (!p) return;
+    // only the examples still in the list: everything else the backend has is dropped
+    const kept = new Set(exportProblems.map(x => x.kind + "\u0000" + x.sig));
+    const all = samples ? await api.call("stats.problems", {limit: 2000}) : {result: []};
+    const drop = (all.result || []).filter(x => !kept.has(x.kind + "\u0000" + x.sig)).map(x => [x.kind, x.sig]);
+    const r = await api.call("stats.export", {path: p, samples, drop});
+    if (r.error) { toast(r.error, true); return; }
+    toast(samples ? `已匯出到 ${p}（${r.result.problems} 個例子）` : "已匯出到 " + p);
+    $("#stats-export-box").hidden = true;
+  });
   $("#typing-log").addEventListener("change", e => { setTypingLog(e.target.checked); });
   $("#typing-ask").addEventListener("click", e => {
     const v = e.target.dataset.v; if (!v) return;

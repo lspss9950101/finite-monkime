@@ -2,6 +2,7 @@
 
     uv run python scripts/analyze_typing_log.py              # print the report
     uv run python scripts/analyze_typing_log.py --out r.md   # save to a file
+    uv run python scripts/analyze_typing_log.py --json x.json   # a file exported from the settings window's 打字狀況 page
 
 Report contents:
 - first-candidate direct commit rate per version, and corrections per sentence (compared before and after each version)
@@ -127,12 +128,46 @@ def report(log: TypingLog, top: int = 10) -> str:
     return "\n".join(out)
 
 
+class Exported:
+    """A file exported from the settings window (TypingLog.export), read like a TypingLog. Without samples there are no problems to list."""
+
+    def __init__(self, path: Path):
+        import json
+
+        self.data = json.loads(path.read_text(encoding="utf-8"))
+        if self.data.get("format") != "finite-monkime-typing-log":
+            sys.exit(f"{path} is not an exported typing log")
+
+    def summary(self, days: int = 30) -> dict:
+        return self.data["summary"]
+
+    def problems(self, limit: int = 2000, kind: str | None = None) -> list[dict]:
+        return [p for p in self.data.get("problems", []) if kind is None or p["kind"] == kind][:limit]
+
+    def close(self) -> None:
+        pass
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", type=Path, default=default_db())
     ap.add_argument("--top", type=int, default=10, help="how many to list per kind")
     ap.add_argument("--out", type=Path, help="save to a file (default: print)")
+    ap.add_argument("--json", type=Path, help="read a file exported from the settings window instead of the database")
     args = ap.parse_args()
+    if args.json:
+        log = Exported(args.json)
+        text = report(log, args.top)
+        kinds = log.data.get("problem_kinds", {})
+        if kinds and "problems" not in log.data:
+            text += "\n\n## Problems per kind (exported without examples)\n\n| kind | different | total |\n|---|---|---|\n"
+            text += "\n".join(f"| {v['name']} | {v['kinds']} | {v['total']} |" for v in sorted(kinds.values(), key=lambda v: -v["total"]))
+        if args.out:
+            args.out.write_text(text + "\n", encoding="utf-8")
+            print(f"Wrote {args.out}")
+        else:
+            print(text)
+        return
     if not args.db.exists():
         sys.exit(f"Cannot find {args.db}: the input method has not recorded anything yet, or 「記錄打字狀況」 is turned off in the settings")
     log = TypingLog(args.db)

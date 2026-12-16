@@ -257,7 +257,15 @@
     <!-- Typing status -->
     <section class="page" id="page-stats">
       <header class="head"><div><h1>打字狀況</h1><p class="lead">只記次數與出問題的那一小段，存在這台電腦。用來看改版後有沒有比較順，以及該先修什麼。</p></div>
-        <div class="actions"><button class="btn ghost" id="stats-refresh">重新整理</button></div></header>
+        <div class="actions"><button class="btn ghost" id="stats-refresh">重新整理</button><button class="btn ghost" id="stats-export">匯出…</button></div></header>
+      <div class="export-box" id="stats-export-box" hidden>
+        <div class="ask-box">
+          <div><b>匯出打字狀況</b><span>預設只有數字：每天的次數、各類問題的次數、提問的回答，不含任何打過的字</span></div>
+          <div class="actions"><button class="btn ghost" id="stats-export-cancel">取消</button><button class="btn primary" id="stats-export-save">存檔…</button></div>
+        </div>
+        <label class="check"><input type="checkbox" id="stats-export-samples"> 含出問題的例子（出錯那一小段的按鍵和前後幾個字，是你打過的字；存檔前可以逐筆刪掉）</label>
+        <div class="table" id="stats-export-list" hidden></div>
+      </div>
       <div class="rows">
         <div class="row">
           <div><b>記錄打字狀況</b><span>關掉後不再記錄；已經記的保留，可以在最下面清除</span></div>

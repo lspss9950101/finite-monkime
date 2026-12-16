@@ -163,6 +163,29 @@ def test_analyze_report(tmp_path):
     assert "ㄨˇ → ㄨㄛˇ" in text and "沒見過的打錯" in text and "`v1`" in text
 
 
+def test_export(tmp_path):
+    import json
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from analyze_typing_log import Exported, report
+
+    log = TypingLog(tmp_path / "t.sqlite", "v1")
+    log.add(Report(chars=2, keys=7, retypes=1, problems=[{"kind": "retype_unknown", "sig": "ㄨˇ→ㄨㄛˇ",
+                                                          "sample": {"typed": "ㄨˇ", "fixed": "ㄨㄛˇ", "final": "我"}}]))
+    log.add(Report(chars=2, keys=6, problems=[{"kind": "pick_far", "sig": "ㄕˋ→視", "sample": {"reading": "ㄕˋ", "final": "視", "rank": 11}}]))
+    # numbers only: nothing that was typed, not even the signatures
+    plain = log.export()
+    text = json.dumps(plain, ensure_ascii=False)
+    assert "problems" not in plain and plain["problem_kinds"]["retype_unknown"]["total"] == 1
+    assert not any(c in text for c in "ㄨ我視ㄕ")
+    # with examples, minus the one removed in the preview
+    full = log.export(samples=True, drop=[["pick_far", "ㄕˋ→視"]])
+    assert [p["sig"] for p in full["problems"]] == ["ㄨˇ→ㄨㄛˇ"]
+    path = tmp_path / "x.json"
+    path.write_text(json.dumps(full, ensure_ascii=False), encoding="utf-8")
+    assert "ㄨˇ → ㄨㄛˇ" in report(Exported(path))
+
+
 def test_version_tag():
     tag = version_tag(lm=True, rerank=False)
     assert tag.endswith("+lm") and len(tag.split("+")[0]) in (3, 7)

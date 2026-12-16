@@ -276,6 +276,9 @@ body.maxed .rz{display:none}
 .stat small{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
 .tr.vrow{grid-template-columns:minmax(0,1fr) auto auto auto}
 .tr.prow{grid-template-columns:auto minmax(0,1fr) auto}
+.tr.xrow{grid-template-columns:auto minmax(0,1fr) auto auto}
+.export-box .check{display:flex;gap:8px;align-items:center;margin:12px 2px;font-size:13px;color:var(--muted)}
+.export-box .table{max-height:320px;overflow:auto}
 .kind{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--tint);color:var(--accent);white-space:nowrap}
 .prow .what{overflow-wrap:anywhere}
 .prow .what small{color:var(--muted);margin-left:6px}

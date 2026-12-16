@@ -100,6 +100,8 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
 - 新手教學：17 關，可從任何一關開始，只記錄完成與否（不計時、不評分）。練習框有焦點時視窗通知後端（`practice`），
   而且那個視窗在最前面時，`Session.learning` 關閉：送出的字不學習、不計入打字狀況，重練時結果才會一樣。
   候選的位置會隨學過的內容改變，所以步驟寫「選字鍵」而不寫死數字。`tests/test_tutorial.py` 把每一關的按鍵實際打進輸入法檢查。
+- 打字狀況匯出（stats.export，TypingLog.export）：預設只有數字（每天×版本的次數、各類問題的次數、提問回答），連問題的簽名都不含；
+  勾「含例子」才列出問題與例子，存檔前可逐筆刪掉，只有留在清單裡的會寫出。`scripts/analyze_typing_log.py --json 檔案` 直接分析匯出的檔
 原生視窗：tkinter（Python 內建）＋ sv-ttk（Windows 11 外觀的小套件）。pywebview 要 pythonnet（3.13 相容性風險），PySide6 太大。
 
 - **開啟**：語言列圖示的選單「設定…」（PIME onMenu，後端用同一個 Python 另開行程，不擋住輸入法）；

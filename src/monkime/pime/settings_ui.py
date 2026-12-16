@@ -256,13 +256,13 @@ class JsApi:
     def errors(self) -> dict:
         return crashlog.recent_errors(log_dir())
 
-    def pick_file(self, save: bool) -> str | None:
+    def pick_file(self, save: bool, name: str = "finite-monkime-學習資料.json") -> str | None:
         import webview
 
         if self._window is None:
             return None
         if save:
-            got = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename="finite-monkime-學習資料.json",
+            got = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name,
                                                   file_types=("JSON (*.json)",))
         else:
             got = self._window.create_file_dialog(webview.FileDialog.OPEN,

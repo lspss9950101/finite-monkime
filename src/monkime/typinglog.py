@@ -244,6 +244,21 @@ class TypingLog:
                         "first_seen": first, "last_seen": last, "version": version, "sample": json.loads(sample or "{}")})
         return out
 
+    def export(self, samples: bool = False, drop: list | None = None) -> dict:
+        """For the settings window's export (and scripts/analyze_typing_log.py --json).
+        Without samples: numbers only (per day x version, per problem kind, answers); nothing that was typed, not even the signatures.
+        With samples: also every problem with its example, except the (kind, sig) pairs in drop (removed by the user in the preview)."""
+        self.flush()
+        out = {"format": "finite-monkime-typing-log", "format_version": 1, "version": self.version,
+               "exported": _dt.datetime.now().isoformat(timespec="seconds"), "summary": self.summary(days=365), "problem_kinds": {}}
+        if self._db is not None:
+            for kind, kinds, total in self._db.execute("SELECT kind, COUNT(*), SUM(count) FROM problems GROUP BY kind"):
+                out["problem_kinds"][kind] = {"name": KIND_NAMES.get(kind, kind), "kinds": kinds, "total": total}
+        if samples:
+            gone = {(k, s) for k, s in (drop or [])}
+            out["problems"] = [p for p in self.problems(limit=MAX_PROBLEMS) if (p["kind"], p["sig"]) not in gone]
+        return out
+
     def clear(self) -> None:
         with self._lock:
             self._daily.clear()

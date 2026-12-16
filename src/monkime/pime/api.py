@@ -49,6 +49,7 @@ it is not a defense against malicious programs under the same account (those cou
 | stats.summary | days? | typing statistics: per version, per day, the last 7 days and all time (first-candidate commit rate, corrections per sentence, ...) |
 | stats.problems | limit?, kind? | problems worth analyzing (identical problems merged and counted; highest counts first) |
 | stats.clear | confirm="clear" | clear typing records |
+| stats.export | path, samples?, drop? | write the typing log to a JSON file: numbers only, or with samples=true every problem with its example except those in drop ([[kind, sig], ...]) |
 """
 
 from __future__ import annotations
@@ -127,6 +128,7 @@ class Api:
             "stats.summary": self.stats_summary,
             "stats.problems": self.stats_problems,
             "stats.clear": self.stats_clear,
+            "stats.export": self.stats_export,
         }
 
     @property
@@ -607,6 +609,13 @@ class Api:
 
     def stats_problems(self, limit: int = 50, kind: str | None = None) -> list[dict]:
         return self.shared.typing_log.problems(limit=max(1, min(int(limit), 500)), kind=kind)
+
+    def stats_export(self, path: str, samples: bool = False, drop: list | None = None) -> dict:
+        import json
+
+        data = self.shared.typing_log.export(samples=bool(samples), drop=drop)
+        Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"path": path, "problems": len(data.get("problems", []))}
 
     def stats_clear(self, confirm: str = "") -> dict:
         if confirm != "clear":
