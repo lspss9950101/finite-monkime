@@ -178,6 +178,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
         # composition-area line: 0 none, 1 solid, 2 dotted, 3 dashed, 4 wavy
         "compLineStyle": 3, "compLineBold": False, "targetLineStyle": 1, "targetLineBold": True,
         "ghostLineStyle": 0,
+        "ghostDebug": 0,  # tests of the ghost (DLL): 1 normal composition attribute, 2 caret after it, 3 both
     }
 
 
@@ -208,7 +209,7 @@ def bad_style(style: dict) -> list[str]:
                 bad.append(k)
                 continue
             for c in d.keys() & v.keys():
-                nullable = c.startswith(("comp", "target"))
+                nullable = c.startswith(("comp", "target", "ghost"))
                 if not (isinstance(v[c], str) and _COLOR.match(v[c])) and not (nullable and v[c] is None):
                     bad.append(f"{k}.{c}")
         elif k == "theme":
