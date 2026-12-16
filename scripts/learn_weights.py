@@ -1,4 +1,4 @@
-"""Learn the engine's weights from the Bahamut simulation (DESIGN.md, "統一成 log-linear", step 3). For development only.
+"""Learn the engine's weights from the Bahamut simulation (docs/roadmap.md, "統一成 log-linear", step 3). For development only.
 
     uv run python scripts/learn_weights.py collect --out w0.npz [--weights w.json] [--per-user 400] [--jobs 14]
     uv run python scripts/learn_weights.py fit w0.npz [w1.npz ...] --out w1.json [--l2 0.01]

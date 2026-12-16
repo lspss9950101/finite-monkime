@@ -1,5 +1,5 @@
 """Run the simulation in one process and check that features.explain gives back the cost of every candidate of a sample of
-convert() calls, and that the reranked order matches (DESIGN.md, 「(1)(2) 盤點與特徵拆解」).
+convert() calls, and that the reranked order matches (docs/roadmap.md, 「(1)(2) 盤點與特徵拆解」).
 
     uv run python scripts/check_features_sim.py 0.15 --users 6 --per-user 300 --jobs 1 --noise 0.1 --habits 2 --adapt
 
