@@ -467,6 +467,8 @@ class Server:
         try:
             msg = json.loads(text)
             method = msg.get("method")
+            if msg.get("ghostNote"):  # finite-monkime DLL: how drawing the completion after the caret went (diagnostics)
+                log.info("Ghost, client %s (%s): %s", client_id, winctx.foreground_app(), str(msg.pop("ghostNote"))[:600])
             if method == "close":
                 self._owed.pop(client_id, None)
                 if self.focus is self.clients.pop(client_id, None):

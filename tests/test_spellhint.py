@@ -323,3 +323,17 @@ def test_ghost_feature_from_init(engine, tmp_path):
     server.handle_line("old|" + json.dumps({"method": "init", "id": "x"}))
     server.handle_line("new|" + json.dumps({"method": "init", "id": "x", "features": ["ghost"]}))
     assert not server.clients["old"].ghost and server.clients["new"].ghost
+
+
+def test_ghost_note_is_logged(engine, caplog):
+    import json
+    import logging
+
+    from monkime.learning import UserModel
+    from monkime.pime.server import Server, Shared
+
+    server = Server(Shared(engine, UserModel(), None))
+    server.handle_line("c|" + json.dumps({"method": "init", "id": "x", "features": ["ghost"]}))
+    with caplog.at_level(logging.INFO):
+        out = server.handle_line("c|" + json.dumps({"method": "filterKeyDown", "seqNum": 1, "ghostNote": "en: shown len=3 code=0", **char_ev("a")}))
+    assert "en: shown len=3 code=0" in caplog.text and json.loads(out.split("|", 2)[2])["success"]
