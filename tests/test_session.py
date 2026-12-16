@@ -581,9 +581,9 @@ def test_single_char_typo_candidates(engine):
     s.cursor = 0
     s.open_candidates()
     assert any(_cand_label(c, engine, "reading") == "我向（ㄨㄛˇㄒㄧㄤˋ）" for c in s.candidates)
-    # the other ways to mark them (setting typo_mark): ⁺ after the word, or nothing (dim is only a color)
+    # the other ways to mark them (setting typo_mark): ⁺ after the word, or nothing (shade is only a background)
     assert any(_cand_label(c, engine, "plus") == "我向⁺" for c in s.candidates)
-    assert any(_cand_label(c, engine, "dim") == "我向" and c.typo for c in s.candidates)
+    assert any(_cand_label(c, engine, "shade") == "我向" and c.typo for c in s.candidates)
 
 
 # ---- Learning words that are not in the dictionary (改完) ----

@@ -6,7 +6,7 @@ Applies the changes in frontend/pime/patches/ to the official PIME source (PIME_
 - candidate and message windows restyled for Windows 11 (rounded corners, follow the system light/dark theme, theme color #279165, no flicker)
 - pick keys draw only digits (not "1."); when all of them are blank, no pick-key column is kept (raw input)
 - composition area: unconfirmed characters get a light theme-color background, and the current segment a theme-color background (set by the backend's compositionHighlight: [start, end]); spacing between the candidate window and the text
-- candidates listed in the reply's candidateDimmed are drawn in the secondary text color (corrected candidates)
+- candidates listed in the reply's candidateShaded are drawn on a faint background (window background with a little of the text color) (corrected candidates)
 - CMake gets PIME_DLL_ONLY: builds only the DLL, no Rust needed
 
 Requires Visual Studio 2022 or later (C++ desktop development) and the Windows SDK. Output build/pime-dll/{x64,x86}/PIMETextService.dll,

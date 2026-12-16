@@ -1,5 +1,5 @@
 diff --git a/src/CandidateWindow.cpp b/src/CandidateWindow.cpp
-index db2898c..aa738f0 100644
+index db2898c..fe80eed 100644
 --- a/src/CandidateWindow.cpp
 +++ b/src/CandidateWindow.cpp
 @@ -189,119 +189,84 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp , LPARAM lp) {
@@ -182,11 +182,11 @@ index db2898c..aa738f0 100644
  void CandidateWindow::clear() {
      items_.clear();
      selKeys_.clear();
-+    dimmed_.clear();
++    shaded_.clear();
      currentSel_ = 0;
      hasResult_ = false;
  }
-@@ -375,42 +341,41 @@ void CandidateWindow::setUseCursor(bool use) {
+@@ -375,42 +341,51 @@ void CandidateWindow::setUseCursor(bool use) {
  }
  
  void CandidateWindow::paintItem(HDC hDC, int i,  int x, int y) {
@@ -206,15 +206,16 @@ index db2898c..aa738f0 100644
 +    ImeTheme theme = CurrentImeTheme();
 +    RECT box = { x, y, x + selKeyWidth_ + textWidth_ + padX_ * 2, y + itemHeight_ };
 +    const ImeStyle& style = GetImeStyle();
-+    if (useCursor_ && i == currentSel_) {
-+        if (style.hiliteFill)
-+            FillRoundRect(hDC, box, ScaleForDC(hDC, style.radius), theme.hilite);
-+        if (style.hiliteBar && style.barWidth > 0) {
-+            const int barW = (std::max)(1, ScaleForDC(hDC, style.barWidth));
-+            const int barH = (std::max)(1, itemHeight_ * style.barHeightPct / 100);
-+            RECT bar = { box.left, box.top + (itemHeight_ - barH) / 2, box.left + barW, box.top + (itemHeight_ + barH) / 2 };
-+            FillRoundRect(hDC, bar, barW / 2, theme.accent);
-+        }
++    const bool shade = static_cast<size_t>(i) < shaded_.size() && shaded_[i];
++    if (shade && !(useCursor_ && i == currentSel_)) {
++        // finite-monkime: corrected candidates get a faint background: the window background with a little of the text color
++        const int a = 20;  // of 256
++        auto mix = [a](COLORREF bg, COLORREF fg, int shift) {
++            const int b = (bg >> shift) & 0xFF, f = (fg >> shift) & 0xFF;
++            return (COLORREF)(((b * (256 - a) + f * a) >> 8) << shift);
++        };
++        const COLORREF tint = mix(theme.bg, theme.text, 0) | mix(theme.bg, theme.text, 8) | mix(theme.bg, theme.text, 16);
++        FillRoundRect(hDC, box, ScaleForDC(hDC, style.radius), tint);
      }
 -
 -    // paint the candidate string
@@ -229,16 +230,25 @@ index db2898c..aa738f0 100644
 -        int width = textRect.right - left;
 -        int height = itemHeight_;
 -        ::BitBlt(hDC, left, top, width, itemHeight_, hDC, left, top, NOTSRCCOPY);
++    if (useCursor_ && i == currentSel_) {
++        if (style.hiliteFill)
++            FillRoundRect(hDC, box, ScaleForDC(hDC, style.radius), theme.hilite);
++        if (style.hiliteBar && style.barWidth > 0) {
++            const int barW = (std::max)(1, ScaleForDC(hDC, style.barWidth));
++            const int barH = (std::max)(1, itemHeight_ * style.barHeightPct / 100);
++            RECT bar = { box.left, box.top + (itemHeight_ - barH) / 2, box.left + barW, box.top + (itemHeight_ + barH) / 2 };
++            FillRoundRect(hDC, bar, barW / 2, theme.accent);
++        }
+     }
 +    int tx = box.left + padX_;
 +    const int ty = box.top + padY_;
 +    if (selKeyWidth_ > 0 && static_cast<size_t>(i) < selKeys_.size() && selKeys_[i] != L' ') {
 +        ::SetTextColor(hDC, theme.subtext);
 +        ::TextOutW(hDC, tx, ty, &selKeys_[i], 1);
-     }
++    }
 +    tx += selKeyWidth_;
 +    wstring& item = items_.at(i);
-+    const bool dim = static_cast<size_t>(i) < dimmed_.size() && dimmed_[i];
-+    ::SetTextColor(hDC, dim ? theme.subtext : theme.text);
++    ::SetTextColor(hDC, theme.text);
 +    ::TextOutW(hDC, tx, ty, item.c_str(), item.length());
  }
  
@@ -258,16 +268,16 @@ index db2898c..aa738f0 100644
  }
  
 diff --git a/src/CandidateWindow.h b/src/CandidateWindow.h
-index 2ea3635..37055aa 100644
+index 2ea3635..dab07b4 100644
 --- a/src/CandidateWindow.h
 +++ b/src/CandidateWindow.h
 @@ -65,6 +65,11 @@ public:
          refresh();
      }
  
-+    // finite-monkime: items drawn in the secondary text color (corrected candidates); one flag per item, missing = normal
-+    void setDimmed(std::vector<bool> dimmed) {
-+        dimmed_ = std::move(dimmed);
++    // finite-monkime: items drawn on a faint background (corrected candidates); one flag per item, missing = normal
++    void setShaded(std::vector<bool> shaded) {
++        shaded_ = std::move(shaded);
 +    }
 +
      void add(std::wstring item, wchar_t selKey) {
@@ -277,7 +287,7 @@ index 2ea3635..37055aa 100644
      int rowSpacing_;
      std::vector<wchar_t> selKeys_;
      std::vector<std::wstring> items_;
-+    std::vector<bool> dimmed_; // finite-monkime: see setDimmed
++    std::vector<bool> shaded_; // finite-monkime: see setShaded
      int currentSel_;
      bool hasResult_;
      bool useCursor_;

@@ -590,21 +590,21 @@ def test_the_table_keeps_the_highlight_of_the_page(svc):
     assert r["candidateList"][r["candidateCursor"]] == want
 
 
-def test_corrected_candidates_are_dimmed(svc):
-    """typo_mark "dim" (default): corrected candidates are sent as dimmed (the DLL draws them in the secondary text color) and keep
+def test_corrected_candidates_are_shaded(svc):
+    """typo_mark "shade" (default): corrected candidates are sent as shaded (the DLL draws them on a faint background) and keep
     their plain text, so the list stays narrow; in the expanded table the flags follow the cells."""
     type_keys(svc, "5k4ru8")  # 這家: many corrections
     _, r = press(svc, ev(VK_DOWN))
-    items, dim = r["candidateList"], r["candidateDimmed"]
-    assert len(dim) == len(items) and any(dim) and not all(dim)
+    items, shade = r["candidateList"], r["candidateShaded"]
+    assert len(shade) == len(items) and any(shade) and not all(shade)
     assert not any("（" in x for x in items)
     _, r = press(svc, ev(VK_RIGHT))
     cols = r["customizeUI"]["candPerRow"]
-    assert len(r["candidateDimmed"]) == len(r["candidateList"]) and r["candidateDimmed"][::cols][: len(dim)] == dim
+    assert len(r["candidateShaded"]) == len(r["candidateList"]) and r["candidateShaded"][::cols][: len(shade)] == shade
 
 
 def test_typo_mark_plus(svc):
     svc.cfg.typo_mark = "plus"
     type_keys(svc, "5k4ru8")
     _, r = press(svc, ev(VK_DOWN))
-    assert r["candidateDimmed"] == [] and any(x.endswith("⁺") for x in r["candidateList"])
+    assert r["candidateShaded"] == [] and any(x.endswith("⁺") for x in r["candidateList"])
