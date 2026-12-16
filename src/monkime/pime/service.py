@@ -84,8 +84,9 @@ MENU_PAGES = {ID_SETTINGS: "", ID_TUTORIAL: "tutorial", ID_KEYS: "keys"}
 # Punctuation: these three keys (not Shift-pressed, and not Bopomofo keys) also start composing. The keys go into the composition area as-is; the engine decides from the preceding text whether it becomes 「」、
 # or stays half-width (arr[0], don't; engine.FULL_PUNCT).
 # Symbols typed with Shift held are output as-is (half-width), like uppercase English; punctuation that must be full-width uses Ctrl+key (CTRL_PUNCT)
-# Expanded candidate list (→ while it is open, #4): a table with as many columns as selection keys (normally 9) and GRID_ROWS rows
-GRID_ROWS = 6
+# Expanded candidate list (→ while it is open, #4): columns of as many candidates as selection keys (normally 9), GRID_COLS of them side by
+# side. Page n of the one-column list is column n of the table, so the highlight stays where it was
+GRID_COLS = 6
 PUNCT = frozenset("[]'")
 
 
@@ -573,30 +574,30 @@ class MonkimeService:
         sel = self.cfg.sel_keys
         ch = ev.char
         if ch and ch in sel and not ev.ctrl:
-            i = self._row_start() + sel.index(ch) if self.expanded else self.page * PAGE_SIZE + sel.index(ch)
+            i = self._col_start() + sel.index(ch) if self.expanded else self.page * PAGE_SIZE + sel.index(ch)
             if i < len(cands):
                 s.select(i)
                 self.page = 0
             return True
         action = self.keymap.match("cand", ev)
         size = self._page_size()
-        step = self._cols() if self.expanded else 1  # expanded: ↑↓ go by row
+        rows = self._rows()
         if action == "cand_left" and not self.expanded:
             action = "page_prev"
         if action == "cand_next":
-            s.highlight = min(s.highlight + step, len(cands) - 1)
+            s.highlight = min(s.highlight + 1, len(cands) - 1)
         elif action == "cand_prev":
-            s.highlight = max(s.highlight - step, 0) if s.highlight >= step or not self.expanded else s.highlight
+            s.highlight = max(s.highlight - 1, 0)
         elif action == "cand_right":
             if not self.expanded:
-                self.expanded = True  # #4: the list becomes a table, one column per selection key
-            elif s.highlight + 1 < len(cands):
-                s.highlight += 1
+                self.expanded = True  # #4: the list becomes a table of columns
+            elif self._col_start() + rows < len(cands):
+                s.highlight = min(s.highlight + rows, len(cands) - 1)
         elif action == "cand_left":
-            if s.highlight % self._cols() == 0:
-                self.expanded = False  # at the left edge: back to one column
+            if s.highlight < rows:
+                self.expanded = False  # in the first column: back to one column
             else:
-                s.highlight -= 1
+                s.highlight -= rows
         elif action == "page_next":
             if (self.page + 1) * size < len(cands):
                 self.page += 1
@@ -850,14 +851,14 @@ class MonkimeService:
         self.page = max(index, 0) // self._page_size()
 
     def _page_size(self) -> int:
-        return self._cols() * GRID_ROWS if self.expanded else PAGE_SIZE
+        return self._rows() * GRID_COLS if self.expanded else PAGE_SIZE
 
-    def _cols(self) -> int:
+    def _rows(self) -> int:
         return max(1, len(self.cfg.sel_keys))
 
-    def _row_start(self) -> int:
-        """Expanded: the index of the first candidate in the highlighted row (the selection keys pick in this row)."""
-        return self.s.highlight - self.s.highlight % self._cols()
+    def _col_start(self) -> int:
+        """Expanded: the index of the first candidate in the highlighted column (the selection keys pick in this column)."""
+        return self.s.highlight - self.s.highlight % self._rows()
 
     # ---- replies: the full composition state is sent every time ----
 
@@ -901,18 +902,21 @@ class MonkimeService:
         if s.candidates:
             size = self._page_size()
             self._set_page_for(s.highlight)
-            if self.expanded:  # a table: only the highlighted row gets selection-key labels (blank labels are not drawn)
-                row = self._row_start() - self.page * size
-                self._window_mode(" " * row + self.cfg.sel_keys, cursor=True, per_row=self._cols())
-                self._window = "grid"
+            if self.expanded:
+                self._window = "grid"  # the selection keys and per_row are sent below, with the table
             elif self._window != "cands":
                 self._window_mode(self.cfg.sel_keys, cursor=True, per_row=1)
                 self._window = "cands"
             page = s.candidates[self.page * size : (self.page + 1) * size]
             # only mark corrected segments when some typed characters are present (if the whole page is corrections, marking them is just noise)
             mark = any(c.kind == "zh" and not c.typo for c in s.candidates)
-            self._reply["candidateList"] = [_cand_label(c, s.engine) if mark else c.text for c in page]
-            self._reply["candidateCursor"] = max(0, s.highlight - self.page * size)
+            items = [_cand_label(c, s.engine) if mark else c.text for c in page]
+            at = max(0, s.highlight - self.page * size)
+            if self.expanded:
+                items, labels, at, cols = self._table(items, at)
+                self._window_mode(labels, cursor=True, per_row=cols)
+            self._reply["candidateList"] = items
+            self._reply["candidateCursor"] = at
             self._reply["showCandidates"] = True
         elif self.cfg.show_reading:
             reading = self.reading()
@@ -926,6 +930,22 @@ class MonkimeService:
             self._reply["showCandidates"] = False
             self._window = ""
         return ret
+
+    def _table(self, items: list[str], at: int) -> tuple[list[str], str, int, int]:
+        """Expanded list: the page goes down the columns, but the window lays items out row by row (candPerRow), so reorder them. Only
+        the highlighted column gets selection-key labels; the rest are blank (not drawn). PIME shows only as many items as there are
+        labels, so the label string covers every cell. Returns (cells, labels, cursor cell, columns)."""
+        rows, sel = self._rows(), self.cfg.sel_keys
+        cols = max(1, -(-len(items) // rows))
+        rows_used = min(rows, len(items))
+        hc, hr = divmod(at, rows)
+        cells, labels = [], []
+        for r in range(rows_used):
+            for c in range(cols):
+                k = c * rows + r
+                cells.append(items[k] if k < len(items) else "")
+                labels.append(sel[r] if c == hc and k < len(items) else " ")
+        return cells, "".join(labels), hr * cols + hc, cols
 
     def _window_mode(self, sel_keys: str, cursor: bool, per_row: int = 1) -> None:
         self._reply["setSelKeys"] = sel_keys

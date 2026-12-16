@@ -8,6 +8,8 @@ from monkime import Dictionary, Engine, EnglishLexicon
 from monkime.learning import UserModel
 from monkime.store import UserStore
 from monkime.pime.keys import (
+    VK_NEXT,
+    VK_PRIOR,
     VK_BACK,
     VK_CONTROL,
     VK_DOWN,
@@ -538,31 +540,51 @@ def test_down_after_picking_moves_to_the_next_word(svc):
     assert r["showCandidates"] and r["candidateList"][0].split("（")[0] == "家電"
 
 
-def test_right_expands_the_candidate_list_into_a_table(svc):
-    """#4: → in the candidate list shows it as a table, one column per selection key; arrows move in it, the selection keys pick in the
-    highlighted row, ← at the left edge goes back to one column."""
+
+def _column(r, c):
+    """Column c of the table shown in reply r (cells are row by row)."""
+    cols = r["customizeUI"]["candPerRow"]
+    return [x for x in r["candidateList"][c::cols] if x]
+
+
+def test_right_expands_the_candidate_list_into_columns(svc):
+    """#4: → in the candidate list shows columns of 9 side by side: page n of the list is column n. The selection keys label (and
+    pick in) the highlighted column; ↑↓ move in it, ←→ between columns, ← in the first column goes back to one column."""
     type_keys(svc, "g4")  # ㄕˋ: many candidates
     _, r = press(svc, ev(VK_DOWN))
-    one = r["candidateList"]
-    assert len(one) == 9 and r["customizeUI"]["candPerRow"] == 1
+    first = r["candidateList"]
+    assert len(first) == 9 and r["customizeUI"]["candPerRow"] == 1
+    press(svc, ev(VK_NEXT))
+    press(svc, ev(VK_PRIOR))  # PageDown / PageUp page through
     _, r = press(svc, ev(VK_RIGHT))
-    table = r["candidateList"]
-    assert r["customizeUI"]["candPerRow"] == 9 and len(table) > 9 and table[:9] == one
-    assert r["setSelKeys"] == "123456789" and r["candidateCursor"] == 0
-    press(svc, ev(VK_DOWN))  # next row
-    _, r = press(svc, ev(VK_RIGHT))
-    assert r["candidateCursor"] == 10 and r["setSelKeys"] == " " * 9 + "123456789"
-    want = table[11]
-    _, r = press(svc, char_ev("3"))  # the third one of this row
-    assert r["compositionString"] == want.split("（")[0] and r.get("customizeUI", {}).get("candPerRow", 1) == 1
+    cols = r["customizeUI"]["candPerRow"]
+    assert cols > 1 and len(r["candidateList"]) == 9 * cols  # every cell is shown (PIME shows as many as there are labels)
+    assert _column(r, 0) == first and r["candidateCursor"] == 0
+    assert r["setSelKeys"][::cols] == "123456789" and r["setSelKeys"].count(" ") == 9 * cols - 9
+    press(svc, ev(VK_DOWN))
+    _, r = press(svc, ev(VK_RIGHT))  # second column, second row
+    assert r["candidateCursor"] == cols + 1 and r["setSelKeys"][1::cols] == "123456789"
+    want = _column(r, 1)[2]
+    _, r = press(svc, char_ev("3"))  # the third one of this column
+    assert r["compositionString"] == want.split("（")[0]
 
 
-def test_left_at_the_edge_of_the_table_goes_back_to_one_column(svc):
+def test_left_in_the_first_column_goes_back_to_one_column(svc):
     type_keys(svc, "g4")
     press(svc, ev(VK_DOWN))
     press(svc, ev(VK_RIGHT))
-    press(svc, ev(VK_RIGHT))  # second column
+    press(svc, ev(VK_RIGHT))  # second column = the second page
     _, r = press(svc, ev(VK_LEFT))
-    assert r["candidateCursor"] == 0 and r["customizeUI"]["candPerRow"] == 9
+    assert r["candidateCursor"] == 0 and r["customizeUI"]["candPerRow"] > 1
     _, r = press(svc, ev(VK_LEFT))
     assert r["customizeUI"]["candPerRow"] == 1 and len(r["candidateList"]) == 9 and r["setSelKeys"] == "123456789"
+
+
+def test_the_table_keeps_the_highlight_of_the_page(svc):
+    type_keys(svc, "g4")
+    press(svc, ev(VK_DOWN))
+    press(svc, ev(VK_NEXT))  # page 2
+    _, r = press(svc, ev(VK_DOWN))  # its second item
+    want = r["candidateList"][r["candidateCursor"]]
+    _, r = press(svc, ev(VK_RIGHT))
+    assert r["candidateList"][r["candidateCursor"]] == want
