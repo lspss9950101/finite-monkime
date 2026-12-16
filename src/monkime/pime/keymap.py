@@ -77,8 +77,10 @@ ACTIONS: tuple[Action, ...] = (
     Action("cand_forget", "cand", "忘記反白的詞", ("Ctrl+Delete",)),
     Action("cand_close", "cand", "關閉候選", ("Esc", "Backspace")),
     Action("pick_hold", "pick", "按住選字", ("Alt",), "按住時用方向鍵或選字鍵挑，放開就選定；可關閉"),
-    Action("pick_next", "pick", "按住選字：下一個", ("Down", "Right")),
-    Action("pick_prev", "pick", "按住選字：上一個", ("Up", "Left")),
+    Action("pick_next", "pick", "按住選字：下一個", ("Down",)),
+    Action("pick_prev", "pick", "按住選字：上一個", ("Up",)),
+    Action("pick_right", "pick", "按住選字：展開／往右", ("Right",), "沒展開時展開成多欄；展開後往右一欄"),
+    Action("pick_left", "pick", "按住選字：往左", ("Left",), "展開後往左一欄，第一欄再按就收回"),
     Action("pick_cancel", "pick", "按住選字：取消", ("Esc",)),
 )
 BY_ID = {a.id: a for a in ACTIONS}

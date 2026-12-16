@@ -633,12 +633,26 @@ class MonkimeService:
         sel = self.cfg.sel_keys
         ch = chr(k) if 0x30 <= k <= 0x39 or 0x41 <= k <= 0x5A else ""  # while Alt is held, charCode is often 0, so use the key code
         action = self.keymap.match("pick", ev, ignore_alt=True)
+        rows, n = self._rows(), len(s.candidates or ())
         if ch and ch.lower() in sel.lower() and action is None:
-            s.pick_to(self.page * PAGE_SIZE + sel.lower().index(ch.lower()))
+            base = self._col_start() if self.expanded else self.page * PAGE_SIZE
+            s.pick_to(base + sel.lower().index(ch.lower()))
         elif action == "pick_next":
             s.pick_move(1)
         elif action == "pick_prev":
             s.pick_move(-1)
+        elif action == "pick_right":  # like → in the candidate list (#4): expand, then the next column
+            if not self.expanded:
+                self.expanded = True
+            elif self._col_start() + rows < n:
+                s.pick_move(min(rows, n - 1 - s.highlight))
+        elif action == "pick_left":
+            if not self.expanded:
+                s.pick_move(-1)
+            elif s.highlight < rows:
+                self.expanded = False
+            else:
+                s.pick_move(-rows)
         elif action == "pick_cancel":
             s.pick_cancel()
         self._set_page_for(s.highlight)

@@ -608,3 +608,26 @@ def test_typo_mark_plus(svc):
     type_keys(svc, "5k4ru8")
     _, r = press(svc, ev(VK_DOWN))
     assert r["candidateShaded"] == [] and any(x.endswith("⁺") for x in r["candidateList"])
+
+
+def test_alt_hold_pick_expands_like_the_list(svc):
+    """#4: while Alt is held, → expands the list into columns and moves between them, as in the candidate list; release picks."""
+    type_keys(svc, "g4")
+    press(svc, ev(VK_MENU, down=(VK_MENU,)))
+    _, r = press(svc, ev(VK_RIGHT, down=(VK_MENU,)))
+    cols = r["customizeUI"]["candPerRow"]
+    assert cols > 1 and r["candidateCursor"] == 0
+    _, r = press(svc, ev(VK_RIGHT, down=(VK_MENU,)))  # the second column
+    assert r["candidateCursor"] == 1 and r["setSelKeys"][1::cols] == "123456789"
+    _, r = press(svc, ev(VK_DOWN, down=(VK_MENU,)))
+    want = r["candidateList"][r["candidateCursor"]]
+    _, r = press(svc, ev(VK_MENU), up=True)  # released: picked
+    assert r["compositionString"] == want.split("⁺")[0] and r.get("customizeUI", {}).get("candPerRow", 1) == 1
+
+
+def test_alt_hold_pick_left_collapses(svc):
+    type_keys(svc, "g4")
+    press(svc, ev(VK_MENU, down=(VK_MENU,)))
+    press(svc, ev(VK_RIGHT, down=(VK_MENU,)))
+    _, r = press(svc, ev(VK_LEFT, down=(VK_MENU,)))  # in the first column: back to one column
+    assert r["customizeUI"]["candPerRow"] == 1 and len(r["candidateList"]) == 9
