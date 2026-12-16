@@ -25,6 +25,7 @@ from .learning import UserModel
 from .spacing import SpacingPolicy, render
 from .typinglog import Report
 
+BEFORE = 24  # document text before the composition handed to the engine (Chinese words use up to 3 characters, English parts of a word up to 24)
 log = logging.getLogger("monkime.session")
 PAGE_SIZE = 9
 _SESSION_IDS = itertools.count(1)
@@ -138,7 +139,7 @@ class Session:
         if self._best is None:
             self._best = self.engine.convert(
                 self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context,
-                context=self.context_text, before=self.context_text[-3:] if self.adjacent else "",
+                context=self.context_text, before=self.context_text[-BEFORE:] if self.adjacent else "",
                 after=self.after_text, avoid=self._avoid(),
             )[0]
         return self._best
@@ -606,7 +607,7 @@ class Session:
         def cost(constraints: list[Constraint]) -> float:
             found = self.engine.convert(
                 self.keys, n=1, constraints=constraints, scorer=self.user, prev=self.prev_context,
-                before=self.context_text[-3:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+                before=self.context_text[-BEFORE:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
             )
             return found[0].cost if found else math.inf
 

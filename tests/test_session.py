@@ -852,3 +852,34 @@ def test_down_right_after_a_pick_goes_on_to_the_next_word(engine):
     s.caret_right()
     s.open_candidates()
     assert s.current_segment().text == "這"
+
+
+def _around(engine, before, after, keys):
+    s = Session(engine)
+    s.set_surroundings(before, after)
+    for k in keys:
+        s.type(k)
+    return s.text
+
+
+@pytest.mark.parametrize("before,after,keys,want", [
+    ("I like appl", "", "e", "e"),  # appl + e = apple
+    ("he", "lo world", "l", "l"),  # he + l + lo = hello
+    ("pyth", "n", "o", "o"),
+    ("我在用 githu", "", "b", "b"),
+])
+def test_a_letter_typed_into_an_english_word_stays_english(engine, before, after, keys, want):
+    """#12: the letters around the composition in the document are taken in: when they and the typed letter form a known word,
+    the letter stays English."""
+    assert _around(engine, before, after, keys) == want
+
+
+@pytest.mark.parametrize("before,keys", [
+    ("", "e"),  # nothing around: as before
+    ("hello", "e"),  # hello + e is not a word
+    ("今天", "e"),
+    ("the", "y4"),  # a whole syllable with its tone, right after an English word: Chinese as before
+    ("in", "g4"),
+])
+def test_english_around_changes_nothing_when_no_word_is_formed(engine, before, keys):
+    assert _around(engine, before, "", keys) == _around(engine, "", "", keys)

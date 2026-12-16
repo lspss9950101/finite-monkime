@@ -81,6 +81,8 @@ class Scorer(Protocol):
 # Sentence-final punctuation and the particles that often come right before it (built-in prior; the user model learns personal collocations separately).
 # Punctuation only appears after a word, so putting the bonus on the punctuation segment amounts to "if ？ follows, look back and prefer 嗎"
 _HAN_ONLY = re.compile(r"^[一-鿿]+$")
+_LETTERS_END = re.compile(r"[A-Za-z]{1,24}$")  # the English letters right before the composition (part of a word)
+_LETTERS_START = re.compile(r"^[A-Za-z]{1,24}")
 
 PUNCT_FINALS = {
     "？": set("嗎呢麼么啥誰哪何"),
@@ -118,6 +120,7 @@ class EngineConfig:
     toneless_penalty: float = 2.0  # penalty for each syllable typed without a tone (a value tuned by evaluation)
     raw_cost: float = 25.0  # cost of a raw keystroke edge
     join_weight: float = 0.5  # a segment that forms a word with the text next to the composition area (see _join_neighbours)
+    en_join_weight: float = 0.5  # the same for English letters typed into a word in the document (see _join_english)
     beam: int = 8  # how many paths to keep at each node
     max_words_per_span: int = 4  # at most how many homophone words for the same keystrokes enter decoding
     # English
@@ -962,6 +965,39 @@ class Engine:
                         if not isinstance(outs[pos], list):
                             outs[pos] = list(outs[pos])
                         outs[pos][i] = replace(s, cost=s.cost - self.config.join_weight * memo[s.text])
+        self._join_english(outs, before, after)
+
+    def _join_english(self, outs: list, before: str, after: str) -> None:
+        """An English word typed in parts (#12): the letters right before the composition (appl) plus an English segment at its start
+        (e), or the segment at its end plus the letters right after it, form a known word (apple) -> the segment costs
+        en_join_weight of what one word saves over the parts, so a single letter typed into a word stays English. When the
+        joined letters are not a word nothing changes (Chinese typed right after English: like + ㄆ…)."""
+        m, n = _LETTERS_END.search(before), _LETTERS_START.match(after)
+        left, right = (m.group() if m else ""), (n.group() if n else "")
+        if not left and not right:
+            return
+        size = len(outs)
+        for pos in range(size):
+            for i, s in enumerate(outs[pos] or ()):
+                if s.kind != "en":
+                    continue
+                a = left if s.start == 0 else ""
+                b = right if s.end == size else ""
+                if not a and not b:
+                    continue
+                gain = self._en_join_gain(a, s.text, b)
+                if gain:
+                    if not isinstance(outs[pos], list):
+                        outs[pos] = list(outs[pos])
+                    outs[pos][i] = replace(s, cost=s.cost - self.config.en_join_weight * gain)
+
+    def _en_join_gain(self, a: str, text: str, b: str) -> float:
+        """What a + text + b as one known word saves over its parts (each part priced as a word of its own, unknown ones as such)."""
+        word = a + text + b
+        if not (word.lower() in self.english or word in self.project_words or word in self.quiet_words):
+            return 0.0
+        parts = sum(self._en_cost(p) for p in (a, text, b) if p)
+        return max(0.0, parts - self._en_cost(word))
 
     def convert(
         self,
