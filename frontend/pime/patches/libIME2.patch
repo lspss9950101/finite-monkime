@@ -423,10 +423,10 @@ index 44c77b1..457a2b1 100644
 +    ::DeleteObject(brush);
 +}
 diff --git a/src/DrawUtils.h b/src/DrawUtils.h
-index 703f18f..4428854 100644
+index 703f18f..4c49912 100644
 --- a/src/DrawUtils.h
 +++ b/src/DrawUtils.h
-@@ -27,4 +27,56 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
+@@ -27,4 +27,60 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
  void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
  void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
  
@@ -440,6 +440,9 @@ index 703f18f..4428854 100644
 +    long compBg, compText, compLine, targetBg, targetText, targetLine;
 +    long shade;  // background of corrected candidates (candidateShaded); IME_COLOR_NONE = bg with a little of text
 +    long shadeText;  // their text; IME_COLOR_NONE = text
++    // finite-monkime: the ghost (completion after the caret). Some programs (Windows Terminal, Notepad) apply the colors only when both
++    // text and background are given. ghostText IME_COLOR_NONE = subtext
++    long ghostText = IME_COLOR_NONE, ghostBg = IME_COLOR_NONE, ghostLine = IME_COLOR_NONE;
 +};
 +
 +struct ImeStyle {
@@ -464,6 +467,7 @@ index 703f18f..4428854 100644
 +    // composition underline: TF_DA_LINESTYLE (0 none, 1 solid, 2 dotted, 3 dashed, 4 squiggle)
 +    int compLineStyle = 0, targetLineStyle = 0;
 +    bool compLineBold = false, targetLineBold = false;
++    int ghostLineStyle = 0;  // the ghost's underline (TF_DA_LINESTYLE)
 +};
 +
 +struct ImeTheme {

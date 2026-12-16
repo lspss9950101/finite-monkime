@@ -37,11 +37,12 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 **style**：DLL 的外觀全部是參數，改了存檔就套用，不用重新編譯。只要寫想改的鍵，其他照預設（預設由主題色推出）。
 完整的鍵與目前的值在同資料夾的 `settings.reference.json`（每次啟動重寫）：
 - `light`／`dark`：各自的顏色。`bg` `border` `text` `subtext` `hilite`（反白底）`accent`；
-  組字區（程式自己畫的）`compBg` `compText` `compLine`（還沒確認的字）、`targetBg` `targetText` `targetLine`（目前分段），
-  可以是 `null`（用程式自己的顏色）
+  組字區（程式自己畫的）`compBg` `compText` `compLine`（還沒確認的字）、`targetBg` `targetText` `targetLine`（目前分段）、
+  `ghostText` `ghostBg` `ghostLine`（接在游標後面的淡色補完），可以是 `null`（用程式自己的顏色）。
+  記事本、Windows Terminal 要文字和底色都給才會套用，只給文字顏色時記事本會畫成看不見
 - 間距（96 DPI 像素）：`margin` `padX` `padY` `rowSpacing` `colSpacing` `selKeyGap` `windowGap` `msgPadX` `msgPadY`
 - 反白：`radius` `hiliteFill` `hiliteBar` `barWidth` `barHeightPct`；視窗圓角 `corner`（0 系統、1 不圓、2 圓、3 小圓）
-- 組字區的線：`compLineStyle` `targetLineStyle`（0 無、1 實線、2 點、3 虛線、4 波浪）、`compLineBold` `targetLineBold`
+- 組字區的線：`compLineStyle` `targetLineStyle` `ghostLineStyle`（0 無、1 實線、2 點、3 虛線、4 波浪）、`compLineBold` `targetLineBold`
 
 例：`"style": {"radius": 6, "hiliteBar": false, "light": {"compBg": null, "compLine": "#279165"}, "compLineStyle": 1}`
 

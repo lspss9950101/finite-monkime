@@ -156,6 +156,9 @@ def default_style(accent: str, theme: str = "system") -> dict:
             # the underline is also the theme color: in programs that draw a background, it blends in and is invisible; in those that do not (Chrome; the DLL does not give a text color either), the underline is what shows
             "compBg": mix(accent, "#ffffff", 22), "compText": "#1a1a1a", "compLine": accent,
             "targetBg": accent, "targetText": "#ffffff", "targetLine": accent,
+            # completion drawn after the caret (needs the DLL's ghost): gray text on the composition's background. Both colors are given:
+            # Notepad (like Windows Terminal) draws nothing it can see with the text color alone; Chrome ignores the background
+            "ghostText": "#808080", "ghostBg": mix(accent, "#ffffff", 22), "ghostLine": None,
         },
         "dark": {
             "bg": dark_bg, "border": "#464646", "text": "#ffffff", "subtext": "#a0a0a0",
@@ -163,6 +166,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
             "shade": mix("#ffffff", dark_bg, 8), "shadeText": "#ffffff",
             "compBg": mix(accent, "#1e1e1e", 40), "compText": "#f0f0f0", "compLine": mix(accent, "#ffffff", 80),
             "targetBg": accent, "targetText": "#ffffff", "targetLine": mix(accent, "#ffffff", 80),
+            "ghostText": "#a0a0a0", "ghostBg": mix(accent, "#1e1e1e", 40), "ghostLine": None,
         },
         # candidate window (pixels at 96 DPI; scales with screen scaling)
         "margin": 4, "padX": 10, "padY": 4, "rowSpacing": 2, "colSpacing": 2, "selKeyGap": 8,
@@ -173,6 +177,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "msgPadX": 10, "msgPadY": 5,
         # composition-area line: 0 none, 1 solid, 2 dotted, 3 dashed, 4 wavy
         "compLineStyle": 3, "compLineBold": False, "targetLineStyle": 1, "targetLineBold": True,
+        "ghostLineStyle": 0,
     }
 
 
