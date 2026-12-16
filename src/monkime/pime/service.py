@@ -27,7 +27,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
-from ..complete import prefer_completion
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render
 from .modes import ModeMemory
@@ -123,10 +122,11 @@ class MonkimeService:
         self.preview: tuple[str, list[int] | None] | None = None  # current composition text and segments (for the trial box)
         from .spellhint import SpellHint
 
-        self.spell = SpellHint(session.engine.speller, session.user)  # spelling hints in English mode (Tab replaces)
+        self.spell = SpellHint(session.engine.speller, session.user, session.engine.en_words)  # spelling hints in English mode (Tab replaces)
         # spelling hints while composing in Chinese mode: current segment (segment text, corrected text); words hinted during this composition (if not accepted at commit, one "not accepted" is recorded)
         self._fix: tuple[str, str] | None = None
         self._complete: str | None = None  # completion: the text Tab would append (see complete.py)
+        self._en_hint: tuple[str, str, bool] | None = None  # the English hint shown: (word typed, what it becomes, a correction)
         self._hinted: dict[str, str] = {}
         self._symbol: tuple[str, str, int, int] | None = None  # symbols offered with Tab (Session.symbol_fix)
         self._offered: dict[str, str] = {}  # those offered during this composition: what was there -> the symbols
@@ -439,12 +439,12 @@ class MonkimeService:
 
     def _english_spelling(self, ev: KeyEvent) -> bool:
         """English mode: keys go to the program; this only watches the current word, and when there is a correction it eats Tab (replaced in on_key_down)."""
-        if not (self.cfg.spell_tab and self.custom_dll):
+        if not ((self.cfg.spell_tab or self.cfg.complete_en) and self.custom_dll):
             self._spell_off()
             return False
         if self.spell.wants_tab(ev):
             return True
-        self.spell.words, self.spell.complete = self._complete_words, self.cfg.complete_en
+        self.spell.words, self.spell.complete, self.spell.correct = self._complete_words, self.cfg.complete_en, self.cfg.spell_tab
         self.spell.feed(ev)
         self._spell_hint()
         return False
@@ -486,10 +486,12 @@ class MonkimeService:
             s.apply_fix(fixed)
             if s.user is not None:
                 s.user.spell_ignored.pop(typed.lower(), None)
+                self._learn_hint_taken()
             return self._update(True)
         if (self.composing and self._complete is not None and s.candidates is None and not s.picking
                 and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the completion
             s.apply_completion(self._complete)
+            self._learn_hint_taken()
             return self._update(True)
         if (self.composing and self._symbol is not None and s.candidates is None and not s.picking
                 and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the symbols
@@ -690,6 +692,35 @@ class MonkimeService:
 
     # ---- actions ----
 
+    def _learn_hint_taken(self) -> None:
+        """Tab took the English hint: learned as accepted (completion.py); a correction also as what the typed word turns into."""
+        hint, self._en_hint = self._en_hint, None
+        u = self.s.user
+        if hint is None or u is None or not self.s.learning:
+            return
+        typed, word, is_fix = hint
+        u.completion.shown(word, True, word)  # (what the typed word became is learned at the commit: _learn_english)
+
+    def _learn_english(self, words: list[str], typed: list[tuple[str, str]] = ()) -> None:
+        """After a commit: every English word is learned (completion.py; undone with the commit), a word that was typed as something
+        else (a correction taken with Tab or picked from the candidate list: tomor -> tumor), and a hint shown but not taken."""
+        u = self.s.user
+        if u is None:
+            return
+        model, lex = u.completion, self.s.engine.en_words
+        for raw, final in typed:
+            if (raw.isascii() and raw.isalpha() and final.replace("'", "").isalpha() and final.isascii()
+                    and not final.lower().startswith(raw.lower())):
+                u._undo.append(model.observe_typed(lex, raw, final))
+        hint, self._en_hint = self._en_hint, None
+        for w in words:
+            if w.replace("'", "").isalpha() and w.isascii():
+                u._undo.append(model.observe_word(lex, w))
+        if hint is not None and hint[1] not in words:
+            u._undo.append(model.shown(hint[1], False, words[-1] if words else ""))
+            if hint[0] in words:  # kept as typed
+                u._undo.append(model.observe_declined(lex, hint[0]))
+
     def _commit(self, learn_phrase: bool = False) -> None:
         if not self.s.keys:
             return
@@ -697,6 +728,7 @@ class MonkimeService:
         if learn:
             self._note_ignored_fixes()
         words = [seg.text for seg in self.s.segments() if seg.kind == "en"]
+        typed = [(self.s.keys[seg.start:seg.end], seg.text) for seg in self.s.segments() if seg.kind == "en"]
         text = self.s.text
         try:
             text = self.s.commit(learn_phrase=learn_phrase)
@@ -707,7 +739,12 @@ class MonkimeService:
         self._just_committed = learn
         self.page = 0
         if not learn:
+            self._en_hint = None
             return
+        try:
+            self._learn_english(words, typed)
+        except Exception:
+            log.exception("Learning English words failed")
         if learn_phrase:
             self._message(f"已加入「{text}」")
         try:
@@ -740,21 +777,32 @@ class MonkimeService:
         """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
         s = self.s
         self._fix, self._complete, self._symbol, text = None, None, None, ""
+        self._en_hint = None
         if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
-            # completion and spelling correction compete by which is closer to what was typed; when equally close, completion wins (both use Tab; see complete.py)
-            extra = s.completion(en=self.cfg.complete_en, zh=self.cfg.complete_zh)
-            found = s.spelling_fix(self._ignored) if self.cfg.spell_tab else None
-            if extra and found is not None and seg is not None:
+            # English: completion and correction are one model (completion.py); Chinese completion and corrections inside code snippets as before
+            en = s.english_hint(self.cfg.spell_tab, self.cfg.complete_en)
+            extra, found = None, None
+            if en is not None:
+                typed, new, is_fix = en
                 last = s.segments()[-1].text
-                if not prefer_completion(seg.text, last + extra if seg.text == last else None, found[1]):
-                    extra = None
+                self._en_hint = (typed, new[len(last) - len(typed):], is_fix)  # the word typed, what it becomes
+                if is_fix:
+                    found = (last, new)
+                else:
+                    extra = new[len(last):]
+            else:
+                extra = s.completion(en=False, zh=self.cfg.complete_zh)
+                seg_now = s.segments()[-1] if s.segments() else None
+                if self.cfg.spell_tab and seg_now is not None and seg_now.kind == "code":
+                    found = s.spelling_fix(self._ignored)
             if extra:
                 self._complete = extra
                 text = f"{s.segments()[-1].text}{extra}　Tab"
             elif found is not None and seg is not None:
                 self._fix = found
-                self._hinted[found[0]] = found[1]
+                if self._en_hint is None:  # code snippets: a correction not taken twice is not offered again (English words: completion.py learns)
+                    self._hinted[found[0]] = found[1]
                 text = f"{seg.text} → {found[1]}　Tab"
             elif self.cfg.spell_tab:
                 s.show_symbols, s.symbol_off = self.cfg.symbols, frozenset(self.cfg.symbol_off)

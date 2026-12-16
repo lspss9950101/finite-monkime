@@ -665,7 +665,13 @@ class UserModel:
             for d in seg.typo:
                 self._add(self.typo_pat, d, cfg.typo_retype_weight)
             self._add(self.typo_word, (seg.text, seg.typo), cfg.typo_retype_weight)
+        english_spans = {(s.start, s.end) for s in segments if s.kind in ("en", "code")}
         for p, seg in rejected:
+            if seg.kind in ("en", "code") and (seg.start, seg.end) in english_spans:
+                # an English word replaced by another English word over the same keys (tomor -> tumor): a spelling correction,
+                # learned by completion.py. Counting it against the typed word would teach the segmentation that these keys are
+                # not English, and tomor would come out as tomo 之
+                continue
             if seg.typo:
                 # what was rejected is "this correction", not the word itself
                 self._add(self.neg_typo_word, (seg.text, seg.typo), cfg.reject_weight)

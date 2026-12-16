@@ -35,20 +35,21 @@ def test_english_mode_completion(svc):
         svc.s.engine.set_project_words([])
 
 
-def test_completion_and_spelling_nearest_wins(svc):
-    # completion vs spelling correction by distance: compos → compose is 1 away, composing is 3 → correction; composit only has composition left
-    svc.s.engine.set_project_words(["composing", "composition"])
+def test_completion_and_correction_are_one_model(svc):
+    # completion and correction are one model (completion.py): what the word will most likely be
+    english(svc)
+    if not svc.s.engine.en_words.words:
+        return
+    typ(svc, "tomor")
+    assert svc.spell.shown == "tomorrow　Tab"  # was corrected to tumor: a half-typed word is completed
+    typ(svc, " bop")
+    assert svc.spell.shown == ""
+    svc.s.engine.set_project_words(["bopomofo", "set_project_words"])
     try:
-        english(svc)
-        typ(svc, "compos")
-        assert svc.spell.shown.startswith("compos → ")  # the spelling correction (comes / compose) is closer than composing
-        typ(svc, "it")
-        assert svc.spell.shown == "composit → composite　Tab"  # composite is 1 away, composition is 3
-        typ(svc, " bop")
-        assert svc.spell.shown == ""  # not the start of a remembered word, and no correction
-        svc.s.engine.set_project_words(["bopomofo"])
         typ(svc, " bop")
         assert svc.spell.shown == "bopomofo　Tab"
+        typ(svc, " set_pro")
+        assert svc.spell.shown == "set_project_words　Tab"  # identifiers: project words only
     finally:
         svc.s.engine.set_project_words([])
 
@@ -72,17 +73,30 @@ def test_hint_follows_typing(svc):
     assert r.get("spellHint", "") == "" or "tehr" in r["spellHint"]
     _, r = press(svc, ev(VK_BACK))
     assert r["spellHint"] == "teh → the　Tab"
-    _, r = press(svc, ev(VK_SPACE, " "))  # typed a space: the word ends, hint turned off
+    press(svc, ev(VK_SPACE, " "))  # typed a space: the word ended, its correction stays (Tab keeps the space)
+    assert svc.spell.shown == "teh → the　Tab"
+    _, r = press(svc, char_ev("a"))  # typing on: hint turned off
     assert r["spellHint"] == ""
 
 
-def test_ignored_twice_stops_hinting(svc):
+def test_kept_spelling_stops_hinting(svc):
     english(svc)
-    for _ in range(2):
+    for n in range(1, 6):
         typ(svc, "teh ")
-    assert svc.s.user.spell_ignored["teh"] == 2
-    r = typ(svc, "teh")
-    assert not r.get("spellHint")
+        if not typ(svc, "teh").get("spellHint"):
+            break
+        typ(svc, " ")
+    assert n <= 3  # a spelling the user keeps stops being corrected
+    learned = svc.s.user.completion
+    assert learned.useful.counts[2] >= 1  # shown and not taken
+
+
+def test_accepted_correction_is_learned(svc):
+    english(svc)
+    typ(svc, "teh")
+    press(svc, ev(VK_TAB))
+    assert svc.s.user.completion.counts["en:teh"] == {"the": 1.0}
+    assert svc.s.user.completion.useful.counts[0] == 1
 
 
 def test_case_and_identifiers(svc):
@@ -160,12 +174,27 @@ def test_compose_mode_hint_in_code_segment(svc):
 
 
 def test_compose_mode_hint_learns_ignore(svc):
-    for _ in range(2):  # not accepted twice in a row: no hint afterward
-        assert compose(svc, "teh")["spellHint"]
+    for n in range(1, 6):  # kept as typed a few times: no hint afterward (learned in completion.py, undone with the commit)
+        if not compose(svc, "teh").get("spellHint"):
+            break
         _, r = press(svc, ev(0x0D))
         assert r["commitString"] == "teh" and r["spellHint"] == ""
-    r = compose(svc, "teh")
-    assert r.get("spellHint", "") == ""
+    assert n == 3  # three times (twice before this model; a word only typed, never declined, takes longer)
+    assert svc.s.user.completion.counts["en:teh"][""] > 0
+
+
+def test_compose_mode_completion_and_undo(svc):
+    if not svc.s.engine.en_words.words:
+        return
+    compose(svc, "tomor")
+    assert svc.spell.shown == "tomorrow　Tab"
+    eaten, r = press(svc, ev(VK_TAB))
+    assert eaten and r["compositionString"] == "tomorrow"
+    press(svc, ev(0x0D))
+    model = svc.s.user.completion
+    assert model.counts["en:tomor"] == {"tomorrow": 1.0} and model.useful.counts[0] == 1
+    assert svc.s.user.undo_last_commit()
+    assert "en:tomor" not in model.counts
 
 
 def test_compose_mode_hint_off_with_official_dll(svc):
@@ -188,3 +217,52 @@ def test_installed_fonts():
     assert "Terminal" not in names  # bitmap fonts are not listed
     cjk = [f["cjk"] for f in fonts]
     assert cjk == sorted(cjk, reverse=True)  # Chinese first
+
+
+def test_finished_word_is_corrected_not_completed(svc):
+    """While typing, tomor is the start of tomorrow; after a space it is a finished word: the correction is tumor, and Tab keeps the space."""
+    english(svc)
+    if not svc.s.engine.en_words.words:
+        return
+    typ(svc, "tomor")
+    assert svc.spell.shown == "tomorrow　Tab"
+    typ(svc, " ")
+    assert svc.spell.shown == "tomor → tumor　Tab"
+    eaten, r = press(svc, ev(VK_TAB))
+    assert eaten and r["replaceBeforeCaret"] == {"expect": "tomor ", "text": "tumor "}
+    assert svc.s.user.completion.counts["en:tomor"].get("tumor") == 1.0
+    typ(svc, "teh,")
+    assert svc.spell.shown == "teh, → the,　Tab"
+    typ(svc, "x")  # typing on: the word stays as typed, the hint goes
+    assert svc.spell.shown == ""
+    assert svc.s.user.completion.counts["en:teh"][""] > 1  # kept as typed and declined
+
+
+def test_habitual_misspelling_is_learned(svc):
+    """tumor typed as tomor again and again: the hint becomes tumor, also halfway (tomo)."""
+    if not svc.s.engine.en_words.words:
+        return
+    for _ in range(2):  # picked from the candidate list while composing
+        compose(svc, "tomor")
+        svc.s.open_candidates()
+        svc.s.select(next(i for i, c in enumerate(svc.s.candidates) if c.text == "tumor"))
+        _, r = press(svc, ev(0x0D))
+        assert r["commitString"] == "tumor"
+    assert svc.s.user.completion.counts["en:tomo"]["tumor"] == 2.0
+    english(svc)
+    for _ in range(2):  # English mode: the correction after the space, taken with Tab
+        typ(svc, "tomor ")
+        assert svc.spell.shown == "tomor → tumor　Tab"
+        press(svc, ev(VK_TAB))
+    typ(svc, "tomo")
+    assert svc.spell.shown == "tomo → tumor　Tab"
+
+
+def test_spelling_pick_keeps_the_english_segment(svc):
+    """Picking tumor for tomor while composing is a spelling correction: tomor must stay one English segment (it became tomo 之)."""
+    for _ in range(4):
+        compose(svc, "tomor")
+        assert [(s.kind, s.text) for s in svc.s.segments()] == [("en", "tomor")]
+        svc.s.open_candidates()
+        svc.s.select(next(i for i, c in enumerate(svc.s.candidates) if c.text == "tumor"))
+        press(svc, ev(0x0D))

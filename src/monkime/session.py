@@ -844,6 +844,26 @@ class Session:
     select_word_phrases = 6
     near_typos = True  # list dictionary words one Bopomofo symbol or tone away from what was typed, after the usual words (Engine.near_candidates)
 
+    def english_hint(self, fix: bool = True, complete: bool = True) -> tuple[str, str, bool] | None:
+        """What the English word at the end will be (completion.py: completion and correction in one model):
+        (the word typed, the segment text with it replaced, whether it is a correction), or None.
+        In a code snippet only its last identifier is completed (corrections there: spelling_fix)."""
+        from .complete import en_prefix
+
+        if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
+            return None
+        segs = self.segments()
+        if not segs or segs[-1].kind not in ("en", "code"):
+            return None
+        seg = segs[-1]
+        typed = seg.text if seg.kind == "en" else en_prefix(seg.text)
+        own = set(self.engine.project_words) | self.user.active_en_words()
+        g = self.user.completion.suggest(self.engine.en_words, typed, self.engine.speller, own,
+                                         fix=fix and seg.kind == "en", complete=complete)
+        if g is None:
+            return None
+        return typed, seg.text[: len(seg.text) - len(typed)] + g.word, g.fix
+
     def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
         """If the current segment is a misspelled English word: (the misspelled word, the corrected segment text) (spelling hint: shown next to the cursor, adopted with Tab); None if there is none.
         A code snippet (DESGIN.md) fixes the first misspelled English word. A word for which ignored(word) is true is not fixed (a spelling the user keeps rejecting)."""

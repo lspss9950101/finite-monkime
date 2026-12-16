@@ -4,7 +4,10 @@
 # ///
 """Generate the built-in completion word lists (#7) from Wiktionary, with word frequencies from wordfreq.
 
-Usage: uv run scripts/build_completion.py [zh|en ...] [--from DIR]   (both by default)
+Usage: uv run scripts/build_completion.py [zh|en ...] [--from DIR]   (zh by default)
+
+The input method's English completion uses the frequency list instead (completion.Lexicon.from_english: words.tsv minus what
+spell.txt does not have), so English needs no extra file; `en` is kept for comparison.
 
 --from DIR reads kaikki.org-dictionary-Chinese.jsonl / -English.jsonl already downloaded into DIR (the server is slow per connection;
 download them in parallel ranges with curl -r, join them, and pass the folder) instead of streaming them.
@@ -164,7 +167,7 @@ def main() -> None:
         i = args.index("--from")
         local = Path(args[i + 1])
         del args[i : i + 2]
-    for lang in args or ["zh", "en"]:
+    for lang in args or ["zh"]:
         build(lang, local)
 
 

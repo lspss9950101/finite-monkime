@@ -97,22 +97,23 @@ def test_usefulness_and_saving():
 
 
 def test_built_lists_load():
-    en = Lexicon.load("en")
+    en = _english()[0]
     if en.words:
         assert CompletionModel().guess(en, "addi").word.startswith("addi")
 
 
 # ---- spelling correction in the same model ----
 
-def _speller():
+def _english():
     from monkime.english import EnglishLexicon
     from monkime.spell import Speller
 
-    return Speller(EnglishLexicon.load())
+    sp = Speller(EnglishLexicon.load())
+    return Lexicon.from_english(sp.lex, sp), sp
 
 
 def test_one_model_for_completion_and_correction():
-    en, sp, m = Lexicon.load("en"), _speller(), CompletionModel()
+    (en, sp), m = _english(), CompletionModel()
     if not en.words:
         return
     cases = {"tomor": ("tomorrow", False), "teh": ("the", True), "recieve": ("receive", True), "recie": ("receive", True),
@@ -126,7 +127,7 @@ def test_one_model_for_completion_and_correction():
 
 
 def test_kept_as_typed_turns_the_correction_off():
-    en, sp, m = Lexicon.load("en"), _speller(), CompletionModel()
+    (en, sp), m = _english(), CompletionModel()
     if not en.words:
         return
     assert m.guess(en, "repo", sp).word == "report"
@@ -137,7 +138,7 @@ def test_kept_as_typed_turns_the_correction_off():
 
 
 def test_typed_correction_is_learned():
-    en, sp, m = Lexicon.load("en"), _speller(), CompletionModel()
+    (en, sp), m = _english(), CompletionModel()
     if not en.words:
         return
     before = m.guess(en, "thier", sp).p

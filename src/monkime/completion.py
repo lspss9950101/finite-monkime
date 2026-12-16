@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import bisect
 import math
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -42,19 +43,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LISTS = {"en": ROOT / "data" / "english" / "completion.tsv", "zh": ROOT / "data" / "chinese" / "completion.tsv"}
+# (English normally comes from the frequency list: Lexicon.from_english)
 
 STOP = ""
 K = 4.0  # prior strength: how many of the user's own words weigh as much as the word list (measured in step 5)
 STOP_PRIOR = 0.15  # prior share of STOP beyond the words in the list that end here (words the list does not have), at MIN_PREFIX ...
 STOP_SHRINK = 0.7  # ... times this for each letter / character more: the longer the start that matches the list, the likelier a listed word
 REENABLE = 0.5  # positive evidence first multiplies the key's STOP count by this
+DECLINED = 1.0  # a hint seen and the word kept as typed: this much more STOP than just typing the word (the user said no to it)
 MAX_N = 30.0  # a key's counts are scaled down to this total: old habits fade, new ones can take over
 TOP = 8  # prior words kept per key (the rest still have their prior when the user types them)
 MIN_PREFIX = {"en": 3, "zh": 2}  # letters / characters typed before a completion is offered
 MIN_EXTRA = {"en": 1, "zh": 1}  # letters / characters a completion must add (whether one is worth a Tab is the threshold's business)
 TYPO = 2.5  # extra cost of having slipped at all (spell.py's margin: a word typed as it is is preferred)
 TOTAL_UNKNOWN = 17.0  # -log P of a word in neither list (spell.py: UNKNOWN_COST)
+TOTAL_KNOWN = 13.0  # at most this likely: a word in the frequency list that is not spelled right (spell.py: WORD_COST)
 ROUTE_TOP = 3  # words looked at under each slip
+OWN_COST = 6.0  # -log P of a project word or the user's English word (about a top-500 word): the user's own vocabulary comes first
+SHOW_P = 0.5  # show a suggestion when P(right) is at least this and above STOP (placeholder until the threshold is trained, step 4)
 WRONG = 1.0  # Guess.score: a wrong suggestion costs about one key (placeholder until the cost is learned)
 MAX_KEYS = 50000  # keys kept when saving (the least used go first)
 
@@ -95,6 +101,14 @@ class Lexicon:
             return cls(lang, ())
         rows = (line.split("\t") for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#"))
         return cls(lang, ((r[0], float(r[1])) for r in rows))
+
+    @classmethod
+    def from_english(cls, english, speller) -> Lexicon:
+        """English: the frequency list (data/english/words.tsv, already shipped) minus what is not spelled right (spell.py's
+        dictionary): no other file is needed."""
+        rows = ((w, math.exp(-c)) for w, c in english.costs.items()
+                if c is not None and w.isascii() and w.isalpha() and speller.known(w))
+        return cls("en", rows)
 
     def _range(self, typed: str) -> tuple[int, int]:
         lo = bisect.bisect_left(self.words, typed)
@@ -154,6 +168,17 @@ class Guess:
     fix: bool = False  # the suggestion changes what was typed (not only adds to it)
 
 
+_IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]*$")
+
+
+def _match_case(typed: str, word: str) -> str:
+    if typed.isupper() and len(typed) > 1:
+        return word.upper()
+    if typed[:1].isupper():
+        return word[:1].upper() + word[1:]
+    return word
+
+
 def _shared(a: str, b: str) -> int:
     n = 0
     while n < len(a) and n < len(b) and a[n] == b[n]:
@@ -174,9 +199,12 @@ class Channel:
     routes: list[tuple[str, float]]
     words: list[tuple[str, float]]
     unknown: float
+    own: float = 0.0  # weight of what was typed as a finished word (STOP), in place of the list's frequency in the route u = typed
+    listed: float = 0.0  # the list's frequency of it, inside the route u = typed
 
     def total(self, lex: Lexicon) -> float:
-        return sum(w * lex.mass(u) for u, w in self.routes) + sum(w for _, w in self.words) + self.unknown
+        return (sum(w * lex.mass(u) for u, w in self.routes) - self.listed + self.own + sum(w for _, w in self.words)
+                + self.unknown)
 
     def under(self, lex: Lexicon, c: str) -> float:
         """Unnormalized P0(the word meant starts with c)."""
@@ -204,7 +232,7 @@ class CompletionModel:
 
     # ---- Guessing ----
 
-    def channel(self, lex: Lexicon, typed: str, speller=None) -> Channel:
+    def channel(self, lex: Lexicon, typed: str, speller=None, own: Iterable[str] = ()) -> Channel:
         """P0 over what is being typed (see the module's docstring); without a speller only the route u = typed."""
         known = speller is not None and speller.known(typed)
         if lex.mass(typed) > 0:
@@ -218,57 +246,131 @@ class CompletionModel:
         words: list[tuple[str, float]] = []
         short = len(typed) < MIN_PREFIX[lex.lang]
         if short:
-            routes = []  # too short to complete: only corrections (im -> i'm); typed as a finished word counts as unknown's
-            unknown += lex.p(typed)
+            routes = []  # too short to complete: only corrections (im -> i'm)
+            unknown = math.exp(-TOTAL_UNKNOWN)
         if speller is not None and typed.isascii() and typed.isalpha() and len(typed) >= 2:
             cfg = speller.config
             swaps_only = len(typed) <= 3 or (not known and lex.mass(typed) <= 0 and len(typed) < cfg.unknown_min_len)
+            ranked = speller.ranked(typed, margin=0.0, n=5)
+            if known:  # a word spelled right is not given an apostrophe (id, its, cant: only in the candidate list)
+                ranked = [r for r in ranked if "'" not in r[0]]
+            # two letters off only when no word is one letter off (as spell.py does: tomor is tumor, not too)
+            fewest = min((e for _, _, e in ranked), default=1)
+            fixed = [(w, pen) for w, pen, e in ranked if e == fewest]
+            apostrophe = any("'" in w and w.replace("'", "") == typed for w, _ in fixed)
             slips: dict[str, float] = {}
-            for u, pen in [] if short else speller._edits(typed):
+            for u, pen in [] if short or apostrophe else speller._edits(typed):
                 if u == typed or (swaps_only and sorted(u) != sorted(typed)) or lex.mass(u) <= 0:
                     continue
                 if pen < slips.get(u, 1e9):
                     slips[u] = pen
             routes += [(u, math.exp(-(pen + TYPO))) for u, pen in slips.items()]
-            for w, pen in speller.ranked(typed, margin=0.0, n=5):
+            for w, pen in fixed:
                 if w not in slips and w != typed:
                     pw = lex.p(w) or math.exp(-speller._cost(w))
                     slip = 0.0 if "'" in w and w.replace("'", "") == typed else TYPO  # leaving out the apostrophe is on purpose
                     words.append((w, pw * math.exp(-(pen + slip))))
-        return Channel(routes, words, unknown)
+        listed = lex.p(typed) if routes else 0.0
+        mine = lex.p(typed)
+        if speller is not None and not known:
+            mine = min(mine, math.exp(-TOTAL_KNOWN))  # in the frequency list but not spelled right (im, thats): a common misspelling
+        if not short:
+            have = {w for w, _ in words}
+            for w in own:
+                if w.startswith(typed) and w != typed and w not in have:
+                    words.append((w, math.exp(-OWN_COST)))
+        return Channel(routes, words, unknown, mine, listed)
 
-    def guess(self, lex: Lexicon, typed: str, speller=None) -> Guess:
+    def guess(self, lex: Lexicon, typed: str, speller=None, own: Iterable[str] = ()) -> Guess:
         lang = lex.lang
         typed = typed.lower() if lang == "en" else typed
         if len(typed) < MIN_PREFIX[lang] and speller is None:
             return Guess("", 0.0, 1.0, 0.0)
-        ch = self.channel(lex, typed, speller)
+        ch = self.channel(lex, typed, speller, own)
         z = ch.total(lex)
         if z <= 0:
             return Guess("", 0.0, 1.0, 0.0)
         mine = self.counts.get(key_of(lang, typed), {})
         n = sum(mine.values())
         # STOP: typed is meant as it is (the route u = typed covers it as a finished word, or the list does not have it)
-        own = lex.p(typed) if ch.routes and ch.routes[0][0] == typed else 0.0
-        stop = (mine.get(STOP, 0.0) + K * (own + ch.unknown) / z) / (n + K)
+        stop = (mine.get(STOP, 0.0) + K * (ch.own + ch.unknown) / z) / (n + K)
         cand: set[str] = {w for w in mine if w != STOP}
         for u, _ in ch.routes:
             cand |= {w for w, _ in lex.prior(u).top[: TOP if u == typed else ROUTE_TOP]}
             if u != typed:
                 cand.add(u)
         cand |= {w for w, _ in ch.words}
+        fixes = {u for u, _ in ch.routes[1:]} | {w for w, _ in ch.words}
         best = Guess("", 0.0, stop, n, float("-inf"))
         for c in sorted(cand):
             if c == typed or (c.startswith(typed) and len(c) < len(typed) + MIN_EXTRA[lang]):
                 continue
-            if typed.startswith(c):
-                continue  # shorter than what was typed: not a suggestion
+            if typed.startswith(c) and c not in fixes:
+                continue  # shorter than what was typed: only as a correction (untill -> until)
             mass = ch.under(lex, c)
             p = (sum(x for o, x in mine.items() if o.startswith(c)) + K * mass / z) / (n + K)
             score = p * saved(typed, c) - (1.0 - p) * WRONG
             if score > best.score:
                 best = Guess(c, p, stop, n, score, not c.startswith(typed))
         return best
+
+    def guess_finished(self, lex: Lexicon, typed: str, speller) -> Guess:
+        """The word has ended (space, punctuation): it is no longer the start of something longer, so only the word as typed and
+        its corrections are left (tomor: tomorrow while typing, tumor once it has ended)."""
+        lang = lex.lang
+        typed = typed.lower() if lang == "en" else typed
+        ch = self.channel(lex, typed, speller)
+        known = speller.known(typed)
+        as_is = ch.own + math.exp(-TOTAL_UNKNOWN)
+        if known and lex.p(typed) <= 0:
+            as_is += math.exp(-speller._cost(typed))
+        weights: dict[str, float] = {}
+        for u, w in ch.routes:
+            if u != typed:
+                weights[u] = weights.get(u, 0.0) + w * lex.p(u)
+        for u, w in ch.words:
+            weights[u] = weights.get(u, 0.0) + w
+        z = as_is + sum(weights.values())
+        mine = {o: c for o, c in self.counts.get(key_of(lang, typed), {}).items() if o == STOP or not o.startswith(typed)}
+        n = sum(mine.values())
+        stop = (mine.get(STOP, 0.0) + K * as_is / z) / (n + K)
+        best = Guess("", 0.0, stop, n, float("-inf"), True)
+        for c in sorted(set(weights) | {o for o in mine if o != STOP}):
+            p = (mine.get(c, 0.0) + K * weights.get(c, 0.0) / z) / (n + K)
+            score = p * saved(typed, c) - (1.0 - p) * WRONG
+            if score > best.score:
+                best = Guess(c, p, stop, n, score, True)
+        return best
+
+    def suggest(self, lex: Lexicon, typed: str, speller=None, own: Iterable[str] = (), fix: bool = True,
+                complete: bool = True, finished: bool = False) -> Guess | None:
+        """The suggestion to show for what is typed (the part typed keeps its case), or None. fix / complete: the settings
+        spell_tab / complete_en. finished: the word has ended (guess_finished)."""
+        if not typed or not typed.isascii():
+            return None
+        spelled: dict[str, str] = {}  # project words keep their case (setProjectWords; the user's lowercase copy does not win)
+        for w in own:
+            if w.lower() not in spelled or spelled[w.lower()] == w.lower():
+                spelled[w.lower()] = w
+        own = spelled.keys()
+        if finished:
+            if not fix or speller is None or not typed.replace("'", "").isalpha():
+                return None
+            g = self.guess_finished(lex, typed, speller)
+        elif not typed.replace("'", "").isalpha():  # an identifier (set_pro, v2_): only project words and the user's words
+            if not complete or not _IDENT.match(typed):
+                return None
+            g = self.guess(Lexicon(lex.lang, ()), typed, None, [w for w in own if w.startswith(typed.lower())])
+        else:
+            g = self.guess(lex, typed, speller, own)
+        if not g.word or g.p < SHOW_P or g.p <= g.stop or g.score <= 0 or not (fix if g.fix else complete):
+            return None
+        word = spelled.get(g.word, g.word)
+        if g.fix:
+            g.word = word if word != g.word else _match_case(typed, g.word)
+        else:
+            g.word = typed + word[len(typed):]
+        return g
 
     # ---- Learning ----
 
@@ -297,13 +399,35 @@ class CompletionModel:
         return take_back
 
     def observe_typed(self, lex: Lexicon, typed: str, final: str) -> Callable[[], None]:
-        """What was typed turned into another word (a correction was accepted or made by hand: thier -> their)."""
+        """What was typed turned into another word (a correction was accepted or picked: tomor -> tumor). Learned at every start of
+        what was typed too, so the habit shows while typing (tom, tomo -> tumor); the starts it shares with the word are already
+        learned by observe_word."""
         lang = lex.lang
         typed, final = (typed.lower(), final.lower()) if lang == "en" else (typed, final)
-        key = key_of(lang, typed)
+        undo: list[tuple[str, dict[str, float] | None]] = []
+        for i in range(MIN_PREFIX[lang], len(typed) + 1):
+            if final.startswith(typed[:i]) and i < len(typed):
+                continue
+            key = key_of(lang, typed[:i])
+            old = self.counts.get(key)
+            undo.append((key, dict(old) if old is not None else None))
+            self._add(key, STOP if final == typed[:i] else final)
+
+        def take_back() -> None:
+            for key, old in reversed(undo):
+                if old is None:
+                    self.counts.pop(key, None)
+                else:
+                    self.counts[key] = old
+
+        return take_back
+
+    def observe_declined(self, lex: Lexicon, typed: str) -> Callable[[], None]:
+        """A hint was shown for typed and the word was kept as typed: extra evidence for STOP there (on top of observe_word)."""
+        key = key_of(lex.lang, typed.lower() if lex.lang == "en" else typed)
         old = self.counts.get(key)
         old = dict(old) if old is not None else None
-        self._add(key, STOP if final == typed else final)
+        self._add(key, STOP, DECLINED)
 
         def take_back() -> None:
             if old is None:
@@ -313,11 +437,11 @@ class CompletionModel:
 
         return take_back
 
-    def _add(self, key: str, outcome: str) -> None:
+    def _add(self, key: str, outcome: str, amount: float = 1.0) -> None:
         c = self.counts.setdefault(key, {})
         if outcome != STOP and STOP in c:
             c[STOP] *= REENABLE
-        c[outcome] = c.get(outcome, 0.0) + 1.0
+        c[outcome] = c.get(outcome, 0.0) + amount
         n = sum(c.values())
         if n > MAX_N:
             for w in list(c):

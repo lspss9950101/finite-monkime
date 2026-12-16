@@ -208,6 +208,9 @@ class Engine:
 
         self.numbers = Numbers(dictionary.by_bases)
         self.speller = Speller(self.english)  # English spelling correction (candidate list, English mode)
+        from .completion import Lexicon
+
+        self.en_words = Lexicon.from_english(self.english, self.speller)  # English completion and correction (completion.py)
         from .complete import Phrases
 
         self.phrases = Phrases.load()  # common short phrases (completion)

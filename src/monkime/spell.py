@@ -167,10 +167,10 @@ class Speller:
 
     def suggestions(self, word: str, margin: float | None = None, n: int = 3) -> list[str]:
         """Corrections from best to worst (case pattern kept); returns an empty list if the word does not look mistyped."""
-        return [_match_case(word, x) for x, _ in self.ranked(word, margin, n)]
+        return [_match_case(word, x) for x, _, _ in self.ranked(word, margin, n)]
 
-    def ranked(self, word: str, margin: float | None = None, n: int = 3) -> list[tuple[str, float]]:
-        """Corrections from best to worst (lowercase) with the typo's cost (-log of how likely the slip is), or []."""
+    def ranked(self, word: str, margin: float | None = None, n: int = 3) -> list[tuple[str, float, int]]:
+        """Corrections from best to worst (lowercase) with the typo's cost (-log of how likely the slip is) and the letters off, or []."""
         c = self.config
         if not word.isascii() or not word.isalpha():
             return []
@@ -180,7 +180,7 @@ class Speller:
         if len(w) >= 2 and (loose or not self.known(w)):
             fixes = [x for x in (w[:i] + "'" + w[i:] for i in range(1, len(w))) if self.known(x)]
             if fixes:
-                return [(x, c.apostrophe) for x in fixes[:n]]
+                return [(x, c.apostrophe, 1) for x in fixes[:n]]
         if len(word) < c.min_len:
             return []
         if any(ch.isupper() for ch in word[1:]) and not word.isupper():  # camelCase, GitHub, and the like
@@ -222,7 +222,7 @@ class Speller:
                 if d == 2:
                     consider(cand, c.two_edits, edits=2)
         out = sorted(best, key=best.get)[:n]
-        return [(x, best[x][1] - self._cost(x)) for x in out]
+        return [(x, best[x][1] - self._cost(x), best[x][0]) for x in out]
 
     def correction(self, word: str) -> str | None:
         """A confident correction (used for direct Tab replacement in English mode)."""
