@@ -267,7 +267,7 @@ class Session:
 
     def backspace(self) -> None:
         """At the end: delete the previous character. A syllable whose tone has been typed is deleted whole (like ordinary Bopomofo); a syllable still being typed (no tone key yet) is deleted keystroke by keystroke.
-        In the middle of a sentence: with the insertion point at a word boundary (where the arrow keys stop), delete the previous word; inside a word (an edit joined words around it), delete one character."""
+        In the middle of a sentence: with the insertion point at a word boundary (where the arrow keys stop), delete the previous word; with Ctrl+arrow stopped in the middle of a word, delete one character."""
         if not self.keys:
             return
         if not self._backspacing:
@@ -595,6 +595,21 @@ class Session:
     def _end_selection(self) -> None:
         self._sel = None
 
+    def _settle(self, kept: list[Constraint], released: list[Constraint] | None) -> list[Constraint]:
+        """After a pick while selecting: the rest of the sentence as shown (kept), or converted again (released) when that is better by
+        more than select_release_margin."""
+        if released is None or self.select_release_margin == math.inf:
+            return kept
+
+        def cost(constraints: list[Constraint]) -> float:
+            found = self.engine.convert(
+                self.keys, n=1, constraints=constraints, scorer=self.user, prev=self.prev_context,
+                before=self.context_text[-3:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+            )
+            return found[0].cost if found else math.inf
+
+        return released if cost(kept) - cost(released) > self.select_release_margin else kept
+
     def _unfreeze(self) -> list[Constraint] | None:
         """Picking a candidate while selecting: outside the range the constraints go back to those before the selection (what was
         fixed only to keep the text still while selecting is let go), so the rest of the sentence can follow the pick. Inside the
@@ -664,6 +679,8 @@ class Session:
         self._phrase_parts = {}
         if seg.kind == "zh" and 2 <= len(seg.reading) <= 4:
             self._add_composed(cands, seg)
+        if self.select_word_phrases and self._active_selection() is not None and self.selection == (seg.start, seg.end):
+            self._add_range_conversions(cands, seg)
         if chinese and len(seg.reading) == 1 and seg.kind == "zh":
             # A single character may have been typed as another valid syllable (ㄨˇ, which should really be ㄨㄛˇ 「我」) or with the wrong tone: put it after the first 5 homophones
             have = {c.text for c in cands}
@@ -707,6 +724,24 @@ class Session:
 
     COMPOSED = 3  # how many composed conversions to list for a multi-character segment
 
+    def _add_range_conversions(self, cands: list[Segment], seg: Segment) -> None:
+        """The user selected exactly this word with Shift+arrow: also list conversions of its keys that are not words (a rare name,
+        a typo inside it), after the last word so the words do not move."""
+        have = {c.text for c in cands}
+        found = []
+        for r in self.engine.convert(self.keys[seg.start : seg.end], n=PAGE_SIZE + self.select_word_phrases, scorer=self.user,
+                                     prev=self._prev_of(seg)):
+            if len(found) >= self.select_word_phrases:
+                break
+            if r.text in have or any(s.kind not in ("zh", "abbrev") for s in r.segments):
+                continue
+            have.add(r.text)
+            parts = [replace(s, start=s.start + seg.start, end=s.end + seg.start) for s in r.segments]
+            self._phrase_parts[r.text] = parts
+            found.append(Segment(seg.start, seg.end, r.text, "phrase", tuple(x for s in parts for x in s.reading)))
+        at = max((i + 1 for i, c in enumerate(cands) if c.kind in ("zh", "abbrev", "phrase")), default=len(cands))
+        cands[at:at] = found
+
     def _add_composed(self, cands: list[Segment], seg: Segment) -> None:
         """A word that is not in the dictionary (改完) cannot appear among the words covering the segment: also list the best
         conversions made of shorter words (kind="phrase"; when picked, it is learned as a word), after the first words and on the first page."""
@@ -734,6 +769,12 @@ class Session:
     show_spelling = True  # set by spell_candidates (changed by the frontend)
     select_keeps_text = True  # #15: moving the selection does not convert again (False: the old behavior, for comparing in the simulation)
     select_first_word = False  # the first Shift+arrow selects the whole word before the insertion point (False: only its last character)
+    # Picking a candidate while selecting: the rest of the sentence (fixed while selecting) is converted again only when that lowers
+    # the cost of the whole sentence by more than this; otherwise it stays as shown (inf: never)
+    select_release_margin = 2.0
+    # A Shift+arrow range that is exactly one word: also list up to this many more whole-range conversions (typo corrections too),
+    # after all the words, so the words keep their places (0: only the usual composed ones)
+    select_word_phrases = 6
 
     def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
         """If the current segment is a misspelled English word: (the misspelled word, the corrected segment text) (spelling hint: shown next to the cursor, adopted with Tab); None if there is none.
@@ -963,9 +1004,11 @@ class Session:
             if s.end > chosen.start and s.start < chosen.end and (s.start, s.end) not in self.manual:
                 if s.text != chosen.text and s.kind not in ("space", "raw", "code"):
                     self.rejected.append((prev, s))
-        self.constraints = [
-            c for c in (outside if outside is not None else self.constraints) if c.end <= chosen.start or c.start >= chosen.end
-        ] + [Constraint(chosen.start, chosen.end, chosen.text)]
+        pick = [Constraint(chosen.start, chosen.end, chosen.text)]
+        self.constraints = self._settle(
+            [c for c in self.constraints if c.end <= chosen.start or c.start >= chosen.end] + pick,
+            None if outside is None else [c for c in outside if c.end <= chosen.start or c.start >= chosen.end] + pick,
+        )
         self.manual = {m for m in self.manual if m[1] <= chosen.start or m[0] >= chosen.end}
         self.manual.add((chosen.start, chosen.end))
         self.cursor = chosen.start
@@ -986,8 +1029,11 @@ class Session:
             if s.end > lo and s.start < hi and (s.start, s.end) not in self.manual:
                 if (s.start, s.end, s.text) not in texts and s.kind not in ("space", "raw", "code"):
                     self.rejected.append((prev, s))
-        self.constraints = [c for c in (outside if outside is not None else self.constraints)
-                            if c.end <= lo or c.start >= hi] + [Constraint(p.start, p.end, p.text) for p in parts]
+        pick = [Constraint(p.start, p.end, p.text) for p in parts]
+        self.constraints = self._settle(
+            [c for c in self.constraints if c.end <= lo or c.start >= hi] + pick,
+            None if outside is None else [c for c in outside if c.end <= lo or c.start >= hi] + pick,
+        )
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(p.start, p.end) for p in parts}
         self._add_wrapped(lo, hi, chosen.text)
         self.cursor = lo

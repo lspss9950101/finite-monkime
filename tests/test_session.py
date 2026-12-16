@@ -780,3 +780,23 @@ def test_cells_after_a_separator_was_left_out(engine):
         assert s.last_commit.text == text
         last = cells_of(s.last_commit)[-1]
         assert (last.char, last.seg) == ("上", 2) and last.sound is not None
+
+
+def test_shift_selecting_one_word_lists_more_conversions_after_the_words(engine):
+    """A name not in the dictionary (馬庫斯, shown as the word 馬克思): selecting that word with Shift also lists conversions of its
+    keys that are not words, after the words, which keep their places."""
+    k = _keys(engine, "馬庫斯")
+    s = typed(engine, k)
+    assert s.text == "馬克思"
+    s.open_candidates()
+    plain = [c.text for c in s.candidates]
+    s.close_candidates()
+    while s.selection != (0, len(k)):
+        s.shrink()
+    s.open_candidates()
+    listed = [c.text for c in s.candidates]
+    words = [t for t in plain if t in listed]
+    assert listed[: len(words)] == words or listed[: len(words) - 2] == words[:-2]  # the words keep their places (key text and Bopomofo may move to the end)
+    assert "馬庫斯" in listed and "馬庫斯" not in plain
+    s.select(listed.index("馬庫斯"))
+    assert s.text == "馬庫斯"

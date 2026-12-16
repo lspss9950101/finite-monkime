@@ -178,36 +178,58 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
         if seg.start not in unit_end:  # earlier segments are already right, so this should not happen; kept just in case
             gave_up = True
             break
-        # Lengths the reference can end at: every end point from seg.start that is aligned to a unit boundary, longer first
-        options = sorted((e for (s, e) in ref if s == seg.start), reverse=True)
-        cands_all = session.engine.span_candidates(session.keys, seg.start, scorer=session.user)
-        available = {(c.end, c.text) for c in cands_all}
-        for e in options:  # single-character correction candidates (only in the candidate list; see Session.open_candidates)
-            available.update((c.end, c.text) for c in session.engine.single_typo_candidates(session.keys, seg.start, e))
-        target_end = next((e for e in options if (e, ref[(seg.start, e)]) in available), None)
-        if target_end is None:
+        # What to correct. The user is not assumed to use Ctrl+arrow (one character at a time): the insertion point stops only at
+        # word boundaries, and Shift+← takes in one character at a time to the left of it, so a range [lo, hi) ends at a word boundary
+        # and starts at any character. First the wrong word itself (↓ on it), then ranges from its start to a later word boundary,
+        # then, when no range from its start lists the reference, a range from inside it (its end is fixed, the start is fixed later)
+        bounds = sorted(b for b in session._word_bounds() if b >= seg.end and b in set(unit_end.values()))
+        starts = sorted(b for b in unit_end if seg.start < b < seg.end)
+        # (lo, hi, by Shift): the wrong word with ↓ first; with select_word_phrases, the same word selected with Shift lists more
+        ranges = [(seg.start, seg.end, False)] + [(seg.start, seg.end, True)] * bool(session.select_word_phrases) + [
+            (seg.start, hi, True) for hi in bounds if hi > seg.end] + [(lo, seg.end, True) for lo in starts if seg.end in bounds]
+
+        def listed(lo: int, hi: int, shift: bool) -> bool:
+            want = ref.get((lo, hi))
+            if want is None:
+                return False
+            if not shift:
+                return any(c.end == hi and c.text == want for c in session.engine.span_candidates(session.keys, lo, scorer=session.user)) \
+                    or any(c.end == hi and c.text == want for c in session.engine.single_typo_candidates(session.keys, lo, hi))
+            # a selected range lists the words that cover it and its whole-range conversions (Session._open_range)
+            return any(c.end == hi and c.text == want for c in session.engine.span_candidates(session.keys, lo, hi, scorer=session.user)) \
+                or any(c.text == want for c in session.engine.convert(session.keys[lo:hi], n=PAGE_SIZE, scorer=session.user,
+                                                                       prev=session._prev_at(lo)))
+
+        # Try the ranges in that order; a range whose list turns out not to have it costs the presses and an Esc (the frustrating case)
+        picked = False
+        for lo, hi, shift in (r for r in ranges if listed(*r)):
+            if shift:
+                actions += sum(1 for b in session._word_bounds() if seg.start < b <= hi)  # → to the word boundary after the range
+                presses = _select_span(session, lo, hi)  # Shift+← from there (see Session._select_move)
+                if presses is None:
+                    session._end_selection()
+                    continue
+                actions += presses
+            else:
+                session._end_selection()
+                session.cursor = seg.start
+            session.open_candidates()
+            actions += 1  # ↓ to open
+            want = ref[(lo, hi)]
+            idx = next((j for j, c in enumerate(session.candidates or []) if c.start == lo and c.end == hi and c.text == want), None)
+            if idx is None:
+                session.close_candidates()
+                session._end_selection()
+                actions += 1  # Esc
+                session.cursor = seg.start
+                continue
+            actions += idx // PAGE_SIZE + 1  # page turns + pick
+            session.select(idx)
+            picked = True
+            break
+        if not picked:
             gave_up = True
             break
-        if target_end != seg.end:
-            # Put the insertion point after the reference segment, then Shift+← selects from the last character back to the start (see Session._select_move)
-            presses = _select_span(session, seg.start, target_end)
-            if presses is None:  # character boundaries do not line up (should not happen): just adjust, counting one press per possible end point
-                ends = session._boundaries_after(seg.start)
-                lo, hi = sorted((seg.end, target_end))
-                presses = max(1, sum(1 for e in ends if lo < e <= hi))
-                session._resize(target_end)
-            actions += presses
-            session.cursor = seg.start
-        session.open_candidates()
-        actions += 1  # ↓ to open
-        want = ref[(seg.start, target_end)]
-        idx = next((j for j, c in enumerate(session.candidates or []) if c.end == target_end and c.text == want), None)
-        if idx is None:
-            gave_up = True
-            session.close_candidates()
-            break
-        actions += idx // PAGE_SIZE + 1  # page turns + pick
-        session.select(idx)
 
     final = session.text  # output text after applying the spacing habit
     session.commit()
