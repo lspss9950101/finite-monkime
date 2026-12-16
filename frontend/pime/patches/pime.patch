@@ -972,7 +972,7 @@ index f76ff73..9d24cc0 100644
  			::DestroyMenu(popupMenu);
  			return S_OK;
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..d1033ad 100644
+index 4ac7637..10ca9e3 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -17,9 +17,14 @@
@@ -1038,7 +1038,7 @@ index 4ac7637..d1033ad 100644
  	if(client_) {
  		closeClient();
  	}
-@@ -89,9 +121,140 @@ void TextService::onFocus() {
+@@ -89,9 +121,142 @@ void TextService::onFocus() {
  bool TextService::filterKeyDown(Ime::KeyEvent& keyEvent) {
  	// if (keyEvent.isKeyToggled(VK_CAPITAL))
  	//	return true;
@@ -1047,7 +1047,7 @@ index 4ac7637..d1033ad 100644
 +		return false;
 +	if(!client_ && !restoreClient())
 +		return false;
-+	clearEnglishGhost(true); // finite-monkime: the key must reach the program as if there were no ghost
++	clearEnglishGhost(true, "key"); // finite-monkime: the key must reach the program as if there were no ghost
 +	noteModifierDown(keyEvent.keyCode());
 +	// finite-monkime: passwords: the key never reaches the backend. Keys that can end a word bring the text before the caret
 +	// along, so the backend can tell ordinary text from a prompt that hides what is typed.
@@ -1107,6 +1107,8 @@ index 4ac7637..d1033ad 100644
 +	const bool clicked = ((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON) | ::GetAsyncKeyState(VK_MBUTTON)) & 0x8001) != 0;
 +	if (clicked || ::GetForegroundWindow() != self->lastKeyWindow_ || ::GetTickCount64() - self->lastKeyTime_ > kCaretPauseMs) {
 +		self->caretMoved_ = true;
++		if (self->englishGhost_)
++			self->noteGhost(clicked ? "en: caret watcher (click)" : "en: caret watcher (window or pause)");
 +		self->hideSpellHint();
 +		self->stopWatchingCaret();
 +	}
@@ -1181,7 +1183,7 @@ index 4ac7637..d1033ad 100644
  }
  
  // virtual
-@@ -105,9 +268,38 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
+@@ -105,9 +270,38 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
  
  // virtual
  bool TextService::filterKeyUp(Ime::KeyEvent& keyEvent) {
@@ -1222,7 +1224,7 @@ index 4ac7637..d1033ad 100644
  }
  
  // virtual
-@@ -143,6 +335,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
+@@ -143,6 +337,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
  	return false;
  }
  
@@ -1235,7 +1237,7 @@ index 4ac7637..d1033ad 100644
  // called when a language bar button needs a menu
  // virtual
  HMENU TextService::onMenu(LangBarButton* btn) {
-@@ -213,6 +411,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
+@@ -213,6 +413,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
  	client_->onActivate();
  }
  
@@ -1260,7 +1262,7 @@ index 4ac7637..d1033ad 100644
  void TextService::onLangProfileDeactivated(REFIID lang) {
  	closeClient();
  }
-@@ -256,14 +472,14 @@ void TextService::updateCandidates(Ime::EditSession* session) {
+@@ -256,14 +474,14 @@ void TextService::updateCandidates(Ime::EditSession* session) {
  	for (size_t i = 0; i < count; ++i) {
  		candidateWindow_->add(candidates_[i], selKeys_[i]);
  	}
@@ -1277,7 +1279,7 @@ index 4ac7637..d1033ad 100644
  	}
  
  	if (validCandidateListElementId_) {
-@@ -279,8 +495,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -279,8 +497,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1288,7 +1290,7 @@ index 4ac7637..d1033ad 100644
          }
      }
  }
-@@ -327,6 +543,296 @@ void TextService::hideCandidates() {
+@@ -327,6 +545,300 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -1430,11 +1432,11 @@ index 4ac7637..d1033ad 100644
 +}
 +
 +void TextService::hideGhostHint() {
-+	clearEnglishGhost(false);
++	clearEnglishGhost(false, "hide");
 +}
 +
 +// now: synchronously (in a key handler, before the key goes on); falls back to asynchronous when TSF refuses
-+bool TextService::clearEnglishGhost(bool now) {
++bool TextService::clearEnglishGhost(bool now, const char* why) {
 +	if (!englishGhost_)
 +		return false;
 +	Ime::ComPtr<ITfDocumentMgr> doc;
@@ -1444,10 +1446,14 @@ index 4ac7637..d1033ad 100644
 +		return false;
 +	}
 +	Ime::ComPtr<TextService> self(this);
++	const std::string reason = why;
 +	auto session = Ime::ComPtr<Ime::EditSession>::make(context,
-+		[self](Ime::EditSession* session, TfEditCookie cookie) {
++		[self, reason](Ime::EditSession* session, TfEditCookie cookie) {
 +			if (!self->englishGhost_)
 +				return;
++			// diagnostics: was the ghost still there when it was cleared?
++			self->noteGhost("en: clear (" + reason + ") composing=" + std::to_string(self->isComposing() ? 1 : 0) + " ghost="
++				+ std::to_string(self->hasGhost() ? 1 : 0) + " text=" + std::to_string(self->compositionString(session).size()));
 +			self->englishGhost_ = false;
 +			if (self->isComposing()) {
 +				self->setCompositionString(session, L"", 0);
@@ -1585,7 +1591,7 @@ index 4ac7637..d1033ad 100644
  // message window
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
-@@ -336,15 +842,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+@@ -336,15 +848,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
  	messageWindow_->setFont(createFont(), /*ownFont=*/true);
  	messageWindow_->setText(message);
  	
@@ -1606,7 +1612,7 @@ index 4ac7637..d1033ad 100644
  	messageWindow_->show();
  
  	messageTimerId_ = ::SetTimer(messageWindow_->hwnd(), 1, duration * 1000, (TIMERPROC)TextService::onMessageTimeout);
-@@ -355,8 +857,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
+@@ -355,8 +863,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1617,7 +1623,7 @@ index 4ac7637..d1033ad 100644
      }
  }
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..f965190 100644
+index 557efba..ebc1dbb 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
 @@ -62,6 +62,7 @@ public:
@@ -1628,7 +1634,7 @@ index 557efba..f965190 100644
  
  	// called when a compartment value is changed
  	virtual void onCompartmentChanged(const GUID& key);
-@@ -139,6 +140,24 @@ public:
+@@ -139,6 +140,25 @@ public:
      void updateMessageWindow(Ime::EditSession* session);
  	void hideMessage();
  
@@ -1639,6 +1645,7 @@ index 557efba..f965190 100644
 +	bool canShowGhost() const;
 +	// diagnostics of the ghost, sent with the next request (ghostNote) and written to the backend's log
 +	void noteGhost(const std::string& note);
++	void ghostDiagnostic(const std::string& note) const override { const_cast<TextService*>(this)->noteGhost(note); }
 +	std::string takeGhostNote() { std::string n; n.swap(ghostNote_); return n; }
 +	void showGhostHint(const std::wstring& text);
 +	void hideGhostHint();
@@ -1653,7 +1660,7 @@ index 557efba..f965190 100644
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,8 +176,14 @@ private:
+@@ -157,8 +177,14 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
@@ -1661,14 +1668,14 @@ index 557efba..f965190 100644
 +	bool englishGhost_ = false; // finite-monkime: the composition holds only the English-mode ghost
 +	std::string ghostNote_;
 +	void hideSpellWindow();
-+	bool clearEnglishGhost(bool now);
++	bool clearEnglishGhost(bool now, const char* why = "");
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
 +	std::vector<bool> candidateShaded_; // finite-monkime: candidates drawn on a faint background (candidateShaded)
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
  	UINT messageTimerId_;
  	bool updateFont_;
-@@ -170,6 +195,31 @@ private:
+@@ -170,6 +196,31 @@ private:
  
  	HMENU popupMenu_{nullptr};
  

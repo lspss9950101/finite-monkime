@@ -596,7 +596,7 @@ index 581f89f..8c6fa1a 100644
      SIZE size;
      GetTextExtentPoint32W(hDC, text_.c_str(), len, &size);
 diff --git a/src/TextService.cpp b/src/TextService.cpp
-index f27ba61..4226e8e 100644
+index f27ba61..3a7560a 100644
 --- a/src/TextService.cpp
 +++ b/src/TextService.cpp
 @@ -23,6 +23,7 @@
@@ -633,7 +633,7 @@ index f27ba61..4226e8e 100644
          [self](EditSession* session, TfEditCookie cookie) {
              ITfContext* ctx = session->context();
              if (self->composition_) {
-+                self->removeGhost(cookie, ctx);  // finite-monkime: the ghost is never committed
++                self->removeGhost(cookie, ctx, "endComposition");  // finite-monkime: the ghost is never committed
                  // move current insertion point to end of the composition string
                  ComPtr<ITfRange> compositionRange;
                  if (self->composition_->GetRange(&compositionRange) == S_OK) {
@@ -645,7 +645,7 @@ index f27ba61..4226e8e 100644
      ITfContext* context = session->context();
      if(context) {
          TfEditCookie editCookie = session->editCookie();
-@@ -300,6 +318,94 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
+@@ -300,6 +318,95 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
      }
  }
  
@@ -717,9 +717,10 @@ index f27ba61..4226e8e 100644
 +}
 +
 +// finite-monkime: deletes the ghost from the composition; returns whether there was one
-+bool TextService::removeGhost(TfEditCookie cookie, ITfContext* context) const {
++bool TextService::removeGhost(TfEditCookie cookie, ITfContext* context, const char* why) const {
 +    if (!hasGhost())
 +        return false;
++    ghostDiagnostic(std::string("removed by ") + why);
 +    const int start = ghostStart_;
 +    ghostStart_ = -1;
 +    ComPtr<ITfRange> range;
@@ -740,7 +741,17 @@ index f27ba61..4226e8e 100644
  // set cursor position in the composition area
  // 0 means the start pos of composition string
  void TextService::setCompositionCursor(EditSession* session, int pos) const {
-@@ -751,6 +857,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL fForeground) {
+@@ -724,6 +831,9 @@ STDMETHODIMP TextService::OnEndEdit(ITfContext *pContext, TfEditCookie ecReadOnl
+                         if(compareResult1 == +1 || compareResult2 == -1) {
+                             // the selection is not entirely in composion
+                             // end compositon here
++                            if (hasGhost())  // finite-monkime: diagnostics
++                                ghostDiagnostic("the selection left the composition (start " + std::to_string(compareResult1)
++                                    + ", end " + std::to_string(compareResult2) + ")");
+                             endComposition(pContext);
+                         }
+                     }
+@@ -751,6 +861,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL fForeground) {
  STDMETHODIMP TextService::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -748,7 +759,7 @@ index f27ba61..4226e8e 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
-@@ -764,6 +871,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+@@ -764,6 +875,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
      // So we need to test it again here! Windows TSF sucks!
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -756,7 +767,7 @@ index f27ba61..4226e8e 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
-@@ -792,6 +900,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+@@ -792,6 +904,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
  STDMETHODIMP TextService::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -764,7 +775,7 @@ index f27ba61..4226e8e 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
-@@ -805,6 +914,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lP
+@@ -805,6 +918,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lP
      // So we need to test it again here! Windows TSF sucks!
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -772,7 +783,7 @@ index f27ba61..4226e8e 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
-@@ -831,6 +941,13 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BO
+@@ -831,6 +945,13 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BO
  
  // ITfCompositionSink
  STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite, ITfComposition *pComposition) {
@@ -781,16 +792,16 @@ index f27ba61..4226e8e 100644
 +        ComPtr<ITfRange> range;
 +        ComPtr<ITfContext> context;
 +        if (composition_->GetRange(&range) == S_OK && range->GetContext(&context) == S_OK)
-+            removeGhost(ecWrite, context);
++            removeGhost(ecWrite, context, "the program ending the composition");
 +    }
      // This is called by TSF when our composition is terminated by others.
      // For example, when the user click on another text editor and the input focus is 
      // grabbed by others, we're ``forced'' to terminate current composition.
 diff --git a/src/TextService.h b/src/TextService.h
-index 8247817..e546586 100644
+index 8247817..5e0cdb0 100644
 --- a/src/TextService.h
 +++ b/src/TextService.h
-@@ -142,6 +142,14 @@ public:
+@@ -142,6 +142,16 @@ public:
      std::wstring compositionString(EditSession* session) const;
      void setCompositionString(EditSession* session, const wchar_t* str, int len) const;
      void setCompositionCursor(EditSession* session, int pos) const;
@@ -801,11 +812,13 @@ index 8247817..e546586 100644
 +    // returns 0 when set, otherwise where it stopped (1 no composition, 2 no attribute, 3 range, 4 start beyond the text, 5 property)
 +    int setCompositionGhost(EditSession* session, int start) const;
 +    bool hasGhost() const { return composition_ != nullptr && ghostStart_ >= 0; }
-+    bool removeGhost(TfEditCookie cookie, ITfContext* context) const;
++    bool removeGhost(TfEditCookie cookie, ITfContext* context, const char* why = "") const;
++    // finite-monkime: diagnostics of the ghost (the derived class writes them somewhere)
++    virtual void ghostDiagnostic(const std::string& note) const {}
  
      // compartment handling
      ComPtr<ITfCompartment> globalCompartment(const GUID& key) const;
-@@ -273,6 +281,8 @@ private:
+@@ -273,6 +283,8 @@ private:
      TfClientId clientId_;
      DWORD activateFlags_;
      bool isKeyboardOpened_;
@@ -814,7 +827,7 @@ index 8247817..e546586 100644
  
      // event sink cookies
      SinkAdvice threadMgrEventSink_;
-@@ -282,6 +292,7 @@ private:
+@@ -282,6 +294,7 @@ private:
      DWORD langBarSinkCookie_;
  
      ComPtr<ITfComposition> composition_; // acquired when starting composition, released when ending composition
