@@ -101,6 +101,13 @@ class LearnConfig:
     punct_scale: float = 2.0
     punct_session_weight: float = 2.0
     term_prior: float = 0.01  # where a project is relevant, this share of the words is expected to come from its terms (topics.py)
+    # Short-term memory (experiment, off by default): words and collocations go first into a per-session table; each commit moves a share of it
+    # into the long-term tables (an exponential moving average). While in short-term memory they count stm_boost times; what leaves it counts stm_keep.
+    # stm_half_life 0 = moved at once, which with stm_boost 1 and stm_keep 1 is exactly the behaviour without it
+    stm: bool = False
+    stm_half_life: float = 20.0  # in commits (of any session)
+    stm_boost: float = 3.0
+    stm_keep: float = 1.0
 
     @classmethod
     def from_saved(cls, data: dict) -> LearnConfig:
@@ -196,6 +203,58 @@ def symbol_class(sym: str) -> str:
     return "emoji" if "\ufe0f" in sym or any(ord(c) >= 0x1F000 for c in sym) else "symbol"
 
 
+class ShortTerm:
+    """Short-term memory of words and collocations (LearnConfig.stm): session -> {(table name, key): [count, scope]}, memory only.
+
+    Every commit, a share of every session's counts leaves short-term memory and is added to the long-term table (scaled by stm_keep), in the
+    scope it was observed in: long-term memory is an exponential moving average of what passed through short-term memory."""
+
+    def __init__(self) -> None:
+        self.sessions: dict[object, dict[tuple[str, object], list]] = {}
+
+    def add(self, session: object, name: str, key: object, scope: Scope, amount: float) -> None:
+        mine = self.sessions.pop(session, None) or {}
+        self.sessions[session] = mine  # most recently used goes last
+        cell = mine.get((name, key))
+        if cell is None:
+            mine[(name, key)] = [amount, scope]
+        else:
+            cell[0] += amount
+            cell[1] = scope
+
+    def get(self, session: object, name: str, key: object) -> float:
+        mine = self.sessions.get(session)
+        cell = mine.get((name, key)) if mine else None
+        return cell[0] if cell is not None else 0.0
+
+    def has(self, session: object, name: str, key: object) -> bool:
+        mine = self.sessions.get(session)
+        return bool(mine) and (name, key) in mine
+
+    def consolidate(self, share: float, keep: float, store) -> None:
+        """Move this share of everything into long-term memory: store(name, key, scope, amount)."""
+        for session in list(self.sessions):
+            mine = self.sessions[session]
+            for k, cell in list(mine.items()):
+                moved = cell[0] * share
+                cell[0] -= moved
+                if keep > 0 and moved > 0:
+                    store(k[0], k[1], cell[1], moved * keep)
+                if cell[0] < 1e-3:
+                    if keep > 0 and cell[0] > 0:
+                        store(k[0], k[1], cell[1], cell[0] * keep)
+                    del mine[k]
+            if not mine:
+                del self.sessions[session]
+        while len(self.sessions) > SESSION_LIMIT:  # the oldest session leaves short-term memory altogether
+            self.consolidate_session(next(iter(self.sessions)), keep, store)
+
+    def consolidate_session(self, session: object, keep: float, store) -> None:
+        for (name, key), (v, scope) in self.sessions.pop(session, {}).items():
+            if keep > 0:
+                store(name, key, scope, v * keep)
+
+
 class UserModel:
     """Implements engine.Scorer; also provides user new words (lexicon)."""
 
@@ -221,6 +280,7 @@ class UserModel:
         self.session: object | None = None
         self.session_punct: dict[object, dict[tuple, float]] = {}
         self._session_journal: list[tuple[dict, tuple, float]] = []  # what the last commit added (for undo)
+        self.stm = ShortTerm()  # LearnConfig.stm (experiment)
         # user new words: bases -> [Entry]; prefixes are for engine pruning
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
@@ -366,6 +426,8 @@ class UserModel:
         if (
             not term and not self.uni.data.get(t) and not self.neg_uni.data.get(t)
             and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
+            and not (self.config.stm and (self.stm.has(self._stm_session(), "uni", t)
+                                          or (prev is not None and self.stm.has(self._stm_session(), "bi", (prev, t)))))
         ):
             return -typo
         cfg = self.config
@@ -374,6 +436,10 @@ class UserModel:
             bonus -= cfg.neg_bi_scale * math.log1p(self._effective(self.neg_bi, (prev, seg.text)))
         bonus -= cfg.neg_uni_scale * math.log1p(self._effective(self.neg_uni, seg.text))
         return -bonus - typo
+
+    def _stm_session(self) -> object:
+        """Short-term memory is per session and scope (in the simulation each thread is a scope of its own)."""
+        return (self.session, self.scope)
 
     def _gain(self, prev: str | None, seg: Segment, term: float = 0.0) -> float:
         """How much likelier the word is for this user than in general: log P(word | prev, what the user typed) - log P(word).
@@ -384,6 +450,11 @@ class UserModel:
         term: probability that it is typed as a term of a project; added to the general probability (two sources of words)."""
         n = self._effective(self.uni, seg.text)
         after = self._effective(self.bi, (prev, seg.text)) if prev is not None else 0.0
+        if self.config.stm:
+            boost, sess = self.config.stm_boost, self._stm_session()
+            n += boost * self.stm.get(sess, "uni", seg.text)
+            if prev is not None:
+                after += boost * self.stm.get(sess, "bi", (prev, seg.text))
         if n <= 0 and after <= 0 and not term:
             return 0.0
         cost = self.general(seg.text) if self.general is not None else None
@@ -534,13 +605,13 @@ class UserModel:
                 for d in seg.typo:
                     self._add(self.typo_pat, d, tw)
                 self._add(self.typo_word, (seg.text, seg.typo), tw)
-            self._add(self.uni, seg.text, w)
+            self._add_word(self.uni, seg.text, w)
             if prev is not None:
-                self._add(self.bi, (prev, seg.text), w)
+                self._add_word(self.bi, (prev, seg.text), w)
             prev = seg.text
             chars += len(seg.text)
         if following is not None and prev is not None:
-            self._add(self.bi, (prev, following), cfg.accept_weight)
+            self._add_word(self.bi, (prev, following), cfg.accept_weight)
         for seg in retyped:
             for d in seg.typo:
                 self._add(self.typo_pat, d, cfg.typo_retype_weight)
@@ -554,6 +625,8 @@ class UserModel:
             if p is not None:
                 self._add(self.neg_bi, (p, seg.text), cfg.reject_weight)
         self._add(self.volume, "", float(max(chars, 1)))
+        if cfg.stm:
+            self._consolidate()
         if keys is not None:
             for b in find_boundaries(segments, keys):
                 if not b.required:
@@ -575,6 +648,22 @@ class UserModel:
                 self.history_new.append(entry)
                 self._last_entry = entry
         self._last_journal, self._journal = self._journal, None
+
+    def _add_word(self, table: Decayed, key: object, amount: float) -> None:
+        """Words and collocations: into short-term memory when it is on (experiment; not undoable there), else straight into the table."""
+        if not self.config.stm:
+            self._add(table, key, amount)
+            return
+        self.stm.add(self._stm_session(), "uni" if table is self.uni else "bi", key, self.scope, amount)
+
+    def _consolidate(self) -> None:
+        cfg = self.config
+        share = 1.0 if cfg.stm_half_life <= 0 else 1.0 - 0.5 ** (1.0 / cfg.stm_half_life)
+
+        def store(name: str, key: object, scope: Scope, amount: float) -> None:
+            getattr(self, name).add(key, scope, amount, self.clock, self.decay)
+
+        self.stm.consolidate(share, cfg.stm_keep, store)
 
     def _take_back(self, table: Decayed, key: object, scope: Scope, amount: float, clock: float) -> None:
         gone = table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
