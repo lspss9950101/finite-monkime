@@ -105,6 +105,8 @@ def mixed_engine(d) -> Engine:
         ("Meeting", "Meeting"),  # keep case
         ("su3cl3", "你好"),  # pure Bopomofo must not become English
         ("vu85.ul release", "下週要 release"),  # tone omitted; the space is a separator, not a tone
+        ("utf ", "utf "),  # tech.txt: past wordfreq's top 50000 and a valid Bopomofo abbreviation (ㄧㄔㄑ 燕巢區)
+        ("npm install", "npm install"),
     ],
 )
 def test_convert_mixed(mixed_engine, keys, expected):
@@ -142,6 +144,10 @@ def test_english_lexicon_file(tmp_path):
     assert "hello" in lex and "HELLO" in lex and "world" in lex
     assert "not-a-word" not in lex
     assert lex.cost("hello") < lex.cost("world")  # 100,000 per billion, cost compared with the default
+    # several words on a line without frequencies (tech.txt)
+    f.write_text("utf npm\nyaml\n", encoding="utf-8")
+    lex = EnglishLexicon.load([f])
+    assert {"utf", "npm", "yaml"} <= set(lex.costs)
 
 
 def test_dictionary_skips_bopomofo_symbols(d):
