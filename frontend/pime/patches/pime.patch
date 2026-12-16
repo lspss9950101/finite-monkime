@@ -897,7 +897,7 @@ index f76ff73..9d24cc0 100644
  			::DestroyMenu(popupMenu);
  			return S_OK;
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..166823c 100644
+index 4ac7637..600a121 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -17,7 +17,11 @@
@@ -965,7 +965,8 @@ index 4ac7637..166823c 100644
  	//	return true;
 -	if(!client_)
 +	if(::GetMessageExtraInfo() == (LPARAM)kInjectedTag) // finite-monkime: typed by typeOver
-+		return false;
+ 		return false;
+-	return client_->filterKeyDown(keyEvent);
 +	if(!client_ && !restoreClient())
 +		return false;
 +	noteModifierDown(keyEvent.keyCode());
@@ -1038,8 +1039,7 @@ index 4ac7637..166823c 100644
 +static bool isPasswordScope(ITfContext* context, TfEditCookie cookie, ITfRange* range) {
 +	Ime::ComPtr<ITfReadOnlyProperty> prop;
 +	if (context->GetAppProperty(kPropInputScope, &prop) != S_OK || !prop)
- 		return false;
--	return client_->filterKeyDown(keyEvent);
++		return false;
 +	VARIANT value;
 +	::VariantInit(&value);
 +	bool password = false;
@@ -1108,7 +1108,8 @@ index 4ac7637..166823c 100644
 -	if(!client_)
 +	const bool clicked = modifierUpAfterClick(keyEvent.keyCode()); // finite-monkime
 +	if(!client_ || inPassword_) // finite-monkime
-+		return false;
+ 		return false;
+-	return client_->filterKeyUp(keyEvent);
 +	return client_->filterKeyUp(keyEvent, clicked);
 +}
 +
@@ -1135,8 +1136,7 @@ index 4ac7637..166823c 100644
 +
 +bool TextService::modifierUpAfterClick(UINT keyCode) {
 +	if (keyCode != heldModifier_)
- 		return false;
--	return client_->filterKeyUp(keyEvent);
++		return false;
 +	heldModifier_ = 0;
 +	return mouseMeanwhile_ | mouseClicked();
  }
@@ -1180,21 +1180,28 @@ index 4ac7637..166823c 100644
  void TextService::onLangProfileDeactivated(REFIID lang) {
  	closeClient();
  }
-@@ -279,8 +492,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -262,8 +475,7 @@ void TextService::updateCandidates(Ime::EditSession* session) {
+ 	RECT textRect;
+ 	// get the position of composition area from TSF
+ 	if (selectionRect(session, &textRect)) {
+-		// FIXME: where should we put the candidate window?
+-		candidateWindow_->move(textRect.left, textRect.bottom);
++		candidateWindow_->moveNear(textRect, windowGap()); // finite-monkime: same place as updateCandidatesWindow
+ 	}
+ 
+ 	if (validCandidateListElementId_) {
+@@ -279,8 +491,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
 -            // FIXME: where should we put the candidate window?
 -            candidateWindow_->move(textRect.left, textRect.bottom);
-+            // finite-monkime: leave a gap so the window does not cover the composition underline
-+            HDC dc = ::GetDC(NULL);
-+            const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
-+            ::ReleaseDC(NULL, dc);
-+            candidateWindow_->move(textRect.left, textRect.bottom + gap);
++            // finite-monkime: leave a gap so the window does not cover the composition underline; above the text near the bottom of the screen
++            candidateWindow_->moveNear(textRect, windowGap());
          }
      }
  }
-@@ -327,6 +543,179 @@ void TextService::hideCandidates() {
+@@ -327,6 +539,185 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -1240,16 +1247,14 @@ index 4ac7637..166823c 100644
 +			w->add(text, L' ');
 +			w->recalculateSize();
 +			w->refresh();
-+			HDC dc = ::GetDC(NULL);
-+			const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
-+			::ReleaseDC(NULL, dc);
++			const int gap = windowGap();
 +			// picking (candidate explanation): to the right of the candidate window, not over it
 +			RECT cand;
 +			if (self->showingCandidates_ && self->candidateWindow_ && self->candidateWindow_->hwnd()
 +				&& ::GetWindowRect(self->candidateWindow_->hwnd(), &cand))
 +				w->move(cand.right + gap, cand.top);
 +			else
-+				w->move(rc.left, rc.bottom + gap);
++				w->moveNear(rc, gap);
 +			w->Show(TRUE);
 +		});
 +	HRESULT result;
@@ -1356,6 +1361,14 @@ index 4ac7637..166823c 100644
 +	return read(true, kBefore, before) && read(false, kAfter, after);
 +}
 +
++// finite-monkime: space between the text and the windows next to it (style windowGap, scaled with DPI)
++int TextService::windowGap() {
++	HDC dc = ::GetDC(NULL);
++	const int gap = ::MulDiv(GetImeStyle().windowGap, ::GetDeviceCaps(dc, LOGPIXELSY), 96);
++	::ReleaseDC(NULL, dc);
++	return gap;
++}
++
 +// finite-monkime: where the caret (or selection) is on screen, composing or not
 +bool TextService::caretRect(Ime::EditSession* session, RECT* rect) {
 +	Ime::ComPtr<ITfContextView> view;
@@ -1374,25 +1387,39 @@ index 4ac7637..166823c 100644
  // message window
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
-@@ -337,12 +726,10 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+@@ -336,15 +727,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+ 	messageWindow_->setFont(createFont(), /*ownFont=*/true);
  	messageWindow_->setText(message);
  	
- 	int x = 0, y = 0;
+-	int x = 0, y = 0;
 -	if(isComposing()) {
 -		RECT rc;
 -		if(selectionRect(session, &rc)) {
 -			x = rc.left;
 -			y = rc.bottom;
 -		}
+-	}
+-	messageWindow_->move(x, y);
 +	RECT rc;
-+	if(caretRect(session, &rc)) { // finite-monkime: also without a composition (selectionRect needs one)
-+		x = rc.left;
-+		y = rc.bottom;
- 	}
- 	messageWindow_->move(x, y);
++	if(caretRect(session, &rc)) // finite-monkime: also without a composition (selectionRect needs one); above the text near the bottom of the screen
++		messageWindow_->moveNear(rc, windowGap());
++	else
++		messageWindow_->move(0, 0);
  	messageWindow_->show();
+ 
+ 	messageTimerId_ = ::SetTimer(messageWindow_->hwnd(), 1, duration * 1000, (TIMERPROC)TextService::onMessageTimeout);
+@@ -355,8 +742,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
+         RECT textRect;
+         // get the position of composition area from TSF
+         if (selectionRect(session, &textRect)) {
+-            // FIXME: where should we put the message window?
+-            messageWindow_->move(textRect.left, textRect.bottom);
++            messageWindow_->moveNear(textRect, windowGap()); // finite-monkime
+         }
+     }
+ }
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..5e98972 100644
+index 557efba..b799cb5 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
 @@ -62,6 +62,7 @@ public:
@@ -1403,7 +1430,7 @@ index 557efba..5e98972 100644
  
  	// called when a compartment value is changed
  	virtual void onCompartmentChanged(const GUID& key);
-@@ -139,6 +140,16 @@ public:
+@@ -139,6 +140,17 @@ public:
      void updateMessageWindow(Ime::EditSession* session);
  	void hideMessage();
  
@@ -1416,11 +1443,12 @@ index 557efba..5e98972 100644
 +	bool takeCaretMoved() { const bool moved = caretMoved_; caretMoved_ = false; return moved; }
 +	bool textAroundCaret(Ime::EditSession* session, std::wstring& before, std::wstring& after);
 +	bool caretRect(Ime::EditSession* session, RECT* rect);
++	static int windowGap();
 +
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,6 +168,7 @@ private:
+@@ -157,6 +169,7 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
@@ -1428,7 +1456,7 @@ index 557efba..5e98972 100644
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
-@@ -170,6 +182,31 @@ private:
+@@ -170,6 +183,31 @@ private:
  
  	HMENU popupMenu_{nullptr};
  

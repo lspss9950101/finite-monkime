@@ -464,6 +464,7 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
   - 組字區：還沒確認的字用淡主題色底（主題色混程式背景，像半透明；細底線不明顯）；`compositionHighlight: [起, 迄]` 把目前分段標成主題色底、白字。
     試過粗底線：常被候選視窗蓋住、也會被程式覆寫（Claude Code 等會自己重畫）；底色最醒目，代價是有些程式塗滿整個行高。
     候選視窗和文字之間留 4px（隨 DPI）間距
+    下方放不下時（打字的地方靠近螢幕底部）改放在文字上方（ImeWindow::moveNear；原本只往上推到螢幕內，會蓋住正在打的字，#11）。訊息視窗、拼字提示同樣
   - 外觀全部參數化：`customizeUI.candStyle`（DLL 的 ImeStyle：深淺兩套顏色、間距、圓角、反白樣式、組字區的底色與線）。
     預設值由後端從主題色推出（settings.py 的 default_style），使用者在 settings.json 的 style 覆蓋；改外觀不用重新編譯
   - CMake 加 `/utf-8`（中文註解；MSVC 預設照系統字碼頁讀，Big5 會把註解後一行吃掉）與 `PIME_DLL_ONLY`（不編 Rust 啟動器）

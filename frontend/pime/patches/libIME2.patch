@@ -421,6 +421,44 @@ index 51d9f5c..2738b23 100644
      const DisplayAttributeInfo* inputAttrib() const {
          return displayAttrInfos_.empty() ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_.front());
      }
+diff --git a/src/ImeWindow.cpp b/src/ImeWindow.cpp
+index a7003c0..dcb9252 100644
+--- a/src/ImeWindow.cpp
++++ b/src/ImeWindow.cpp
+@@ -96,6 +96,20 @@ void ImeWindow::move(int x, int y) {
+     ::MoveWindow(hwnd_, x, y, w, h, TRUE);
+ }
+ 
++// finite-monkime: move() keeps the window on screen by pushing it up, which puts it right over the text being typed
++// when that is near the bottom of the screen (issue #11). Here it goes above the text instead, if it fits there.
++void ImeWindow::moveNear(const RECT& text, int gap) {
++    int w, h;
++    size(&w, &h);
++    int y = text.bottom + gap;
++    HMONITOR monitor = ::MonitorFromRect(&text, MONITOR_DEFAULTTONEAREST);
++    MONITORINFO mi;
++    mi.cbSize = sizeof(mi);
++    if (::GetMonitorInfo(monitor, &mi) && y + h > mi.rcWork.bottom && text.top - gap - h >= mi.rcWork.top)
++        y = text.top - gap - h;
++    move(text.left, y);
++}
++
+ // Sets the font used by this window. When ownFont is true, ImeWindow takes
+ // ownership of f and calls ::DeleteObject() when replaced or destroyed.
+ void ImeWindow::setFont(HFONT f, bool ownFont) {
+diff --git a/src/ImeWindow.h b/src/ImeWindow.h
+index ee7e00c..503a65b 100644
+--- a/src/ImeWindow.h
++++ b/src/ImeWindow.h
+@@ -34,6 +34,8 @@ public:
+     ImeWindow(TextService* service);
+     virtual ~ImeWindow(void);
+     void move(int x, int y);
++    // finite-monkime: below the text, or above it when there is no room below (issue #11)
++    void moveNear(const RECT& text, int gap);
+     bool isImmersive() {
+         return textService_->isImmersive();
+     }
 diff --git a/src/MessageWindow.cpp b/src/MessageWindow.cpp
 index 581f89f..8c6fa1a 100644
 --- a/src/MessageWindow.cpp
