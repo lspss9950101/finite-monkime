@@ -235,7 +235,7 @@ index 6a7aae5..9e298b0 100644
  
  	HWND targetHwnd = NULL;
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..c7fc941 100644
+index 8b4e4a7..286a468 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,13 +25,19 @@
@@ -380,7 +380,20 @@ index 8b4e4a7..c7fc941 100644
  }
  
  void Client::updateSelectionKeys(json& msg) {
-@@ -226,6 +333,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+@@ -137,10 +244,8 @@ void Client::updateMessageWindow(json& msg, Ime::EditSession* session, bool& end
+ 		auto& message = showMessageVal["message"];
+ 		auto& duration = showMessageVal["duration"];
+ 		if (message.is_string() && duration.is_number_integer()) {
+-			if (!textService_->isComposing()) {
+-				textService_->startComposition(session->context());
+-				endComposition = true;
+-			}
++			// finite-monkime: no composition is started just to place the message: a composition takes over the selected text,
++			// and ending it right away deletes that text in many programs (issue #3). showMessage finds the caret by itself.
+ 			textService_->showMessage(session, utf8ToUtf16(message.get<string>().c_str()), duration.get<int>());
+ 		}
+ 	}
+@@ -226,6 +331,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
@@ -398,7 +411,7 @@ index 8b4e4a7..c7fc941 100644
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
-@@ -320,7 +438,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -320,7 +436,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  
  	// show message
  	bool endComposition = false;
@@ -413,7 +426,7 @@ index 8b4e4a7..c7fc941 100644
  
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
-@@ -330,6 +454,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -330,6 +452,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  	}
  
  	if (session != nullptr) { // if an edit session is available
@@ -427,7 +440,7 @@ index 8b4e4a7..c7fc941 100644
  		updateCandidateList(msg, session);
  
  		updateCommitString(msg, session);
-@@ -397,12 +528,19 @@ bool Client::ensureConnected() {
+@@ -397,12 +526,19 @@ bool Client::ensureConnected() {
  	if (state_ == State::Disconnected && isActivated_) {
  		startAsyncConnect();
  	}
@@ -447,7 +460,7 @@ index 8b4e4a7..c7fc941 100644
  	if (state_ == State::Ready) {
  		json req = createRpcRequest("onActivate");
  		req["isKeyboardOpen"] = textService_->isKeyboardOpened();
-@@ -419,6 +557,7 @@ void Client::onActivate() {
+@@ -419,6 +555,7 @@ void Client::onActivate() {
  
  void Client::onDeactivate() {
  	isActivated_ = false;
@@ -455,7 +468,7 @@ index 8b4e4a7..c7fc941 100644
  	state_ = State::Disconnected;
  	if (connector_) {
  		connector_->cancel();
-@@ -435,13 +574,18 @@ void Client::onDeactivate() {
+@@ -435,13 +572,18 @@ void Client::onDeactivate() {
  	}
  }
  
@@ -475,7 +488,7 @@ index 8b4e4a7..c7fc941 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -458,6 +602,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+@@ -458,6 +600,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
  
  	json req = createRpcRequest("onKeyDown");
  	addKeyEventToRpcRequest(req, keyEvent);
@@ -487,6 +500,23 @@ index 8b4e4a7..c7fc941 100644
 +			req["textAfter"] = utf16ToUtf8(after.c_str());
 +		}
 +	}
+ 
+ 	json ret;
+ 	callRpcMethod(req, ret);
+@@ -467,13 +617,15 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+ 	return false;
+ }
+ 
+-bool Client::filterKeyUp(Ime::KeyEvent& keyEvent) {
++bool Client::filterKeyUp(Ime::KeyEvent& keyEvent, bool mouseClicked) {
+ 	if (!ensureConnected()) {
+ 		return false;
+ 	}
+ 
+ 	json req = createRpcRequest("filterKeyUp");
+ 	addKeyEventToRpcRequest(req, keyEvent);
++	if (mouseClicked) // finite-monkime: the mouse was clicked while this modifier was held
++		req["mouseClicked"] = true;
  
  	json ret;
  	callRpcMethod(req, ret);
@@ -600,10 +630,10 @@ index 8b4e4a7..c7fc941 100644
  		}
  	}
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
-index feb9813..c011a11 100644
+index feb9813..a9fa986 100644
 --- a/PIMETextService/PIMEClient.h
 +++ b/PIMETextService/PIMEClient.h
-@@ -65,9 +65,10 @@ public:
+@@ -65,12 +65,13 @@ public:
  
  	// handlers for the text service
  	void onActivate();
@@ -614,7 +644,11 @@ index feb9813..c011a11 100644
 +	bool filterKeyDown(Ime::KeyEvent& keyEvent, const std::wstring* textBefore = nullptr);
  	bool onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session);
  
- 	bool filterKeyUp(Ime::KeyEvent& keyEvent);
+-	bool filterKeyUp(Ime::KeyEvent& keyEvent);
++	bool filterKeyUp(Ime::KeyEvent& keyEvent, bool mouseClicked = false);
+ 	bool onKeyUp(Ime::KeyEvent& keyEvent, Ime::EditSession* session);
+ 
+ 	bool onPreservedKey(const GUID& guid);
 @@ -83,6 +84,8 @@ public:
  	// called when a language bar button needs a menu
  	HMENU onMenu(LangBarButton* btn);
@@ -863,7 +897,7 @@ index f76ff73..9d24cc0 100644
  			::DestroyMenu(popupMenu);
  			return S_OK;
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..758f019 100644
+index 4ac7637..166823c 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -17,7 +17,11 @@
@@ -925,7 +959,7 @@ index 4ac7637..758f019 100644
  	if(client_) {
  		closeClient();
  	}
-@@ -89,9 +119,138 @@ void TextService::onFocus() {
+@@ -89,9 +119,139 @@ void TextService::onFocus() {
  bool TextService::filterKeyDown(Ime::KeyEvent& keyEvent) {
  	// if (keyEvent.isKeyToggled(VK_CAPITAL))
  	//	return true;
@@ -933,8 +967,8 @@ index 4ac7637..758f019 100644
 +	if(::GetMessageExtraInfo() == (LPARAM)kInjectedTag) // finite-monkime: typed by typeOver
 +		return false;
 +	if(!client_ && !restoreClient())
- 		return false;
--	return client_->filterKeyDown(keyEvent);
++		return false;
++	noteModifierDown(keyEvent.keyCode());
 +	// finite-monkime: passwords: the key never reaches the backend. Keys that can end a word bring the text before the caret
 +	// along, so the backend can tell ordinary text from a prompt that hides what is typed.
 +	if (!isComposing()) {
@@ -1004,7 +1038,8 @@ index 4ac7637..758f019 100644
 +static bool isPasswordScope(ITfContext* context, TfEditCookie cookie, ITfRange* range) {
 +	Ime::ComPtr<ITfReadOnlyProperty> prop;
 +	if (context->GetAppProperty(kPropInputScope, &prop) != S_OK || !prop)
-+		return false;
+ 		return false;
+-	return client_->filterKeyDown(keyEvent);
 +	VARIANT value;
 +	::VariantInit(&value);
 +	bool password = false;
@@ -1066,16 +1101,48 @@ index 4ac7637..758f019 100644
  }
  
  // virtual
-@@ -105,7 +264,7 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
+@@ -105,9 +265,38 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
  
  // virtual
  bool TextService::filterKeyUp(Ime::KeyEvent& keyEvent) {
 -	if(!client_)
++	const bool clicked = modifierUpAfterClick(keyEvent.keyCode()); // finite-monkime
 +	if(!client_ || inPassword_) // finite-monkime
++		return false;
++	return client_->filterKeyUp(keyEvent, clicked);
++}
++
++// finite-monkime: a modifier tapped alone toggles Chinese/English in the backend, but Shift+click (or Ctrl+click) selects text
++// and must not toggle (issue #3). No key comes between, so the mouse is checked here: from the first press to the release.
++static bool mouseClicked() {
++	bool clicked = false;
++	for (int button : { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON })
++		clicked |= (::GetAsyncKeyState(button) & 0x8001) != 0;
++	return clicked;
++}
++
++void TextService::noteModifierDown(UINT keyCode) {
++	if (keyCode != VK_SHIFT && keyCode != VK_CONTROL)
++		return;
++	if (heldModifier_ != keyCode) { // first press (auto-repeat sends more)
++		heldModifier_ = keyCode;
++		mouseMeanwhile_ = false;
++		mouseClicked(); // forget clicks from before
++	}
++	else
++		mouseMeanwhile_ |= mouseClicked();
++}
++
++bool TextService::modifierUpAfterClick(UINT keyCode) {
++	if (keyCode != heldModifier_)
  		return false;
- 	return client_->filterKeyUp(keyEvent);
+-	return client_->filterKeyUp(keyEvent);
++	heldModifier_ = 0;
++	return mouseMeanwhile_ | mouseClicked();
  }
-@@ -143,6 +302,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
+ 
+ // virtual
+@@ -143,6 +332,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
  	return false;
  }
  
@@ -1088,7 +1155,7 @@ index 4ac7637..758f019 100644
  // called when a language bar button needs a menu
  // virtual
  HMENU TextService::onMenu(LangBarButton* btn) {
-@@ -213,6 +378,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
+@@ -213,6 +408,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
  	client_->onActivate();
  }
  
@@ -1113,7 +1180,7 @@ index 4ac7637..758f019 100644
  void TextService::onLangProfileDeactivated(REFIID lang) {
  	closeClient();
  }
-@@ -279,8 +462,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -279,8 +492,11 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1127,7 +1194,7 @@ index 4ac7637..758f019 100644
          }
      }
  }
-@@ -327,6 +513,164 @@ void TextService::hideCandidates() {
+@@ -327,6 +543,179 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -1289,11 +1356,43 @@ index 4ac7637..758f019 100644
 +	return read(true, kBefore, before) && read(false, kAfter, after);
 +}
 +
++// finite-monkime: where the caret (or selection) is on screen, composing or not
++bool TextService::caretRect(Ime::EditSession* session, RECT* rect) {
++	Ime::ComPtr<ITfContextView> view;
++	if (session == nullptr || session->context()->GetActiveView(&view) != S_OK)
++		return false;
++	TF_SELECTION selection;
++	ULONG count = 0;
++	if (session->context()->GetSelection(session->editCookie(), TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1)
++		return false;
++	BOOL clipped;
++	const bool found = view->GetTextExt(session->editCookie(), selection.range, rect, &clipped) == S_OK;
++	selection.range->Release();
++	return found;
++}
++
  // message window
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
+@@ -337,12 +726,10 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+ 	messageWindow_->setText(message);
+ 	
+ 	int x = 0, y = 0;
+-	if(isComposing()) {
+-		RECT rc;
+-		if(selectionRect(session, &rc)) {
+-			x = rc.left;
+-			y = rc.bottom;
+-		}
++	RECT rc;
++	if(caretRect(session, &rc)) { // finite-monkime: also without a composition (selectionRect needs one)
++		x = rc.left;
++		y = rc.bottom;
+ 	}
+ 	messageWindow_->move(x, y);
+ 	messageWindow_->show();
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..a4068af 100644
+index 557efba..5e98972 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
 @@ -62,6 +62,7 @@ public:
@@ -1304,7 +1403,7 @@ index 557efba..a4068af 100644
  
  	// called when a compartment value is changed
  	virtual void onCompartmentChanged(const GUID& key);
-@@ -139,6 +140,15 @@ public:
+@@ -139,6 +140,16 @@ public:
      void updateMessageWindow(Ime::EditSession* session);
  	void hideMessage();
  
@@ -1316,11 +1415,12 @@ index 557efba..a4068af 100644
 +	// finite-monkime: a few characters on both sides of the caret (or selection); false if the program does not tell
 +	bool takeCaretMoved() { const bool moved = caretMoved_; caretMoved_ = false; return moved; }
 +	bool textAroundCaret(Ime::EditSession* session, std::wstring& before, std::wstring& after);
++	bool caretRect(Ime::EditSession* session, RECT* rect);
 +
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,6 +167,7 @@ private:
+@@ -157,6 +168,7 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
@@ -1328,7 +1428,7 @@ index 557efba..a4068af 100644
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
-@@ -170,6 +181,26 @@ private:
+@@ -170,6 +182,31 @@ private:
  
  	HMENU popupMenu_{nullptr};
  
@@ -1341,6 +1441,11 @@ index 557efba..a4068af 100644
 +	static void CALLBACK onCaretTimer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time);
 +	bool caretMoved_ = false;
 +	bool inPassword_ = false;
++	// finite-monkime: Shift/Ctrl held while the mouse clicked (Shift+click selects; not a tap)
++	void noteModifierDown(UINT keyCode);
++	bool modifierUpAfterClick(UINT keyCode);
++	UINT heldModifier_ = 0;
++	bool mouseMeanwhile_ = false;
 +	UINT_PTR caretTimer_ = 0;
 +	ULONGLONG lastKeyTime_ = 0;
 +	HWND lastKeyWindow_ = nullptr;

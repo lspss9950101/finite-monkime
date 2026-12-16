@@ -124,6 +124,14 @@ def test_shift_with_letter_is_not_tap(svc):
     assert not svc.english
 
 
+def test_shift_click_is_not_tap(svc):
+    """Shift+click selects text: the DLL says the mouse was clicked while Shift was held, so it does not toggle."""
+    press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
+    r = svc.handle({"method": "filterKeyUp", "mouseClicked": True, **ev(VK_SHIFT)})
+    assert not r.get("return") and "showMessage" not in r
+    assert not svc.english
+
+
 def test_caps_lock_passes_through(svc):
     assert press(svc, ev(0x41, "A", toggled=(0x14,)))[0] is False
 

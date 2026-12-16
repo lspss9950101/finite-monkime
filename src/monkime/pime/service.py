@@ -163,6 +163,8 @@ class MonkimeService:
                 self.s.set_surroundings(msg["textBefore"], msg["textAfter"])
             ret = self._safely(self.on_key_down, KeyEvent.from_msg(msg))
         elif method == "filterKeyUp":
+            if msg.get("mouseClicked"):  # Shift+click (or Ctrl+click) selects text: not a tap (finite-monkime DLL, issue #3)
+                self._shift_tap = False
             ret = self.filter_key_up(KeyEvent.from_msg(msg))
         elif method == "onKeyUp":
             ret = self._safely(self.on_key_up, KeyEvent.from_msg(msg))
