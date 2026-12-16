@@ -213,6 +213,7 @@ class Session:
         return min(pos, len(self.text))
 
     def _set_caret(self, pos: int) -> None:
+        self._picked = None
         self.caret = None if pos >= len(self.keys) else pos
         self.cursor = max(pos - 1, 0)  # current segment: the segment containing the character before the insertion point
 
@@ -220,6 +221,7 @@ class Session:
         return View(self.text, self.segments(), self.cursor_index(), self.candidates, self.highlight, self.picking)
 
     def _changed(self) -> None:
+        self._picked = None
         self._best = None
         self.candidates = None
         self.highlight = 0
@@ -661,6 +663,7 @@ class Session:
         self.highlight = 0
 
     def open_candidates(self) -> None:
+        self._pick_next()
         inside = self._range_segments()
         if inside is not None:
             self.looked.add((inside[0].start, inside[-1].end))
@@ -1032,6 +1035,24 @@ class Session:
         if self.caret is not None:  # move the insertion point to after the chosen segment (or keep the same segment selected)
             self._set_caret(chosen.end)
         self._changed()
+        self._picked = (self.keys, chosen.start, chosen.end)
+
+    _picked: tuple | None = None  # (keys, start, end) of the segment just picked, until anything else happens (#10)
+
+    def _pick_next(self) -> None:
+        """↓ right after a pick goes on to the next word (continuous picking, #10): the insertion point moves to after it. Anything
+        in between (typing, moving the insertion point, another key that changes the composition) ends this. After the last
+        word, ↓ opens the same one again."""
+        picked, self._picked = self._picked, None
+        if picked is None or self._active_selection() is not None:
+            return
+        keys, start, end = picked
+        seg = self.current_segment()
+        if keys != self.keys or seg is None or seg.end != end or seg.start < start:  # a phrase pick ends in several segments
+            return
+        nxt = next((s for s in self.segments() if s.start >= end and s.kind != "space"), None)
+        if nxt is not None:
+            self._set_caret(nxt.end)
 
     def _select_phrase(self, index: int, chosen: Segment) -> None:
         """Picked the whole-range conversion: split it back into segments, each fixed as a manual pick."""
@@ -1057,6 +1078,7 @@ class Session:
         if self.caret is not None:
             self._set_caret(hi)
         self._changed()
+        self._picked = (self.keys, lo, hi)
 
     def _note_pick(self, index: int, chosen: Segment) -> None:
         """Typing log: number of candidate picks; found only after page 2, or a typo correction that was replaced, is recorded as a problem. Picking symbols or Bopomofo does not count as a correction."""

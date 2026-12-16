@@ -820,3 +820,35 @@ def test_word_one_symbol_away_is_listed_after_the_usual_candidates(engine):
     assert all(t in listed for t in plain) and listed.index(plain[1]) < i
     s.select(i)
     assert s.text == "裡面"
+
+
+def test_down_right_after_a_pick_goes_on_to_the_next_word(engine):
+    """Continuous picking (#10): ↓ after a pick opens the next word; after the last word it opens the same one; anything in
+    between (here moving the insertion point) ends it."""
+    s = typed(engine, KEYS_JIADIAN)
+    s.caret_home()
+    s.caret_right()  # after 這
+    words = [g.text for g in s.segments()]
+    assert words == ["這", "家電", "的"]
+    s.open_candidates()
+    assert s.current_segment().text == "這"
+    s.select(0)
+    s.open_candidates()
+    assert s.current_segment().text == "家電" and s.candidates[0].text == "家電"
+    s.select(next(i for i, c in enumerate(s.candidates) if c.text == "家店" or c.text == "家電"))
+    s.open_candidates()
+    assert s.current_segment().text == "的"
+    s.select(0)
+    s.open_candidates()
+    assert s.current_segment().text == "的"  # the last word: opens it again
+    s.close_candidates()
+    # moving in between ends it
+    s = typed(engine, KEYS_JIADIAN)
+    s.caret_home()
+    s.caret_right()
+    s.open_candidates()
+    s.select(0)
+    s.caret_left()
+    s.caret_right()
+    s.open_candidates()
+    assert s.current_segment().text == "這"

@@ -12,10 +12,12 @@ from monkime.pime.keys import (
     VK_CONTROL,
     VK_DOWN,
     VK_END,
+    VK_HOME,
     VK_ESCAPE,
     VK_LEFT,
     VK_MENU,
     VK_RETURN,
+    VK_RIGHT,
     VK_SHIFT,
     VK_SPACE,
     key_states,
@@ -522,3 +524,15 @@ def test_text_committed_before_an_error_is_sent_once(svc, monkeypatch):
         m.setattr(svc, "_update", lambda ret: 1 / 0)
         r = _press(svc, "\r", VK_RETURN)
     assert r["commitString"] == "你好" and r["compositionString"] == "" and not svc.s.keys
+
+
+def test_down_after_picking_moves_to_the_next_word(svc):
+    """#10: Down, pick, Down again opens the next word's candidates (like other input methods)."""
+    type_keys(svc, "5k4ru8 2u042k7")  # 這家電的
+    press(svc, ev(VK_HOME))
+    press(svc, ev(VK_RIGHT))  # after 這
+    _, r = press(svc, ev(VK_DOWN))
+    assert r["showCandidates"]
+    press(svc, char_ev("1"))
+    _, r = press(svc, ev(VK_DOWN))
+    assert r["showCandidates"] and r["candidateList"][0].split("（")[0] == "家電"
