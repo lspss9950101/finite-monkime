@@ -307,8 +307,9 @@ def fit(args) -> None:
     mask = np.concatenate([p["mask"] for p in parts])
     y = np.concatenate([p["y"] for p in parts])
     w_data = parts[-1]["w"]
-    keep = y >= 0
-    X, mask, y = X[keep], mask[keep], y[keep]
+    oracle = np.concatenate([p["oracle"] if "oracle" in p else np.zeros(len(p["y"]), bool) for p in parts])
+    keep = (y >= 0) & ~(oracle & args.no_oracle)
+    X, mask, y, oracle = X[keep], mask[keep], y[keep], oracle[keep]
     n = len(y)
     theta0 = np.log(w_data)
     theta = theta0.copy()
@@ -330,8 +331,6 @@ def fit(args) -> None:
             nll, g_i = args.cap * t, g_i * (1 - t * t)[:, None]
         reg = args.l2 * np.sum((theta - theta0) ** 2)
         return nll.mean() + reg, g_i.mean(axis=0) * w + 2 * args.l2 * (theta - theta0), cost
-
-    oracle = np.concatenate([p["oracle"] if "oracle" in p else np.zeros(len(p["y"]), bool) for p in parts])[keep]
 
     def top1(cost):
         right = cost.argmin(axis=1) == y
@@ -425,7 +424,8 @@ def main() -> None:
     f.add_argument("--l2", type=float, default=0.01)
     f.add_argument("--lr", type=float, default=0.02)
     f.add_argument("--iters", type=int, default=800)
-    f.add_argument("--cap", type=float, default=3.0, help="bound of each sentence's loss (0 = plain log-likelihood)")
+    f.add_argument("--cap", type=float, default=0.0, help="bound of each sentence's loss (0 = plain log-likelihood)")
+    f.add_argument("--no-oracle", action="store_true", help="leave out the sentences whose reference was added by constraints")
     e = sub.add_parser("eval")
     e.add_argument("--weights", type=Path, nargs="*", default=[])
     e.add_argument("--split", choices=["sim", "holdout"], default="holdout")
