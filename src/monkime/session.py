@@ -693,6 +693,8 @@ class Session:
         if zhuyin and all(c.text != zhuyin for c in cands):
             cands.append(Segment(lo, hi, zhuyin, "zhuyin"))
         self._keys_to_page_two(cands, raw, zhuyin)
+        # symbols, emoji and kaomoji named by the range (翻桌, 我回來了: names that are not one word)
+        self._add_symbols(cands, Segment(lo, hi, current, "zh"), current)
         self.candidates = cands
         self.highlight = 0
 
@@ -1115,10 +1117,10 @@ class Session:
                   if s not in have and cat.get(s, "other") not in off]
         from .learning import symbol_class
 
-        # How many to show on the first page depends on the user's habit (emoji and other symbols counted separately; those never picked are not shown; see UserModel.symbol_slots)
+        # How many to show on the first page depends on the user's habit (kaomoji, emoji and other symbols counted separately; those never picked are not shown; see UserModel.symbol_slots)
         limit, threshold = (1, EXACT) if single_top else (self.SYMBOLS_FIRST_PAGE, EARLY)
         user = self.user
-        slots = {c: (user.symbol_slots(c, limit) if user is not None else limit) for c in ("emoji", "symbol")}
+        slots = {c: (user.symbol_slots(c, limit) if user is not None else limit) for c in ("emoji", "symbol", "kaomoji")}
         if single_top:
             slots = {c: min(n, 1) for c, n in slots.items()}
         first: list[str] = []
