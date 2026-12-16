@@ -135,6 +135,7 @@ class MonkimeService:
         self._reply: dict = {}
         # automatic question (askrate.py): the question currently shown; on_answer(question, answer) is set by Server
         self._ask = None
+        self._answer_held: int | None = None  # F1/F2/F3 that answered a question: its auto-repeat and release are eaten too (issue #14)
         self._hide_pending = False  # PIME does not apply replies to filterKeyDown: closing a message has to wait for the next reply that will be applied
         self.on_answer: Callable | None = None
         self.on_english_word: Callable[[str], None] | None = None  # a word finished in English mode
@@ -172,6 +173,7 @@ class MonkimeService:
             self.on_activate()
         elif method == "onDeactivate":
             self.ask_done("ignored")
+            self._answer_held = None
             self._abandon()
             self._watch.reset()
             self.s.left_position()
@@ -351,6 +353,10 @@ class MonkimeService:
         if ev.key_code in (VK_SHIFT, VK_CONTROL):
             self._shift_tap = self._is_tap_down(ev)
             return False
+        if self._answer_held is not None:
+            if ev.key_code == self._answer_held:  # auto-repeat of the answer key: the question is gone, but the key must not reach the program
+                return True
+            self._answer_held = None
         if self._ask is not None:
             if self._ask_key(ev) is not None:
                 return True
@@ -455,9 +461,12 @@ class MonkimeService:
         self._bind_again()
         km = self.keymap
         k = ev.key_code
+        if k == self._answer_held:
+            return True
         if self._ask is not None:
             answer = self._ask_key(ev)
             if answer is not None:
+                self._answer_held = k
                 self.ask_done(answer)
                 return True
         if (self.composing and self._fix is not None and s.candidates is None and not s.picking
@@ -618,6 +627,8 @@ class MonkimeService:
         return self._update(True)
 
     def filter_key_up(self, ev: KeyEvent) -> bool:
+        if ev.key_code == self._answer_held:
+            return True
         if ev.key_code in (VK_SHIFT, VK_CONTROL) and self._shift_tap:
             return True
         if ev.key_code == self.cfg.pick_key and self.s.picking:
@@ -626,6 +637,9 @@ class MonkimeService:
 
     def on_key_up(self, ev: KeyEvent) -> bool:
         self._bind_again()
+        if ev.key_code == self._answer_held:
+            self._answer_held = None
+            return True
         if ev.key_code in (VK_SHIFT, VK_CONTROL) and self._shift_tap:
             self._shift_tap = False
             self._toggle_english()

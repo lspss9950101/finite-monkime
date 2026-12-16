@@ -132,6 +132,25 @@ def test_shift_click_is_not_tap(svc):
     assert not svc.english
 
 
+def test_answer_key_repeat_and_release_are_eaten(svc):
+    """F1 answers the question: its auto-repeat and its release must not reach the program either (issue #14)."""
+    import time
+
+    from monkime.pime.askrate import Question
+
+    answers = []
+    svc.on_answer = lambda q, a: answers.append(a)
+    svc.ask(Question("lag", "", "很卡嗎？", time.time()))
+    F1 = 0x70
+    assert press(svc, ev(F1, down=(F1,)))[0] is True
+    assert answers == ["bad"]
+    assert press(svc, ev(F1, down=(F1,)))[0] is True  # auto-repeat: no question any more, still eaten
+    assert answers == ["bad"]
+    assert press(svc, ev(F1), up=True)[0] is True
+    assert press(svc, ev(F1, down=(F1,)))[0] is False  # released: the next F1 is the program's
+    assert press(svc, ev(F1), up=True)[0] is False
+
+
 def test_caps_lock_passes_through(svc):
     assert press(svc, ev(0x41, "A", toggled=(0x14,)))[0] is False
 

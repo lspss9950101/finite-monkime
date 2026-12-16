@@ -251,6 +251,7 @@ def test_ask_in_service(engine, tmp_path):
     eaten, r = press(svc, ev(0x70))
     assert eaten and svc._ask is None and "謝謝" in r["showMessage"]["message"] and "hideMessage" not in r
     assert shared.typing_log.ratings_summary()["retype_unknown"]["bad"] == 1
+    assert press(svc, ev(0x70), up=True)[0] is True  # its release is swallowed too
     # no question shown: F1 goes to the program
     assert press(svc, ev(0x70))[0] is False
     # typing continues while asking: keys as usual, counts as no answer
