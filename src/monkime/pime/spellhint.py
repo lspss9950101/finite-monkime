@@ -109,6 +109,12 @@ class SpellHint:
         self.completing = not g.fix
         return g.word
 
+    def ghost_text(self) -> str:
+        """The rest of the completion, drawn faint after the caret by the DLL ("" for corrections: those keep the small window)."""
+        if not self.fix or not self.completing or self.sep or not self.fix.lower().startswith(self.word.lower()):
+            return ""
+        return self.fix[len(self.word):]
+
     def accept(self) -> dict:
         """Tab pressed: return the replacement command to send to the DLL."""
         cmd = {"expect": self.word + self.sep, "text": (self.fix or "") + self.sep}

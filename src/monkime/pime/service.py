@@ -126,6 +126,11 @@ class MonkimeService:
         # spelling hints while composing in Chinese mode: current segment (segment text, corrected text); words hinted during this composition (if not accepted at commit, one "not accepted" is recorded)
         self._fix: tuple[str, str] | None = None
         self._complete: str | None = None  # completion: the text Tab would append (see complete.py)
+        # the DLL draws the completion faint after the caret (init "features"): in the composition (compositionGhost), and in
+        # English mode as a composition of its own (ghostHint; the DLL uses spellHint instead in terminals). Otherwise the small window
+        self.ghost = False
+        self._ghost: str | None = None  # composing: the completion drawn after the composition
+        self._ghost_en = ""  # English mode: the ghostHint sent
         self._en_hint: tuple[str, str, bool] | None = None  # the English hint shown: (word typed, what it becomes, a correction)
         self._hinted: dict[str, str] = {}
         self._symbol: tuple[str, str, int, int] | None = None  # symbols offered with Tab (Session.symbol_fix)
@@ -280,12 +285,14 @@ class MonkimeService:
     def _clean_reply(self) -> None:
         """Drop what was put into the reply before an error, and have everything shown sent again."""
         self._reply = {k: v for k, v in self._reply.items() if k == "changeButton"}
-        self._fix = self._complete = self._symbol = self.preview = None
+        self._fix = self._complete = self._symbol = self.preview = self._ghost = None
         self._hinted, self._offered = {}, {}
         self.page = 0
         self._window = self._reading = ""
         self._ui_version = -1
         self.spell.shown = self._reply["spellHint"] = ""
+        if self.ghost:
+            self._ghost_en = self._reply["ghostHint"] = ""
 
     def _bind(self) -> None:
         """The user model is shared by all windows: count what is typed now for this program, session and project."""
@@ -458,7 +465,12 @@ class MonkimeService:
 
     def _spell_hint(self) -> None:
         text = self.spell.hint_update()
-        if text is not None:
+        if self.ghost:
+            ghost = self.spell.ghost_text()
+            if text is not None or ghost != self._ghost_en:  # sent together: the DLL picks one (spellHint in terminals)
+                self._ghost_en = self._reply["ghostHint"] = ghost
+                self._reply["spellHint"] = self.spell.shown
+        elif text is not None:
             self._reply["spellHint"] = text
 
     def _spell_off(self) -> None:
@@ -769,7 +781,7 @@ class MonkimeService:
             self._find_hint()
         except Exception:
             log.exception("The hint next to the cursor failed")
-            self._fix = self._complete = self._symbol = None
+            self._fix = self._complete = self._symbol = self._ghost = None
             if self.spell.shown:
                 self.spell.shown = self._reply["spellHint"] = ""
 
@@ -777,7 +789,7 @@ class MonkimeService:
         """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
         s = self.s
         self._fix, self._complete, self._symbol, text = None, None, None, ""
-        self._en_hint = None
+        self._en_hint = self._ghost = None
         if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
             # English: completion and correction are one model (completion.py); Chinese completion and corrections inside code snippets as before
@@ -798,7 +810,10 @@ class MonkimeService:
                     found = s.spelling_fix(self._ignored)
             if extra:
                 self._complete = extra
-                text = f"{s.segments()[-1].text}{extra}　Tab"
+                if self.ghost and s.caret_text_pos() == len(s.text):
+                    self._ghost = extra  # drawn faint after the composition (_update)
+                else:
+                    text = f"{s.segments()[-1].text}{extra}　Tab"
             elif found is not None and seg is not None:
                 self._fix = found
                 if self._en_hint is None:  # code snippets: a correction not taken twice is not offered again (English words: completion.py learns)
@@ -953,6 +968,9 @@ class MonkimeService:
         idx = s.cursor_index()
         self._reply["compositionString"] = text
         self._reply["compositionCursor"] = s.caret_text_pos()
+        if self._ghost:  # the completion, faint after the caret; the DLL never commits it (Tab takes it: _complete)
+            self._reply["compositionString"] = text + self._ghost
+            self._reply["compositionGhost"] = len(text)
         # current segment (themed background, needs the finite-monkime build of the PIME DLL): the character just typed is also the selected segment
         if segs:
             first = last = idx

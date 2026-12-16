@@ -266,3 +266,60 @@ def test_spelling_pick_keeps_the_english_segment(svc):
         svc.s.open_candidates()
         svc.s.select(next(i for i, c in enumerate(svc.s.candidates) if c.text == "tumor"))
         press(svc, ev(0x0D))
+
+
+def test_ghost_completion_in_composition(svc):
+    """A DLL that draws the ghost (init features): the completion is appended faint to the composition, not shown in the small window,
+    and only what was typed is committed; Tab still takes it. A correction keeps the small window."""
+    if not svc.s.engine.en_words.words:
+        return
+    svc.ghost = True
+    r = compose(svc, "tomor")
+    assert r["compositionString"] == "tomorrow" and r["compositionGhost"] == 5 and r["compositionCursor"] == 5
+    assert svc.spell.shown == ""
+    _, r = press(svc, ev(0x0D))
+    assert r["commitString"] == "tomor"
+    compose(svc, "tomor")
+    eaten, r = press(svc, ev(VK_TAB))
+    assert eaten and r["compositionString"] == "tomorrow" and "compositionGhost" not in r
+    press(svc, ev(0x0D))
+    r = compose(svc, "teh")
+    assert r["spellHint"] == "teh → the　Tab" and "compositionGhost" not in r
+
+
+def test_ghost_completion_needs_the_caret_at_the_end(svc):
+    if not svc.s.engine.en_words.words:
+        return
+    svc.ghost = True
+    compose(svc, "tomor")
+    _, r = press(svc, ev(0x25))  # Left
+    assert "compositionGhost" not in r and r["compositionString"] == "tomor"
+
+
+def test_ghost_completion_in_english_mode(svc):
+    """English mode: ghostHint carries the rest of the word, spellHint the small window's text (used by the DLL in terminals)."""
+    if not svc.s.engine.en_words.words:
+        return
+    svc.ghost = True
+    english(svc)
+    r = typ(svc, "tomor")
+    assert r["ghostHint"] == "row" and r["spellHint"] == "tomorrow　Tab"
+    eaten, r = press(svc, ev(VK_TAB))
+    assert eaten and r["replaceBeforeCaret"] == {"expect": "tomor", "text": "tomorrow"} and r["ghostHint"] == ""
+    r = typ(svc, " teh")
+    assert r["spellHint"] == "teh → the　Tab" and r.get("ghostHint", "") == ""
+    r = typ(svc, " tomor ")
+    assert r["ghostHint"] == "" and r["spellHint"] == "tomor → tumor　Tab"  # a finished word: a correction, not a completion
+
+
+def test_ghost_feature_from_init(engine, tmp_path):
+    """Only a DLL that says so in init gets the ghost; the official DLL (and older builds) keep the small window."""
+    import json
+
+    from monkime.learning import UserModel
+    from monkime.pime.server import Server, Shared
+
+    server = Server(Shared(engine, UserModel(), None))
+    server.handle_line("old|" + json.dumps({"method": "init", "id": "x"}))
+    server.handle_line("new|" + json.dumps({"method": "init", "id": "x", "features": ["ghost"]}))
+    assert not server.clients["old"].ghost and server.clients["new"].ghost

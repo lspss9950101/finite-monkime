@@ -480,7 +480,9 @@ class Server:
                     log.info("Client %s connected (program in front: %s)", client_id, winctx.foreground_app())
                     if msg.get("menuNote"):  # the icon was clicked before there was a connection
                         log.info("Icon menu before connecting: %s", str(msg["menuNote"])[:200])
-                    self.clients[client_id] = self._new_service()
+                    svc = self.clients[client_id] = self._new_service()
+                    # what this DLL can show (finite-monkime DLL): "ghost" = completion drawn faint after the caret (compositionGhost, ghostHint)
+                    svc.ghost = "ghost" in (msg.get("features") or ())
                     reply = {"success": True}
                 else:
                     reply = {"success": False}
