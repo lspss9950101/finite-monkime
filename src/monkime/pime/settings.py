@@ -144,6 +144,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "light": {
             "bg": light_bg, "border": "#dcdcdc", "text": "#1a1a1a", "subtext": "#808080",
             "hilite": mix(accent, light_bg, 14), "accent": accent,
+            "shade": mix("#1a1a1a", light_bg, 8),  # background of corrected candidates (typo_mark shade): the background with a little of the text
             # composition area (drawn by the program; null = use the program's colors): unconfirmed characters get a light theme-color background, the current segment a theme-color background with white text.
             # text colors must be given explicitly: Windows Terminal applies them only when both text and background colors are given (giving only the background ignores the whole group);
             # the composition area follows the program's light/dark setting (the DLL's ApplyCompositionStyle), so the text color matches the program's background.
@@ -154,6 +155,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "dark": {
             "bg": dark_bg, "border": "#464646", "text": "#ffffff", "subtext": "#a0a0a0",
             "hilite": mix(accent, dark_bg, 25), "accent": mix(accent, "#ffffff", 80),
+            "shade": mix("#ffffff", dark_bg, 8),
             "compBg": mix(accent, "#1e1e1e", 40), "compText": "#f0f0f0", "compLine": mix(accent, "#ffffff", 80),
             "targetBg": accent, "targetText": "#ffffff", "targetLine": mix(accent, "#ffffff", 80),
         },

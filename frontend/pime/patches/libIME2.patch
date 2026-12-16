@@ -1,5 +1,5 @@
 diff --git a/src/CandidateWindow.cpp b/src/CandidateWindow.cpp
-index db2898c..fe80eed 100644
+index db2898c..22b8487 100644
 --- a/src/CandidateWindow.cpp
 +++ b/src/CandidateWindow.cpp
 @@ -189,119 +189,84 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp , LPARAM lp) {
@@ -186,7 +186,7 @@ index db2898c..fe80eed 100644
      currentSel_ = 0;
      hasResult_ = false;
  }
-@@ -375,42 +341,51 @@ void CandidateWindow::setUseCursor(bool use) {
+@@ -375,42 +341,55 @@ void CandidateWindow::setUseCursor(bool use) {
  }
  
  void CandidateWindow::paintItem(HDC hDC, int i,  int x, int y) {
@@ -208,13 +208,17 @@ index db2898c..fe80eed 100644
 +    const ImeStyle& style = GetImeStyle();
 +    const bool shade = static_cast<size_t>(i) < shaded_.size() && shaded_[i];
 +    if (shade && !(useCursor_ && i == currentSel_)) {
-+        // finite-monkime: corrected candidates get a faint background: the window background with a little of the text color
-+        const int a = 20;  // of 256
-+        auto mix = [a](COLORREF bg, COLORREF fg, int shift) {
-+            const int b = (bg >> shift) & 0xFF, f = (fg >> shift) & 0xFF;
-+            return (COLORREF)(((b * (256 - a) + f * a) >> 8) << shift);
-+        };
-+        const COLORREF tint = mix(theme.bg, theme.text, 0) | mix(theme.bg, theme.text, 8) | mix(theme.bg, theme.text, 16);
++        // finite-monkime: corrected candidates get a faint background: the palette's shade (candStyle light/dark.shade), or when it is
++        // not set, the window background with a little of the text color
++        COLORREF tint = (COLORREF)theme.shade;
++        if (theme.shade == IME_COLOR_NONE) {
++            const int a = 20;  // of 256
++            auto mix = [a](COLORREF bg, COLORREF fg, int shift) {
++                const int b = (bg >> shift) & 0xFF, f = (fg >> shift) & 0xFF;
++                return (COLORREF)(((b * (256 - a) + f * a) >> 8) << shift);
++            };
++            tint = mix(theme.bg, theme.text, 0) | mix(theme.bg, theme.text, 8) | mix(theme.bg, theme.text, 16);
++        }
 +        FillRoundRect(hDC, box, ScaleForDC(hDC, style.radius), tint);
      }
 -
@@ -299,7 +303,7 @@ index 2ea3635..dab07b4 100644
  
  }
 diff --git a/src/DrawUtils.cpp b/src/DrawUtils.cpp
-index 44c77b1..d0d5472 100644
+index 44c77b1..8dcbb8f 100644
 --- a/src/DrawUtils.cpp
 +++ b/src/DrawUtils.cpp
 @@ -58,4 +58,76 @@ void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int s
@@ -347,7 +351,7 @@ index 44c77b1..d0d5472 100644
 +
 +ImeTheme CurrentImeTheme() {
 +    const ImePalette& p = CurrentImePalette();
-+    return ImeTheme{ ImeIsDark(), p.bg, p.border, p.text, p.subtext, p.hilite, p.accent };
++    return ImeTheme{ ImeIsDark(), p.bg, p.border, p.text, p.subtext, p.hilite, p.accent, p.shade };
 +}
 +
 +bool ApplyModernFrame(HWND hwnd, const ImeTheme& theme) {
@@ -382,10 +386,10 @@ index 44c77b1..d0d5472 100644
 +    ::DeleteObject(brush);
 +}
 diff --git a/src/DrawUtils.h b/src/DrawUtils.h
-index 703f18f..45962c9 100644
+index 703f18f..2aa020d 100644
 --- a/src/DrawUtils.h
 +++ b/src/DrawUtils.h
-@@ -27,4 +27,53 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
+@@ -27,4 +27,55 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
  void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
  void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
  
@@ -397,6 +401,7 @@ index 703f18f..45962c9 100644
 +    COLORREF bg, border, text, subtext, hilite, accent;
 +    // composition (drawn by the program; IME_COLOR_NONE = not set): unconfirmed text, current segment
 +    long compBg, compText, compLine, targetBg, targetText, targetLine;
++    long shade;  // background of corrected candidates (candidateShaded); IME_COLOR_NONE = bg with a little of text
 +};
 +
 +struct ImeStyle {
@@ -404,11 +409,11 @@ index 703f18f..45962c9 100644
 +    ImePalette light = { RGB(249, 249, 249), RGB(220, 220, 220), RGB(26, 26, 26), RGB(128, 128, 128),
 +                         RGB(219, 234, 228), RGB(39, 145, 101),
 +                         (long)RGB(207, 230, 221), IME_COLOR_NONE, IME_COLOR_NONE,
-+                         (long)RGB(39, 145, 101), (long)RGB(255, 255, 255), IME_COLOR_NONE };
++                         (long)RGB(39, 145, 101), (long)RGB(255, 255, 255), IME_COLOR_NONE, IME_COLOR_NONE };
 +    ImePalette dark = { RGB(43, 43, 43), RGB(70, 70, 70), RGB(255, 255, 255), RGB(160, 160, 160),
 +                        RGB(42, 68, 57), RGB(82, 167, 131),
 +                        (long)RGB(33, 76, 58), IME_COLOR_NONE, IME_COLOR_NONE,
-+                        (long)RGB(39, 145, 101), (long)RGB(255, 255, 255), IME_COLOR_NONE };
++                        (long)RGB(39, 145, 101), (long)RGB(255, 255, 255), IME_COLOR_NONE, IME_COLOR_NONE };
 +    // candidate window (pixels at 96 DPI, scaled with the display)
 +    int margin = 4, padX = 10, padY = 4, rowSpacing = 2, colSpacing = 2, selKeyGap = 8;
 +    int radius = 4;  // corner radius of the highlight
@@ -426,6 +431,7 @@ index 703f18f..45962c9 100644
 +struct ImeTheme {
 +    bool dark;
 +    COLORREF bg, border, text, subtext, hilite, accent;
++    long shade;
 +};
 +
 +ImeStyle& GetImeStyle();

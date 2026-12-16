@@ -94,16 +94,19 @@ function drawPreview(el, dark) {
   const seg = (text, kind) => `<span style="background:${pal[kind + "Bg"] || "transparent"};color:${pal[kind + "Text"] || appText};${lineCss(kind)}">${text}</span>`;
   const keys = (v.sel_keys || "").trim() ? v.sel_keys : "";
   const cands = ["輸入法", "輸入", "書", "樹", "shu"];
+  const corrected = 3;  // 樹: shown as a corrected candidate (typo_mark shade)
   const corner = {2: 8, 3: 4}[st.corner] ?? 0;
   const barH = st.barHeightPct;
   const win = (rows, extra = "") => `<div class="cand" style="${font};left:0;top:calc(100% + ${px(st.windowGap)});padding:${px(st.margin)};background:${pal.bg};border:1px solid ${pal.border};border-radius:${corner * ZOOM}px;box-shadow:0 8px 24px rgb(0 0 0/${dark ? .45 : .14});${extra}">${rows}</div>`;
   const row = (inner, bg = "", bar = "", i = 0) => `<div class="r" style="${bg}border-radius:${px(st.radius)};padding:${px(st.padY)} ${px(st.padX)};margin-top:${i ? px(st.rowSpacing) : 0}">${bar}${inner}</div>`;
   const rows = cands.map((c, i) => {
     const on = i === 0;
-    const bg = on && st.hiliteFill ? `background:${pal.hilite};` : "";
+    const shaded = !on && i === corrected && String(v.typo_mark || "shade").startsWith("shade");
+    const bg = on && st.hiliteFill ? `background:${pal.hilite};` : shaded ? `background:${pal.shade};` : "";
     const bar = on && st.hiliteBar ? `<i class="bar" style="width:${px(st.barWidth)};height:${barH}%;top:${(100 - barH) / 2}%;border-radius:${px(st.barWidth / 2)};background:${pal.accent}"></i>` : "";
     const key = keys ? `<span style="color:${pal.subtext};margin-right:${px(st.selKeyGap)};min-width:1ch">${esc(keys[i] || "")}</span>` : "";
-    return row(`${key}<span style="color:${pal.text}">${c}</span>`, bg, bar, i);
+    const plus = i === corrected && ["plus", "shade_plus"].includes(v.typo_mark) ? "⁺" : "";
+    return row(`${key}<span style="color:${pal.text}">${c}${plus}</span>`, bg, bar, i);
   }).join("");
   const caret = `<i class="caret" style="height:1.2em"></i>`;
   const scene = (label, comp, window, reserve) =>
@@ -141,7 +144,8 @@ const ADV = [
     ["num", "selKeyGap", "編號與字的距離", "", 0, 30],
     ["choice", "corner", "視窗的角", "Windows 11 才有圓角", ["系統預設", "直角", "圓角", "小圓角"]],
     ["color", "bg", "背景", ""], ["color", "border", "邊框", ""],
-    ["color", "text", "候選字", ""], ["color", "subtext", "編號", ""]]},
+    ["color", "text", "候選字", ""], ["color", "subtext", "編號", ""],
+    ["color", "shade", "校正來的候選的底色", "選字清單裡校正來的候選（設定「灰底」時）"]]},
   {title: "選到的候選", note: "清單裡目前選到的那一列", rows: [
     ["flag", "hiliteFill", "整列加底色", ""], ["color", "hilite", "底色", ""],
     ["num", "radius", "底色的圓角", "0 是直角", 0, 20],
