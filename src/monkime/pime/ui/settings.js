@@ -106,7 +106,7 @@ function drawPreview(el, dark) {
     const bar = on && st.hiliteBar ? `<i class="bar" style="width:${px(st.barWidth)};height:${barH}%;top:${(100 - barH) / 2}%;border-radius:${px(st.barWidth / 2)};background:${pal.accent}"></i>` : "";
     const key = keys ? `<span style="color:${pal.subtext};margin-right:${px(st.selKeyGap)};min-width:1ch">${esc(keys[i] || "")}</span>` : "";
     const plus = i === corrected && ["plus", "shade_plus"].includes(v.typo_mark) ? "⁺" : "";
-    return row(`${key}<span style="color:${pal.text}">${c}${plus}</span>`, bg, bar, i);
+    return row(`${key}<span style="color:${shaded ? pal.shadeText : pal.text}">${c}${plus}</span>`, bg, bar, i);
   }).join("");
   const caret = `<i class="caret" style="height:1.2em"></i>`;
   const scene = (label, comp, window, reserve) =>
@@ -145,7 +145,7 @@ const ADV = [
     ["choice", "corner", "視窗的角", "Windows 11 才有圓角", ["系統預設", "直角", "圓角", "小圓角"]],
     ["color", "bg", "背景", ""], ["color", "border", "邊框", ""],
     ["color", "text", "候選字", ""], ["color", "subtext", "編號", ""],
-    ["color", "shade", "校正來的候選的底色", "選字清單裡校正來的候選（設定「灰底」時）"]]},
+    ["color", "shade", "校正來的候選：底色", "選字清單裡校正來的候選（設定「灰底」時）"], ["color", "shadeText", "校正來的候選：文字", ""]]},
   {title: "選到的候選", note: "清單裡目前選到的那一列", rows: [
     ["flag", "hiliteFill", "整列加底色", ""], ["color", "hilite", "底色", ""],
     ["num", "radius", "底色的圓角", "0 是直角", 0, 20],
