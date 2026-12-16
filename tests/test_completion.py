@@ -1,8 +1,10 @@
-from monkime.completion import STOP, CompletionModel, Lexicon
+from monkime.completion import STOP, CompletionModel, Lexicon, reading
 from monkime.learning import UserModel
 
 EN = Lexicon("en", [("additional", 900), ("addition", 300), ("addict", 100), ("add", 5000), ("addis", 1), ("email", 800)])
-ZH = Lexicon("zh", [("迫不及待", 78), ("迫不得已", 22), ("資訊", 500), ("資訊科技", 20)])
+# Chinese is keyed by reading (syllables without tones)
+PBJD, PBDY = reading("ㄆㄛ ㄅㄨ ㄐㄧ ㄉㄞ".split()), reading("ㄆㄛ ㄅㄨ ㄉㄜ ㄧ".split())
+ZH = Lexicon("zh", [(PBJD, 78), (PBDY, 22), (reading(["ㄗ", "ㄒㄩㄣ"]), 500), (reading("ㄗ ㄒㄩㄣ ㄎㄜ ㄐㄧ".split()), 20)])
 
 
 def test_prior_from_the_word_list():
@@ -10,7 +12,8 @@ def test_prior_from_the_word_list():
     assert g.word.startswith("addition") and g.seen == 0
     assert CompletionModel().guess(EN, "Addi").word == "additional"  # case does not matter
     assert CompletionModel().guess(EN, "ad").word == ""  # too short
-    assert CompletionModel().guess(ZH, "迫不").word == "迫不及待"
+    assert CompletionModel().guess(ZH, reading(["ㄆㄛ", "ㄅㄨ"])).word == PBJD  # 迫不 (or 破布: the reading is what counts)
+    assert CompletionModel().guess(ZH, reading(["ㄆㄛ"])).word == ""  # one syllable is too short
     assert CompletionModel().guess(EN, "xyz").stop == 1.0  # nothing under the key
 
 
@@ -86,14 +89,21 @@ def test_usefulness_and_saving():
     assert m.useful.counts == [1, 1, 1, 1]
     undo()
     assert m.useful.counts == [1, 1, 1, 0]
-    m.observe_word(ZH, "迫不及待")
+    m.observe_word(ZH, PBJD)
     u = UserModel()
     u.completion = m
     back = UserModel.from_json(u.to_json())
     assert back.completion.counts == m.counts and back.completion.useful.counts == m.useful.counts
-    assert back.completion.counts["zh:迫不"] == {"迫不及待": 1.0}
-    assert back.completion.counts["zh:迫不及"] == {"迫不及待": 1.0}
-    assert STOP in back.completion.counts["zh:迫不及待"]
+    assert back.completion.counts["zh:ㄆㄛ ㄅㄨ "] == {PBJD: 1.0}  # every start of two syllables or more
+    assert back.completion.counts["zh:ㄆㄛ ㄅㄨ ㄐㄧ "] == {PBJD: 1.0}
+    assert STOP in back.completion.counts["zh:" + PBJD] and "zh:ㄆㄛ " not in back.completion.counts
+
+
+def test_chinese_lengths_count_syllables():
+    from monkime.completion import saved, starts, units
+
+    assert units("zh", PBJD) == 4 and saved(reading(["ㄆㄛ", "ㄅㄨ"]), PBJD, "zh") == 2
+    assert starts("zh", PBJD) == ["ㄆㄛ ㄅㄨ ", "ㄆㄛ ㄅㄨ ㄐㄧ ", PBJD]
 
 
 def test_built_lists_load():
@@ -149,3 +159,20 @@ def test_typed_correction_is_learned():
     m2 = CompletionModel()
     m2.observe_typed(en, "thier", "their")()
     assert m2.counts == {}
+
+
+def test_tones_typed_are_evidence():
+    """Tones typed weigh in: a word whose tones differ from them is far less likely (背景大 typed with tones is not 北京大學);
+    a syllable typed without a tone says nothing."""
+    from monkime.dictionary import Dictionary
+
+    lex = Lexicon.from_dictionary(Dictionary.load())
+    m = CompletionModel()
+    typed = reading("ㄅㄟ ㄐㄧㄥ ㄉㄚ".split())
+    bjdx = reading("ㄅㄟ ㄐㄧㄥ ㄉㄚ ㄒㄩㄝ".split())
+    plain = m.guess(lex, typed)
+    assert plain.word == bjdx
+    wrong = m.guess(lex.toned((4, 3, 4)), typed)  # 背ˋ 景ˇ 大ˋ
+    right = m.guess(lex.toned((3, None, 4)), typed)  # 北ˇ 京 大ˋ
+    assert wrong.p < 0.1 < plain.p and right.p >= plain.p * 0.9
+    assert lex.toned((None, None, None)) is lex

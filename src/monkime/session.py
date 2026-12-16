@@ -909,6 +909,71 @@ class Session:
             return extra if extra and self._keys_of(extra) else None
         return None
 
+    ZH_MAX_TYPED = 6  # Chinese completion: the word being typed starts at most this many syllables back
+
+    def chinese_hint(self) -> tuple[int, str, str, str, str, float] | None:
+        """What the Chinese word at the end will be (completion.py, by reading): (keystroke where the word starts, its text now,
+        the whole word, the reading typed, the reading completed, P(right)), or None. The word starts at a segment boundary among the last
+        Chinese segments; of those starts the one saving most is taken. The text now may differ from the word (迫不 shown as 破布):
+        then Tab changes it (the small window), otherwise it only adds (faint text)."""
+        from .bopomofo import TONE_MARKS, parse_syllable
+        from .completion import reading
+
+        TONE_MARK_CHARS = "".join(TONE_MARKS)
+        if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
+            return None
+        tail: list[Segment] = []
+        n = 0
+        for seg in reversed(self.segments()):
+            if seg.kind != "zh" or not seg.reading or len(seg.reading) != len(seg.text) or n + len(seg.reading) > self.ZH_MAX_TYPED:
+                break
+            tail.append(seg)
+            n += len(seg.reading)
+        tail.reverse()
+        lex, model = self.engine.zh_words, self.user.completion
+        best = None
+        for i in range(len(tail)):
+            part = tail[i:]
+            syls = [r for s in part for r in s.reading]
+            bases = [parse_syllable(r) for r in syls]
+            if any(b is None for b in bases) or len(bases) < 2:
+                continue
+            typed = reading(b[0] for b in bases)  # type: ignore[index]
+            # the tones typed are evidence (Lexicon.toned); a syllable without a mark is tone 1 or no tone at all: no evidence
+            tones = tuple(b[1] if r[-1:] in TONE_MARK_CHARS or r[:1] == "˙" else None for r, b in zip(syls, bases))  # type: ignore[index]
+            g = model.suggest_zh(lex, typed, tones)
+            if g is not None and (best is None or g.score > best[0].score):
+                best = (g, part, typed)
+        if best is None:
+            return None
+        g, part, typed = best
+        shown = "".join(s.text for s in part)
+        word = self._zh_word(tuple(g.word.split()), shown)
+        if word is None:
+            return None
+        return part[0].start, shown, word, typed, g.word, g.p
+
+    def _zh_word(self, bases: tuple[str, ...], shown: str) -> str | None:
+        """The characters for a completed reading: a word that keeps what is shown first, then the user's words, then the most frequent."""
+        entries = self.engine.dict.by_bases.get(bases)
+        if not entries:
+            return None
+        uni = self.user.uni.data if self.user is not None else {}
+        return max(entries, key=lambda e: (e.word.startswith(shown), e.word in uni, e.freq)).word
+
+    def apply_zh_completion(self, start: int, word: str) -> None:
+        """Tab on a Chinese completion: the rest of the word is typed in (its keystrokes looked up), and the whole word from start
+        is fixed to it (what was shown before is changed too when it differed)."""
+        typed = sum(len(s.reading) for s in self.segments() if s.start >= start)
+        keys = self._keys_of(word[typed:])
+        if keys is None:
+            return
+        self.type(keys)
+        end = len(self.keys)
+        self.constraints = [c for c in self.constraints if c.end <= start] + [Constraint(start, end, word)]
+        self.manual.add((start, end))
+        self._changed()
+
     def _keys_of(self, text: str) -> str | None:
         """Keystrokes of Chinese text; None if the dictionary has no reading for a character (a rare one in a word the user added)."""
         from .reverse import ReverseLookupError, sentence_to_keys

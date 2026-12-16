@@ -132,6 +132,8 @@ class MonkimeService:
         self._ghost: str | None = None  # composing: the completion drawn after the composition
         self._ghost_en = ""  # English mode: the ghostHint sent
         self._en_hint: tuple[str, str, bool] | None = None  # the English hint shown: (word typed, what it becomes, a correction)
+        # the Chinese completion shown (Session.chinese_hint): (start keystroke, text now, whole word, reading typed, reading completed)
+        self._zh_hint: tuple[int, str, str, str, str, float] | None = None
         self._hinted: dict[str, str] = {}
         self._symbol: tuple[str, str, int, int] | None = None  # symbols offered with Tab (Session.symbol_fix)
         self._offered: dict[str, str] = {}  # those offered during this composition: what was there -> the symbols
@@ -286,6 +288,7 @@ class MonkimeService:
         """Drop what was put into the reply before an error, and have everything shown sent again."""
         self._reply = {k: v for k, v in self._reply.items() if k == "changeButton"}
         self._fix = self._complete = self._symbol = self.preview = self._ghost = None
+        self._zh_hint = None
         self._hinted, self._offered = {}, {}
         self.page = 0
         self._window = self._reading = ""
@@ -499,6 +502,14 @@ class MonkimeService:
             if s.user is not None:
                 s.user.spell_ignored.pop(typed.lower(), None)
                 self._learn_hint_taken()
+            return self._update(True)
+        if (self.composing and self._zh_hint is not None and s.candidates is None and not s.picking
+                and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the Chinese completion
+            start, _, word, _, completed, _ = self._zh_hint
+            s.apply_zh_completion(start, word)
+            if s.user is not None and s.learning:
+                s.user.completion.shown(completed, True, completed)  # (as English: not part of the commit's undo)
+            self._zh_hint = None
             return self._update(True)
         if (self.composing and self._complete is not None and s.candidates is None and not s.picking
                 and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the completion
@@ -733,6 +744,30 @@ class MonkimeService:
             if hint[0] in words:  # kept as typed
                 u._undo.append(model.observe_declined(lex, hint[0]))
 
+    def _learn_chinese(self, segments: list[tuple[int, tuple[str, ...]]]) -> None:
+        """After a commit: every Chinese word of 2 syllables or more is learned by reading (completion.py; undone with the commit),
+        and a completion shown but not taken is counted by what was typed from where it started."""
+        from ..bopomofo import parse_syllable
+        from ..completion import reading
+
+        hint, self._zh_hint = self._zh_hint, None
+        u = self.s.user
+        if u is None:
+            return
+        model, lex = u.completion, self.s.engine.zh_words
+
+        def bases(rd: tuple[str, ...]) -> list[str] | None:
+            out = [parse_syllable(r) for r in rd]
+            return None if any(b is None for b in out) else [b[0] for b in out]  # type: ignore[index]
+
+        for _, rd in segments:
+            b = bases(rd)
+            if b is not None and len(b) >= 2:
+                u._undo.append(model.observe_word(lex, reading(b)))
+        if hint is not None:
+            after = [x for start, rd in segments if start >= hint[0] for x in (bases(rd) or [])]
+            u._undo.append(model.shown(hint[4], False, reading(after)))
+
     def _commit(self, learn_phrase: bool = False) -> None:
         if not self.s.keys:
             return
@@ -741,6 +776,7 @@ class MonkimeService:
             self._note_ignored_fixes()
         words = [seg.text for seg in self.s.segments() if seg.kind == "en"]
         typed = [(self.s.keys[seg.start:seg.end], seg.text) for seg in self.s.segments() if seg.kind == "en"]
+        zh = [(seg.start, seg.reading) for seg in self.s.segments() if seg.kind == "zh" and seg.reading]
         text = self.s.text
         try:
             text = self.s.commit(learn_phrase=learn_phrase)
@@ -755,6 +791,7 @@ class MonkimeService:
             return
         try:
             self._learn_english(words, typed)
+            self._learn_chinese(zh)
         except Exception:
             log.exception("Learning English words failed")
         if learn_phrase:
@@ -781,7 +818,7 @@ class MonkimeService:
             self._find_hint()
         except Exception:
             log.exception("The hint next to the cursor failed")
-            self._fix = self._complete = self._symbol = self._ghost = None
+            self._fix = self._complete = self._symbol = self._ghost = self._zh_hint = None
             if self.spell.shown:
                 self.spell.shown = self._reply["spellHint"] = ""
 
@@ -789,7 +826,7 @@ class MonkimeService:
         """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
         s = self.s
         self._fix, self._complete, self._symbol, text = None, None, None, ""
-        self._en_hint = self._ghost = None
+        self._en_hint = self._ghost = self._zh_hint = None
         if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
             # English: completion and correction are one model (completion.py); Chinese completion and corrections inside code snippets as before
@@ -799,16 +836,28 @@ class MonkimeService:
                 typed, new, is_fix = en
                 last = s.segments()[-1].text
                 self._en_hint = (typed, new[len(last) - len(typed):], is_fix)  # the word typed, what it becomes
-                if is_fix:
+                if is_fix or not new.startswith(last):  # Tab changes what is there: the small window (faint text only adds)
                     found = (last, new)
                 else:
                     extra = new[len(last):]
             else:
-                extra = s.completion(en=False, zh=self.cfg.complete_zh)
+                # Chinese: the word being typed, by reading (completion.py); otherwise collocations the user has typed (complete.py)
+                zh = s.chinese_hint() if self.cfg.complete_zh else None
+                if zh is not None:
+                    self._zh_hint = zh
+                    _, shown, word = zh[:3]
+                    if word.startswith(shown):
+                        extra = word[len(shown):]
+                    else:  # Tab changes what is shown (迫不 shown as 破布): the small window
+                        text = f"{shown} → {word}　Tab"
+                else:
+                    extra = s.completion(en=False, zh=self.cfg.complete_zh)
                 seg_now = s.segments()[-1] if s.segments() else None
                 if self.cfg.spell_tab and seg_now is not None and seg_now.kind == "code":
                     found = s.spelling_fix(self._ignored)
-            if extra:
+            if text:
+                pass
+            elif extra:
                 self._complete = extra
                 if self.ghost and s.caret_text_pos() == len(s.text):
                     self._ghost = extra  # drawn faint after the composition (_update)

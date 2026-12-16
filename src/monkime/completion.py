@@ -1,7 +1,9 @@
 """Completion model (#7): what the word being typed will be, from the built-in word lists and what the user has typed.
 
-For every start of a word (key: language and what has been typed, `addi`, 迫不) the outcomes are the words it can complete to, plus
-STOP: the word ends here (addi itself, or a word the list does not have).
+For every start of a word (key: language and what has been typed, `addi`; Chinese by its reading, ㄆㄛ ㄅㄨ for 迫不) the
+outcomes are the words it can complete to, plus STOP: the word ends here (addi itself, or a word the list does not have).
+Chinese is keyed by the syllables typed (without tones), each followed by a space (reading()): a start of a reading is a start of
+the string, the conversion does not matter (迫不 shown as 破布 still completes to 迫不及待), and lengths count syllables (units()).
 Each key is a Dirichlet distribution over its outcomes:
 - prior: the word list's frequencies under the key (Lexicon.prior), times the strength K: P0(w | key)
 - counts: n(key, w) = how often the user's word at this key turned out to be w (observe_word, called with every finished word)
@@ -55,6 +57,7 @@ MAX_N = 30.0  # a key's counts are scaled down to this total: old habits fade, n
 TOP = 8  # prior words kept per key (the rest still have their prior when the user types them)
 MIN_PREFIX = {"en": 3, "zh": 2}  # letters / characters typed before a completion is offered
 MIN_EXTRA = {"en": 1, "zh": 1}  # letters / characters a completion must add (whether one is worth a Tab is the threshold's business)
+TONE_SLIP = 3.0  # Chinese: -log P of a tone typed that is not the word's (as the engine's typo.py: tone)
 TYPO = 2.5  # extra cost of having slipped at all (spell.py's margin: a word typed as it is is preferred)
 TOTAL_UNKNOWN = 17.0  # -log P of a word in neither list (spell.py: UNKNOWN_COST)
 TOTAL_KNOWN = 13.0  # at most this likely: a word in the frequency list that is not spelled right (spell.py: WORD_COST)
@@ -67,6 +70,25 @@ MAX_KEYS = 50000  # keys kept when saving (the least used go first)
 
 def key_of(lang: str, typed: str) -> str:
     return lang + ":" + (typed.lower() if lang == "en" else typed)
+
+
+def reading(bases: Iterable[str]) -> str:
+    """Chinese key: the syllables (without tones), each followed by a space."""
+    return "".join(b + " " for b in bases)
+
+
+def units(lang: str, s: str) -> int:
+    """Length in letters (English) or syllables (Chinese)."""
+    return s.count(" ") if lang == "zh" else len(s)
+
+
+def starts(lang: str, s: str) -> list[str]:
+    """Every start of s, one unit longer each, from the shortest that can be completed (MIN_PREFIX) to s itself."""
+    if lang == "zh":
+        cuts = [i + 1 for i, ch in enumerate(s) if ch == " "]
+    else:
+        cuts = list(range(1, len(s) + 1))
+    return [s[:i] for n, i in enumerate(cuts, 1) if n >= MIN_PREFIX[lang]]
 
 
 @dataclass(frozen=True)
@@ -101,6 +123,50 @@ class Lexicon:
             return cls(lang, ())
         rows = (line.split("\t") for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#"))
         return cls(lang, ((r[0], float(r[1])) for r in rows))
+
+    @classmethod
+    def from_dictionary(cls, dictionary) -> Lexicon:
+        """Chinese: the input method's own dictionary (libchewing and the official words), by reading: what the user can type.
+        Homophones add up (which characters are shown is the dictionary's business). Single syllables are kept too: they are not
+        suggested (MIN_EXTRA), but they weigh in on whether the syllables typed are several words (multi)."""
+        rows: dict[str, float] = {}
+        tones: dict[str, list[tuple[tuple[int, ...], float]]] = {}
+        for bases, entries in dictionary.by_bases.items():
+            r = reading(bases)
+            rows[r] = float(sum(e.freq for e in entries))
+            by: dict[tuple[int, ...], float] = {}
+            for e in entries:
+                by[e.tones] = by.get(e.tones, 0.0) + e.freq
+            tones[r] = list(by.items())
+        lex = cls("zh", rows.items())
+        lex.tones = tones
+        return lex
+
+    def toned(self, tones: tuple[int | None, ...]) -> Lexicon:
+        """Chinese: this list as seen through the tones typed (None: no tone typed, no evidence): a word whose tones differ is
+        TONE_SLIP less likely for each one (背景大 typed with its tones is not the start of 北京大學). Without tones, the list itself."""
+        if self.lang != "zh" or not getattr(self, "tones", None) or all(t is None for t in tones):
+            return self
+        return _Toned(self, tuple(tones))
+
+    def multi(self, typed: str) -> float:
+        """Chinese: probability that the syllables typed are several words, the last of them still being typed (的故 is 的 + 故事,
+        not the start of 德古西加巴): every way to cut them into whole words and a start, by the words' frequencies. This goes to
+        STOP: typed is not the start of one word."""
+        if self.lang != "zh":
+            return 0.0
+        return self._multi(typed)
+
+    @lru_cache(maxsize=65536)
+    def _multi(self, typed: str) -> float:
+        syl = [s + " " for s in typed.split()]
+        n = len(syl)
+        # going on from syllable i: a word starts with the rest, or a whole word, then going on
+        on = [0.0] * (n + 1)
+        for i in range(n - 1, -1, -1):
+            rest = "".join(syl[i:])
+            on[i] = self.mass(rest) + sum(self.p("".join(syl[i:k])) * on[k] for k in range(i + 1, n))
+        return on[0] - self.mass(typed)
 
     @classmethod
     def from_english(cls, english, speller) -> Lexicon:
@@ -155,7 +221,76 @@ class Lexicon:
 
     def unknown(self, typed: str) -> float:
         """Prior share of a word the list does not have."""
-        return STOP_PRIOR * STOP_SHRINK ** max(0, len(typed) - MIN_PREFIX[self.lang])
+        return STOP_PRIOR * STOP_SHRINK ** max(0, units(self.lang, typed) - MIN_PREFIX[self.lang])
+
+
+class _Toned(Lexicon):
+    """Lexicon.toned: the same words, each reading's frequency weighed by how well its words' tones match the tones typed."""
+
+    def __init__(self, lex: Lexicon, tones: tuple[int | None, ...]):
+        self.lang, self.words, self.base, self.typed_tones = lex.lang, lex.words, lex, tones
+        self.total = lex.total
+        self.prior = lru_cache(maxsize=4096)(self._prior)
+        self._weights: dict[str, float] = {}
+        self._masses: dict[str, float] = {}
+
+    def _weight(self, r: str, offset: int = 0) -> float:
+        """Frequency of the reading r (starting at syllable `offset` of what was typed), weighed by the tones typed."""
+        key = f"{offset}|{r}"
+        w = self._weights.get(key)
+        if w is None:
+            typed = self.typed_tones[offset:]
+            slip = math.exp(-TONE_SLIP)
+            w = 0.0
+            for tones, f in self.base.tones.get(r, ()):
+                for a, b in zip(typed, tones):
+                    if a is not None and a != b:
+                        f *= slip
+                w += f
+            self._weights[key] = w
+        return w
+
+    def _mass_at(self, word: str, offset: int) -> float:
+        key = f"{offset}|{word}"
+        m = self._masses.get(key)
+        if m is None:
+            lo, hi = self._range(word)
+            m = sum(self._weight(self.words[i], offset) for i in range(lo, hi)) / self.total if self.total > 0 else 0.0
+            self._masses[key] = m
+        return m
+
+    def _prior(self, typed: str) -> Prior:
+        lo, hi = self._range(typed)
+        weights = [(self._weight(self.words[i]), self.words[i]) for i in range(lo, hi)]
+        total = sum(w for w, _ in weights)
+        if total <= 0:
+            return Prior(0.0, 1.0, ())
+        ending = self._weight(typed)
+        top = sorted(((w, x) for w, x in weights if x != typed), reverse=True)[:TOP]
+        unknown = self.unknown(typed)
+        scale = (1.0 - unknown) / total
+        return Prior(total, unknown + ending * scale, tuple((x, w * scale) for w, x in top))
+
+    def mass(self, word: str) -> float:
+        return self._mass_at(word, 0)
+
+    def p(self, word: str) -> float:
+        return self._weight(word) / self.total if self.total > 0 else 0.0
+
+    def multi(self, typed: str) -> float:
+        syl = [s + " " for s in typed.split()]
+        n = len(syl)
+        on = [0.0] * (n + 1)
+        for i in range(n - 1, -1, -1):
+            rest = "".join(syl[i:])
+            on[i] = self._mass_at(rest, i) + sum(self._weight("".join(syl[i:k]), i) / self.total * on[k] for k in range(i + 1, n))
+        return on[0] - self.mass(typed)
+
+    def under(self, typed: str, word: str) -> float:
+        pr = self.prior(typed)
+        if pr.total <= 0 or not word.startswith(typed) or word == typed:
+            return 0.0
+        return self.mass(word) * self.total * (1.0 - self.unknown(typed)) / pr.total
 
 
 @dataclass
@@ -186,9 +321,12 @@ def _shared(a: str, b: str) -> int:
     return n
 
 
-def saved(typed: str, word: str) -> int:
-    """Keys a suggestion saves: deleting the wrong letters and typing the rest."""
+def saved(typed: str, word: str, lang: str = "en") -> int:
+    """Keys a suggestion saves: deleting the wrong letters and typing the rest (Chinese: syllables)."""
     n = _shared(typed, word)
+    if lang == "zh":
+        n = typed[:n].count(" ")
+        return (units(lang, typed) - n) + (units(lang, word) - n)
     return (len(typed) - n) + (len(word) - n)
 
 
@@ -244,7 +382,7 @@ class CompletionModel:
             unknown += math.exp(-speller._cost(typed))
         routes = [(typed, 1.0)]
         words: list[tuple[str, float]] = []
-        short = len(typed) < MIN_PREFIX[lex.lang]
+        short = units(lex.lang, typed) < MIN_PREFIX[lex.lang]
         if short:
             routes = []  # too short to complete: only corrections (im -> i'm)
             unknown = math.exp(-TOTAL_UNKNOWN)
@@ -271,7 +409,7 @@ class CompletionModel:
                     slip = 0.0 if "'" in w and w.replace("'", "") == typed else TYPO  # leaving out the apostrophe is on purpose
                     words.append((w, pw * math.exp(-(pen + slip))))
         listed = lex.p(typed) if routes else 0.0
-        mine = lex.p(typed)
+        mine = lex.p(typed) + lex.multi(typed)  # Chinese: several words typed is STOP too
         if speller is not None and not known:
             mine = min(mine, math.exp(-TOTAL_KNOWN))  # in the frequency list but not spelled right (im, thats): a common misspelling
         if not short:
@@ -284,7 +422,7 @@ class CompletionModel:
     def guess(self, lex: Lexicon, typed: str, speller=None, own: Iterable[str] = ()) -> Guess:
         lang = lex.lang
         typed = typed.lower() if lang == "en" else typed
-        if len(typed) < MIN_PREFIX[lang] and speller is None:
+        if units(lang, typed) < MIN_PREFIX[lang] and speller is None:
             return Guess("", 0.0, 1.0, 0.0)
         ch = self.channel(lex, typed, speller, own)
         z = ch.total(lex)
@@ -303,13 +441,13 @@ class CompletionModel:
         fixes = {u for u, _ in ch.routes[1:]} | {w for w, _ in ch.words}
         best = Guess("", 0.0, stop, n, float("-inf"))
         for c in sorted(cand):
-            if c == typed or (c.startswith(typed) and len(c) < len(typed) + MIN_EXTRA[lang]):
+            if c == typed or (c.startswith(typed) and units(lang, c) < units(lang, typed) + MIN_EXTRA[lang]):
                 continue
             if typed.startswith(c) and c not in fixes:
                 continue  # shorter than what was typed: only as a correction (untill -> until)
             mass = ch.under(lex, c)
             p = (sum(x for o, x in mine.items() if o.startswith(c)) + K * mass / z) / (n + K)
-            score = p * saved(typed, c) - (1.0 - p) * WRONG
+            score = p * saved(typed, c, lang) - (1.0 - p) * WRONG
             if score > best.score:
                 best = Guess(c, p, stop, n, score, not c.startswith(typed))
         return best
@@ -372,6 +510,14 @@ class CompletionModel:
             g.word = typed + word[len(typed):]
         return g
 
+    def suggest_zh(self, lex: Lexicon, typed: str, tones: tuple[int | None, ...] = ()) -> Guess | None:
+        """Chinese: the reading the word being typed will most likely have (typed: reading(); tones: those typed, None where
+        none was, see Lexicon.toned), or None."""
+        g = self.guess(lex.toned(tones) if tones else lex, typed)
+        if not g.word or g.p < SHOW_P or g.p <= g.stop or g.score <= 0:
+            return None
+        return g
+
     # ---- Learning ----
 
     def observe_word(self, lex: Lexicon, word: str) -> Callable[[], None]:
@@ -380,9 +526,9 @@ class CompletionModel:
         lang = lex.lang
         word = word.lower() if lang == "en" else word
         undo: list[tuple[str, dict[str, float]]] = []
-        for i in range(MIN_PREFIX[lang], len(word) + 1):
-            outcome = word if i < len(word) else STOP
-            key = key_of(lang, word[:i])
+        for start in starts(lang, word):
+            outcome = word if start != word else STOP
+            key = key_of(lang, start)
             old = self.counts.get(key)
             undo.append((key, dict(old) if old is not None else None))
             self._add(key, outcome)
@@ -405,13 +551,13 @@ class CompletionModel:
         lang = lex.lang
         typed, final = (typed.lower(), final.lower()) if lang == "en" else (typed, final)
         undo: list[tuple[str, dict[str, float] | None]] = []
-        for i in range(MIN_PREFIX[lang], len(typed) + 1):
-            if final.startswith(typed[:i]) and i < len(typed):
+        for start in starts(lang, typed):
+            if final.startswith(start) and start != typed:
                 continue
-            key = key_of(lang, typed[:i])
+            key = key_of(lang, start)
             old = self.counts.get(key)
             undo.append((key, dict(old) if old is not None else None))
-            self._add(key, STOP if final == typed[:i] else final)
+            self._add(key, STOP if final == start else final)
 
         def take_back() -> None:
             for key, old in reversed(undo):

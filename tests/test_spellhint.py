@@ -337,3 +337,41 @@ def test_ghost_note_is_logged(engine, caplog):
     with caplog.at_level(logging.INFO):
         out = server.handle_line("c|" + json.dumps({"method": "filterKeyDown", "seqNum": 1, "ghostNote": "en: shown len=3 code=0", **char_ev("a")}))
     assert "en: shown len=3 code=0" in caplog.text and json.loads(out.split("|", 2)[2])["success"]
+
+
+def _type_chinese(svc, text):
+    from monkime.reverse import sentence_to_keys
+
+    r = None
+    for ch in sentence_to_keys(text, svc.s.engine.dict):
+        eaten, r = press(svc, char_ev(ch))
+        assert eaten
+    return r
+
+
+def test_chinese_completion_by_reading(svc):
+    """Chinese completion goes by the syllables typed, not by how they were converted: 迫不及 shown as 破不及 still completes to
+    迫不及待. Tab would change what is shown, so it is the small window; Tab fixes the whole word, and it is learned."""
+    svc.ghost = True
+    _type_chinese(svc, "迫不及")
+    start, shown, word = svc._zh_hint[:3]
+    assert word == "迫不及待" and start == 0
+    if shown == word[: len(shown)]:
+        assert svc._reply.get("compositionGhost") == len(shown)
+    else:
+        assert svc.spell.shown == f"{shown} → 迫不及待　Tab"  # faint text only adds: changing 破 is the small window's job
+    _, r = press(svc, ev(VK_TAB))
+    assert r["compositionString"] == "迫不及待"
+    _, r = press(svc, ev(0x0D))
+    assert r["commitString"] == "迫不及待"
+    model = svc.s.user.completion
+    assert model.counts["zh:ㄆㄛ ㄅㄨ ㄐㄧ "] == {"ㄆㄛ ㄅㄨ ㄐㄧ ㄉㄞ ": 1.0} and model.useful.counts[0] == 1
+    assert svc.s.user.undo_last_commit() and "zh:ㄆㄛ ㄅㄨ ㄐㄧ " not in model.counts
+
+
+def test_chinese_completion_after_other_words(svc):
+    _type_chinese(svc, "我覺得迫不及")
+    assert svc._zh_hint is not None and svc._zh_hint[2] == "迫不及待"
+    press(svc, ev(VK_TAB))
+    _, r = press(svc, ev(0x0D))
+    assert r["commitString"] == "我覺得迫不及待"

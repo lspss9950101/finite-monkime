@@ -110,8 +110,9 @@ class SpellHint:
         return g.word
 
     def ghost_text(self) -> str:
-        """The rest of the completion, drawn faint after the caret by the DLL ("" for corrections: those keep the small window)."""
-        if not self.fix or not self.completing or self.sep or not self.fix.lower().startswith(self.word.lower()):
+        """The rest of the completion, drawn faint after the caret by the DLL. Faint text only adds: when Tab would change what is
+        there (a correction, or a different case: set_Pro -> set_project), it is "" and the small window shows it."""
+        if not self.fix or not self.completing or self.sep or not self.fix.startswith(self.word):
             return ""
         return self.fix[len(self.word):]
 
