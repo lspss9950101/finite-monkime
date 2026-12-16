@@ -169,10 +169,10 @@ def test_new_word_from_manual_singles(engine):
 
 def test_forget(engine):
     user = UserModel()
-    user.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
+    user.add_word("金添", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
     assert typed(engine, "rup wu0 ", user).engine.span_candidates("rup wu0 ", 0, 8, scorer=user)
-    user.forget("金天")
-    assert not any(c.text == "金天" for c in engine.span_candidates("rup wu0 ", 0, 8, scorer=user))
+    user.forget("金添")
+    assert not any(c.text == "金添" for c in engine.span_candidates("rup wu0 ", 0, 8, scorer=user))
 
 
 def test_app_specific_habit():

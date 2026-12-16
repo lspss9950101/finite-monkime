@@ -30,8 +30,13 @@ IN = ROOT / "user_data" / "eval" / "wiktionary_words.tsv"
 TW_PHRASES = ROOT / "user_data" / "eval" / "opencc_TWPhrases.txt"
 
 
+EXCLUDED = ROOT / "data" / "chinese" / "excluded_words.txt"  # scripts/build_official_words.py: mainland-only and vulgar words
+
+
 def mainland_terms() -> set[str]:
     out = set()
+    if EXCLUDED.exists():
+        out |= {w for w in EXCLUDED.read_text(encoding="utf-8").splitlines() if w and not w.startswith("#")}
     if TW_PHRASES.exists():
         for line in TW_PHRASES.read_text(encoding="utf-8").splitlines():
             if "\t" in line:
@@ -120,7 +125,7 @@ def main() -> None:
     for word, _, topics, split in rows:
         r = res[word]
         if word in mainland:
-            groups["大陸用語（不計）"].append(r)
+            groups["排除的詞（不計）"].append(r)
             continue
         groups["全部"].append(r)
         groups[f"全部（{'留出' if split == 'held' else '可補'}）"].append(r)
@@ -139,7 +144,7 @@ def main() -> None:
         return f"| {NAMES.get(name, name)} | {n} | {k:.0%} | {t1:.1%} | {t9:.1%} | {b1:.1%} | {b9:.1%} |"
 
     print("| 領域 | 詞數 | 詞庫有 | 聲調完整：首選 | 前 9 名 | 不打聲調：首選 | 前 9 名 |\n|---|---|---|---|---|---|---|")
-    for name in ("全部", "全部（可補）", "全部（留出）", "一般", "大陸用語（不計）"):
+    for name in ("全部", "全部（可補）", "全部（留出）", "一般", "排除的詞（不計）"):
         if groups.get(name):
             print(line(name, groups[name]))
     for name, rs in sorted(((k, v) for k, v in groups.items() if not k.startswith("全部") and k != "一般"), key=lambda kv: -len(kv[1]))[: args.top]:
