@@ -38,6 +38,7 @@ function go(page) {
   if (page === "history") loadHistory();
   if (page === "words") loadWords();
   if (page === "diag") loadDiag();
+  if (page === "update") loadUpdate();
   if (page === "tutorial") setTimeout(() => $("#practice").focus(), 50);
   if (page === "setup") startSetup();
 }
@@ -570,6 +571,32 @@ async function loadDiag() {
   const log = $("#diag-log"); log.textContent = d.log.join("\n"); log.scrollTop = log.scrollHeight;
 }
 
+// ---- Updates (updater.py) ----
+let updateInfo = null, updatePoll = 0;
+async function loadUpdate() {
+  clearTimeout(updatePoll);
+  if (!S.online) { $("#update-kv").innerHTML = `<dt>狀態</dt><dd>${esc(S.info)}</dd>`; $("#update-actions").hidden = true; return; }
+  const r = await api.call("update.status");
+  if (r.error) { toast(r.error, true); return; }
+  const u = updateInfo = r.result;
+  const when = u.last_check ? new Date(u.last_check * 1000).toLocaleString() : "還沒檢查過";
+  const latest = u.busy ? "檢查中…" : u.latest ? (u.ready ? `${u.latest}（已下載）` : `${u.latest}（還沒下載好）`) : "已是最新版";
+  const rows = [["目前版本", u.current], ["最新版本", latest], ["上次檢查", when]];
+  if (u.skipped) rows.push(["略過的版本", u.skipped]);
+  if (u.error) rows.push(["問題", u.error]);
+  if (u.dev) rows.push(["說明", "從原始碼執行，不會自動檢查"]);
+  $("#update-kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  $("#update-actions").hidden = !u.latest;
+  $("#update-install").disabled = !u.ready;
+  $("#update-check").disabled = u.busy;
+  $("#nav-update").textContent = u.ready ? "新" : "";
+  if (u.busy) updatePoll = setTimeout(loadUpdate, 1500);
+}
+function renderUpdateSettings() {
+  $("#check-updates").checked = S.values.check_updates !== false;
+  document.querySelectorAll("#update-channel button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.update_channel || "auto")));
+}
+
 // ---- Beginner tutorial ----
 const DACHEN = [
   [["1","ㄅ"],["2","ㄉ"],["3","ˇ"],["4","ˋ"],["5","ㄓ"],["6","ˊ"],["7","˙"],["8","ㄚ"],["9","ㄞ"],["0","ㄢ"],["-","ㄦ"]],
@@ -789,6 +816,25 @@ function bind() {
     const b = e.target.closest("[data-v]"); if (!b) return;
     setValue("typo_mark", b.dataset.v); renderDefaultMode();
   });
+  $("#update-check").addEventListener("click", async () => {
+    const r = await api.call("update.check"); if (r.error) { toast(r.error, true); return; }
+    loadUpdate();
+  });
+  $("#update-install").addEventListener("click", async () => {
+    const r = await api.call("update.install"); if (r.error) { toast(r.error, true); return; }
+    toast("已啟動安裝程式；輸入法會短暫停止，裝完自動回來");
+  });
+  $("#update-skip").addEventListener("click", async () => {
+    if (!updateInfo || !updateInfo.latest) return;
+    const r = await api.call("update.skip", {version: updateInfo.latest}); if (r.error) { toast(r.error, true); return; }
+    loadUpdate();
+  });
+  $("#update-page").addEventListener("click", () => { if (updateInfo && updateInfo.page) api.open_release(updateInfo.page); });
+  $("#check-updates").addEventListener("change", e => setValue("check_updates", e.target.checked));
+  $("#update-channel").addEventListener("click", e => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    setValue("update_channel", b.dataset.v); renderUpdateSettings();
+  });
   $("#zh-en-space").addEventListener("click", e => {
     const b = e.target.closest("[data-v]"); if (!b) return;
     setValue("zh_en_space", b.dataset.v); renderDefaultMode();
@@ -960,6 +1006,7 @@ function fillForm() {
   const v = S.values;
   $("#sel-keys").value = v.sel_keys;
   $("#show-reading").checked = v.show_reading;
+  renderUpdateSettings();
   $("#ctrl-punct").checked = v.ctrl_punct;
   $("#symbols").checked = v.symbols;
   $("#spell-candidates").checked = v.spell_candidates;
@@ -1020,7 +1067,7 @@ async function init() {
   const first = LESSONS.findIndex(l => !S.progress[l.id]);
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "我的詞": "words", "學習紀錄": "history", "資料": "data", "診斷": "diag"};
+  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "我的詞": "words", "學習紀錄": "history", "資料": "data", "更新": "update", "診斷": "diag"};
   go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }

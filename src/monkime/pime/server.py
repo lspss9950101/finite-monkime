@@ -215,6 +215,7 @@ class Server:
         self._mcp_told = True
         self.custom_dll = True  # main() replaces it with the actual detection result (dll.custom_dll)
         self.agents = AgentRegistry()  # which windows have an agent (MCP registration); main() replaces it with one that saves
+        self.updater = None  # updater.Updater (main() makes it; none in tests unless set)
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
@@ -235,7 +236,24 @@ class Server:
         svc.open_settings = self.open_settings
         svc.window_lookup = winctx.foreground_window
         svc.practicing = lambda: self.practice_pid != 0 and winctx.foreground_pid() == self.practice_pid
+        svc.update_ready = self.update_ready
+        svc.install_update = self.install_update
         return svc
+
+    # ---- Updates (updater.py) ----
+
+    def update_ready(self) -> str:
+        """Version of a downloaded, verified newer release, or ""."""
+        rel = self.updater.ready() if self.updater is not None and self.settings.check_updates else None
+        return rel.version if rel else ""
+
+    def install_update(self) -> str:
+        """Start the installer (it stops this backend); "" or why not."""
+        if self.updater is None:
+            return "沒有更新功能"
+        with self.shared.lock:
+            self.shared.maybe_save(force=True)  # the installer asks the backend to save too; this way nothing depends on it
+        return self.updater.install()
 
     # ---- Settings window and permissions ----
 
@@ -311,6 +329,8 @@ class Server:
         self.shared.user.history_on = s.learn_history  # learning history (history.py)
         self.shared.user.spacing_mode = s.zh_en_space  # spaces at Chinese-English boundaries (spacing.py)
         engine, online = self.shared.engine, self.shared.user.online
+        if self.updater is not None:
+            self.updater.channel = s.update_channel
         if s.online_weights and online.engine is not engine:
             online.attach(engine)  # also turns TypoRate off: the typo multiplier is one of the weights
         elif not s.online_weights and online.engine is not None:
@@ -325,6 +345,10 @@ class Server:
         if svc is not None and self.mcp_pending and not self._mcp_told:
             self._mcp_told = True
             svc._message("有程式想開啟 agent 的權限，還沒套用。請到設定視窗「Agent」頁確認", 6)
+        elif svc is not None and rep.committed and self.updater is not None and self.settings.check_updates:
+            rel = self.updater.announce()  # once per version, right after a commit (not in the middle of typing)
+            if rel is not None:
+                svc._message(f"有新版本 {rel.version}，已下載好。語言列「中／英」圖示按右鍵可以安裝", 6)
         if not self.settings.typing_log_on:
             if svc is not None and rep.committed and self.settings.typing_log and not self.settings.typing_log_asked:
                 self._ask_consent(svc)
@@ -615,8 +639,13 @@ def main() -> None:
             log.exception("Typing log failed to open (affects only the statistics page)")
         server.modes = ModeMemory(data_dir() / "app_modes.json")
         server.agents = AgentRegistry(data_dir() / "agents.json")
+        from .. import __version__
+        from .updater import Updater
+
+        server.updater = Updater(__version__, data_dir() / "updates")
         server.settings_file.refresh(force=True)
         server.sync_engine()
+        server.updater.start(lambda: server.settings.check_updates)
         if sys.platform == "win32":
             # TSF does not send Alt: while composing, Alt is swapped for F24 and sent to the input method (see althook.py)
             settings.pick_key = VK_F24

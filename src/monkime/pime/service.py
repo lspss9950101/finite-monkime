@@ -79,7 +79,7 @@ CTRL_PUNCT = {
     (VK_OEM_1, True): "：", (0x31, True): "！", (VK_OEM_4, True): "『", (VK_OEM_6, True): "』",
 }
 # right-click menu of the Chinese/English taskbar icon (onMenu): command id -> settings window page
-ID_SETTINGS, ID_TUTORIAL, ID_KEYS = 10, 11, 12
+ID_SETTINGS, ID_TUTORIAL, ID_KEYS, ID_UPDATE = 10, 11, 12, 13
 MENU_PAGES = {ID_SETTINGS: "", ID_TUTORIAL: "tutorial", ID_KEYS: "keys"}
 # Punctuation: these three keys (not Shift-pressed, and not Bopomofo keys) also start composing. The keys go into the composition area as-is; the engine decides from the preceding text whether it becomes 「」、
 # or stays half-width (arr[0], don't; engine.FULL_PUNCT).
@@ -116,6 +116,8 @@ class MonkimeService:
         self.on_commit = on_commit
         self.modes = modes
         self.practicing: Callable[[], bool] = lambda: False  # typing in the tutorial: nothing is learned
+        self.update_ready: Callable[[], str] = lambda: ""  # version of a downloaded newer release (Server.update_ready)
+        self.install_update: Callable[[], str] | None = None  # starts its installer (Server.install_update)
         self.window_lookup: Callable[[], object] | None = None  # the window being typed in (how relevant each project is, is kept per window)
         self.project_lookup = project_lookup  # the projects that agents in the foreground window are working on (server.current_projects)
         self.preview: tuple[str, list[int] | None] | None = None  # current composition text and segments (for the trial box)
@@ -199,6 +201,8 @@ class MonkimeService:
             elif cid in MENU_PAGES:
                 if self.open_settings is not None:
                     self.open_settings(MENU_PAGES[cid])
+            elif cid == ID_UPDATE and self.install_update is not None and self.update_ready():
+                self.install_update()
         elif method == "onMenu":
             # right-click on the taskbar Chinese/English icon: the menu
             ret = [
@@ -208,6 +212,8 @@ class MonkimeService:
                 {},
                 {"text": "英數模式" if not self.english else "中文模式", "id": 1},
             ]
+            if version := self.update_ready():
+                ret[:0] = [{"text": f"安裝新版本 {version} (&U)", "id": ID_UPDATE}, {}]
         elif method in ("onPreservedKey", "onCompartmentChanged"):
             ret = False if method == "onPreservedKey" else None
         else:

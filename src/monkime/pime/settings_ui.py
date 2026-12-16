@@ -384,6 +384,13 @@ class JsApi:
         if sys.platform == "win32":
             os.startfile(data_dir())  # noqa: S606
 
+    def open_release(self, url: str) -> None:
+        """A release page of this project in the browser (only those: the page must not open other things)."""
+        from .updater import REPO
+
+        if sys.platform == "win32" and url.startswith(f"https://github.com/{REPO}/releases/"):
+            os.startfile(url)  # noqa: S606
+
     # ---- Tutorial progress (data_dir/tutorial.json: {lesson id: true}) ----
 
     def progress(self) -> dict:

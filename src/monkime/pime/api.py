@@ -16,6 +16,10 @@ it is not a defense against malicious programs under the same account (those cou
 | ping | | version, process |
 | settings.open | page | open the settings window (the start menu shortcut) |
 | data.flush | | write pending learning data now (the installer) |
+| update.status | | current version, newer release found (latest, page), whether its installer is downloaded and verified (ready), skipped version, busy, last check, error |
+| update.check | | look for a new release now (in the background: poll update.status until busy is false) |
+| update.install | | start the downloaded installer (it stops the backend, installs and starts the new version) |
+| update.skip | version | do not offer this version (null: offer it again) |
 | diag.brief | | versions and which models are loaded; nothing about the user |
 | settings.get | | current settings values, defaults, full appearance |
 | settings.set | values | change settings (a null value returns to the default), written back to settings.json |
@@ -74,7 +78,7 @@ VERSION = __version__
 MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync", "agent.attach"}
 MCP_READ = {"words.list"}
 OPEN = {"ping", "settings.open", "diag.brief", "data.flush"}  # any process of this user: nothing private, nothing that changes data
-PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "我的詞", "學習紀錄", "資料", "診斷")
+PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "我的詞", "學習紀錄", "資料", "更新", "診斷")
 
 
 class ApiError(Exception):
@@ -116,6 +120,10 @@ class Api:
             "diag.brief": self.diag_brief,
             "data.flush": self.data_flush,
             "settings.open": self.settings_open,
+            "update.status": self.update_status,
+            "update.check": self.update_check,
+            "update.install": self.update_install,
+            "update.skip": self.update_skip,
             "stats.summary": self.stats_summary,
             "stats.problems": self.stats_problems,
             "stats.clear": self.stats_clear,
@@ -190,6 +198,31 @@ class Api:
         """Write what is pending now (the installer, before it stops the backend)."""
         self._save()
         return {}
+
+    # ---- Updates (updater.py) ----
+
+    def _updater(self):
+        if self.server.updater is None:
+            raise ApiError("沒有更新功能")
+        return self.server.updater
+
+    def update_status(self) -> dict:
+        return self._updater().status()
+
+    def update_check(self) -> dict:
+        """Not under the lock that typing needs: the download can take a while."""
+        self._updater().check_in_background()
+        return {}
+
+    def update_install(self) -> dict:
+        err = self.server.install_update()
+        if err:
+            raise ApiError(err)
+        return {}
+
+    def update_skip(self, version: str | None = None) -> dict:
+        self._updater().skip(version)
+        return self._updater().status()
 
     def diag_brief(self) -> dict:
         """For the diagnostics file: no user data."""
