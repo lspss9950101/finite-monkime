@@ -20,8 +20,10 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | setup_done | false | whether the settings window's "quick setup" was done (or skipped); when false, the first time the settings window opens it starts with the Q&A |
 | zh_en_space | "auto" | spaces between Chinese and English: "auto" follows your habit (learned from where a space is optional; with a clear habit one is added where you typed none, also next to the text already in the document), "keep" outputs them as you type, "always" adds one at every boundary, "never" leaves them out |
 | typo_mark | "shade" | how corrected candidates are marked in the candidate list: "shade" a faint background (finite-monkime DLL), "shade_plus" that and ⁺ after them, "plus" only ⁺ (also with the official DLL), "reading" their reading (我（ㄨㄛˇ）), "none" not marked |
+| check_updates | true | look for a new release on GitHub once a day; a newer installer is downloaded in the background and checked (SHA-256), and the language bar menu and the settings window ("關於") offer to install it. Only the release list is requested; nothing about you is sent |
+| update_channel | "auto" | which releases count: "auto" includes pre-releases when this version is one, "stable" releases only, "prerelease" both |
 | default_mode | "zh" | programs with no remembered mode start in Chinese ("zh") or English ("en") |
-| complete_en | true | English mode, and English / file names / function names being typed while composing in Chinese mode: when only one project word or your English word matches, a hint appears next to the cursor and Tab completes it (needs the finite-monkime DLL) |
+| complete_en | true | English mode, and English / file names / function names being typed while composing in Chinese mode: when the word being typed is very likely a longer word (the English word list, project words and your English words first; learned from what you type), a hint appears next to the cursor and Tab completes it (needs the finite-monkime DLL) |
 | complete_zh | true | a phrase you have typed yourself 3 or more times, and that almost always continues this way (天賦 → 天賦樹): hint next to the cursor, Tab completes it (needs the finite-monkime DLL) |
 | online_weights | false | adjust a few conversion weights to how you type, from each sentence you send (how much a missing tone costs, how much typo correction to trust, how much the language models count); only offsets from the defaults are kept, in the user model, and Ctrl+Backspace takes the last step back. Replaces the in-memory typo-rate adjustment |
 | learn_history | false | learning history: each thing learned on commit (characters you picked, things you changed, typing habits, new words; whole sentences are not stored) is recorded, and the settings window can undo them one by one; kept for 30 days |
@@ -71,7 +73,7 @@ class Settings:
     symbol_off: list = field(default_factory=list)  # symbol categories turned off (hard switch; learning continues as before)
     spell_candidates: bool = True  # Bopomofo mode: misspelled English, the candidate list shows the correction
     spell_tab: bool = True  # a misspelled English word shows the correction, Tab replaces it (English mode, and while composing in Chinese mode)
-    complete_en: bool = True  # English or identifiers typed partway: Tab completes (project words, user English words)
+    complete_en: bool = True  # English or identifiers typed partway: Tab completes (word list, project words, user English words; completion.py)
     complete_zh: bool = True  # Chinese: phrases the user often continues this way; Tab completes
     learn_history: bool = False  # learning history (undo one by one; history.py)
     online_weights: bool = False  # per-user weights learned from each commit (online.py)
@@ -90,6 +92,8 @@ class Settings:
     default_mode: str = "zh"  # programs with no remembered mode start in Chinese (zh) or English (en)
     zh_en_space: str = "auto"  # spaces at Chinese-English boundaries (spacing.MODES)
     typo_mark: str = "shade"  # how corrected candidates are marked (TYPO_MARKS)
+    check_updates: bool = True  # look for new releases once a day (updater.py)
+    update_channel: str = "auto"  # updater.CHANNELS
     setup_done: bool = False  # whether the settings window's "quick setup" Q&A was done (or skipped)
     # the key for holding to pick. TSF does not pass Alt to the input method; when the server installs the keyboard hook (althook), it becomes F24 (not exposed in settings)
     pick_key: int = VK_MENU
@@ -152,6 +156,9 @@ def default_style(accent: str, theme: str = "system") -> dict:
             # the underline is also the theme color: in programs that draw a background, it blends in and is invisible; in those that do not (Chrome; the DLL does not give a text color either), the underline is what shows
             "compBg": mix(accent, "#ffffff", 22), "compText": "#1a1a1a", "compLine": accent,
             "targetBg": accent, "targetText": "#ffffff", "targetLine": accent,
+            # completion drawn after the caret (needs the DLL's ghost): gray text on the composition's background. Both colors are given:
+            # Notepad (like Windows Terminal) draws nothing it can see with the text color alone; Chrome ignores the background
+            "ghostText": "#808080", "ghostBg": mix(accent, "#ffffff", 22), "ghostLine": None,
         },
         "dark": {
             "bg": dark_bg, "border": "#464646", "text": "#ffffff", "subtext": "#a0a0a0",
@@ -159,6 +166,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
             "shade": mix("#ffffff", dark_bg, 8), "shadeText": "#ffffff",
             "compBg": mix(accent, "#1e1e1e", 40), "compText": "#f0f0f0", "compLine": mix(accent, "#ffffff", 80),
             "targetBg": accent, "targetText": "#ffffff", "targetLine": mix(accent, "#ffffff", 80),
+            "ghostText": "#a0a0a0", "ghostBg": mix(accent, "#1e1e1e", 40), "ghostLine": None,
         },
         # candidate window (pixels at 96 DPI; scales with screen scaling)
         "margin": 4, "padX": 10, "padY": 4, "rowSpacing": 2, "colSpacing": 2, "selKeyGap": 8,
@@ -169,6 +177,7 @@ def default_style(accent: str, theme: str = "system") -> dict:
         "msgPadX": 10, "msgPadY": 5,
         # composition-area line: 0 none, 1 solid, 2 dotted, 3 dashed, 4 wavy
         "compLineStyle": 3, "compLineBold": False, "targetLineStyle": 1, "targetLineBold": True,
+        "ghostLineStyle": 0,
     }
 
 
@@ -182,7 +191,7 @@ def merge(base: dict, over: dict) -> dict:
 USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words",
-    "typo_off", "fuzzy_off", "default_mode", "zh_en_space", "typo_mark", "setup_done",
+    "typo_off", "fuzzy_off", "default_mode", "zh_en_space", "typo_mark", "setup_done", "check_updates", "update_channel",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -199,7 +208,7 @@ def bad_style(style: dict) -> list[str]:
                 bad.append(k)
                 continue
             for c in d.keys() & v.keys():
-                nullable = c.startswith(("comp", "target"))
+                nullable = c.startswith(("comp", "target", "ghost"))
                 if not (isinstance(v[c], str) and _COLOR.match(v[c])) and not (nullable and v[c] is None):
                     bad.append(f"{k}.{c}")
         elif k == "theme":
@@ -222,8 +231,12 @@ def _valid(key: str, value: object) -> bool:
         return isinstance(value, str) and bool(_COLOR.match(value))
     if key == "theme":
         return value in ("system", "light", "dark")
-    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words", "setup_done"):
+    if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words", "setup_done", "check_updates"):
         return isinstance(value, bool)
+    if key == "update_channel":
+        from .updater import CHANNELS
+
+        return value in CHANNELS
     if key == "typo_off":
         from ..typo import TYPO_KINDS
 

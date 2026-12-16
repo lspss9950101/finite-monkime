@@ -235,7 +235,7 @@ index 6a7aae5..9e298b0 100644
  
  	HWND targetHwnd = NULL;
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..c4f7daa 100644
+index 8b4e4a7..2f3c463 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,13 +25,19 @@
@@ -266,19 +266,28 @@ index 8b4e4a7..c4f7daa 100644
  	state_ = State::Disconnected;
  	if (connector_) {
  		connector_->cancel();
-@@ -97,6 +104,11 @@ bool Client::handleRpcResponse(json& msg, Ime::EditSession* session) {
+@@ -97,6 +104,20 @@ bool Client::handleRpcResponse(json& msg, Ime::EditSession* session) {
  	bool success = jsonValueOr<bool>(msg, "success", false);
  	if (success) {
  		updateStatus(msg, session);
-+		// finite-monkime: spelling hint of English mode (also sent when the key goes to the program; there is no edit session then)
++		// finite-monkime: hints of English mode (also sent when the key goes to the program; there is no edit session then).
++		// ghostHint: the completion drawn faint after the caret; the backend sends spellHint with it, the small window used instead in terminals
 +		const auto& hint = msg["spellHint"];
-+		if (hint.is_string()) {
-+			textService_->showSpellHint(utf8ToUtf16(hint.get<std::string>().c_str()));
++		const auto& ghost = msg["ghostHint"];
++		const std::wstring ghostText = ghost.is_string() ? utf8ToUtf16(ghost.get<std::string>().c_str()) : std::wstring();
++		if (!ghostText.empty() && textService_->canShowGhost()) {
++			textService_->showGhostHint(ghostText, hint.is_string() ? utf8ToUtf16(hint.get<std::string>().c_str()) : std::wstring());
++		}
++		else {
++			if (ghost.is_string())
++				textService_->hideGhostHint();
++			if (hint.is_string())
++				textService_->showSpellHint(utf8ToUtf16(hint.get<std::string>().c_str()));
 +		}
  	}
  	return success;
  }
-@@ -119,6 +131,103 @@ void Client::updateUI(json& data) {
+@@ -119,6 +140,108 @@ void Client::updateUI(json& data) {
  			textService_->setCandUseCursor(value.get<bool>());
  		}
  	}
@@ -334,6 +343,9 @@ index 8b4e4a7..c4f7daa 100644
 +	optional("targetBg", p.targetBg);
 +	optional("targetText", p.targetText);
 +	optional("targetLine", p.targetLine);
++	optional("ghostText", p.ghostText);  // finite-monkime: completion after the caret
++	optional("ghostBg", p.ghostBg);
++	optional("ghostLine", p.ghostLine);
 +}
 +
 +void Client::applyStyle(const json& obj) {
@@ -376,13 +388,15 @@ index 8b4e4a7..c4f7daa 100644
 +	num("targetLineStyle", style.targetLineStyle, 0, 4);
 +	flag("compLineBold", style.compLineBold);
 +	flag("targetLineBold", style.targetLineBold);
++	num("ghostLineStyle", style.ghostLineStyle, 0, 4);
 +	const auto& module = textService_->imeModule();
 +	ApplyCompositionStyle(const_cast<Ime::DisplayAttributeInfo*>(module->inputAttrib()),
-+	                      const_cast<Ime::DisplayAttributeInfo*>(module->targetAttrib()));
++	                      const_cast<Ime::DisplayAttributeInfo*>(module->targetAttrib()),
++	                      const_cast<Ime::DisplayAttributeInfo*>(module->ghostAttrib()));
  }
  
  void Client::updateSelectionKeys(json& msg) {
-@@ -137,10 +246,8 @@ void Client::updateMessageWindow(json& msg, Ime::EditSession* session, bool& end
+@@ -137,10 +260,8 @@ void Client::updateMessageWindow(json& msg, Ime::EditSession* session, bool& end
  		auto& message = showMessageVal["message"];
  		auto& duration = showMessageVal["duration"];
  		if (message.is_string() && duration.is_number_integer()) {
@@ -395,7 +409,7 @@ index 8b4e4a7..c4f7daa 100644
  			textService_->showMessage(session, utf8ToUtf16(message.get<string>().c_str()), duration.get<int>());
  		}
  	}
-@@ -226,6 +333,17 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
+@@ -226,6 +347,26 @@ void Client::updateComposition(json& msg, Ime::EditSession* session, bool& endCo
  			textService_->setCompositionCursor(session, fixedCursorPos);
  		}
  	}
@@ -410,10 +424,19 @@ index 8b4e4a7..c4f7daa 100644
 +		const int end = compositionCursorToUtf16Position(compositionString, highlightVal[1].get<int>());
 +		textService_->setCompositionHighlight(session, start, end);
 +	}
++	// finite-monkime: completion drawn faint at the end of the composition, from this character position on (never committed)
++	auto& ghostVal = msg["compositionGhost"];
++	if (!emptyComposition && ghostVal.is_number_integer() && textService_->isComposing()) {
++		if (!hasCompositionString)
++			compositionString = textService_->compositionString(session);
++		const int code = textService_->setCompositionGhost(session, compositionCursorToUtf16Position(compositionString, ghostVal.get<int>()));
++		if (code != 0)  // diagnostics: only what went wrong
++			textService_->noteGhost("zh: not set, code=" + std::to_string(code) + " text=" + std::to_string(textService_->compositionString(session).size()));
++	}
  	if (endComposition) {
  		textService_->endComposition(session->context());
  	}
-@@ -320,7 +438,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -320,7 +461,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  
  	// show message
  	bool endComposition = false;
@@ -428,7 +451,7 @@ index 8b4e4a7..c4f7daa 100644
  
  	// UI settings first, so a candidate list sent in the same reply is laid out with them.
  	auto& customizeUIVal = msg["customizeUI"];
-@@ -330,6 +454,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
+@@ -330,6 +477,13 @@ void Client::updateStatus(json& msg, Ime::EditSession* session) {
  	}
  
  	if (session != nullptr) { // if an edit session is available
@@ -442,7 +465,7 @@ index 8b4e4a7..c4f7daa 100644
  		updateCandidateList(msg, session);
  
  		updateCommitString(msg, session);
-@@ -375,6 +506,15 @@ void Client::updateCandidateList(json& msg, Ime::EditSession* session) {
+@@ -375,6 +529,15 @@ void Client::updateCandidateList(json& msg, Ime::EditSession* session) {
  				candidates.emplace_back(utf8ToUtf16(candidate.get<string>().c_str()));
  			}
  		}
@@ -458,7 +481,7 @@ index 8b4e4a7..c4f7daa 100644
  		textService_->updateCandidates(session);
  		if (showCandidatesVal.is_boolean() && !showCandidatesVal.get<bool>()) {
  			textService_->hideCandidates();
-@@ -397,12 +537,19 @@ bool Client::ensureConnected() {
+@@ -397,12 +560,19 @@ bool Client::ensureConnected() {
  	if (state_ == State::Disconnected && isActivated_) {
  		startAsyncConnect();
  	}
@@ -478,7 +501,7 @@ index 8b4e4a7..c4f7daa 100644
  	if (state_ == State::Ready) {
  		json req = createRpcRequest("onActivate");
  		req["isKeyboardOpen"] = textService_->isKeyboardOpened();
-@@ -419,6 +566,7 @@ void Client::onActivate() {
+@@ -419,6 +589,7 @@ void Client::onActivate() {
  
  void Client::onDeactivate() {
  	isActivated_ = false;
@@ -486,7 +509,7 @@ index 8b4e4a7..c4f7daa 100644
  	state_ = State::Disconnected;
  	if (connector_) {
  		connector_->cancel();
-@@ -435,13 +583,18 @@ void Client::onDeactivate() {
+@@ -435,13 +606,18 @@ void Client::onDeactivate() {
  	}
  }
  
@@ -506,7 +529,7 @@ index 8b4e4a7..c4f7daa 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -458,6 +611,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+@@ -458,6 +634,14 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
  
  	json req = createRpcRequest("onKeyDown");
  	addKeyEventToRpcRequest(req, keyEvent);
@@ -521,7 +544,7 @@ index 8b4e4a7..c4f7daa 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -467,13 +628,15 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+@@ -467,13 +651,15 @@ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
  	return false;
  }
  
@@ -538,7 +561,7 @@ index 8b4e4a7..c4f7daa 100644
  
  	json ret;
  	callRpcMethod(req, ret);
-@@ -642,6 +805,19 @@ HMENU Client::onMenu(LangBarButton* btn) {
+@@ -642,6 +828,19 @@ HMENU Client::onMenu(LangBarButton* btn) {
  	return NULL;
  }
  
@@ -558,7 +581,7 @@ index 8b4e4a7..c4f7daa 100644
  // called when a compartment value is changed
  void Client::onCompartmentChanged(const GUID& key) {
  	if (!ensureConnected()) {
-@@ -697,8 +873,16 @@ void Client::startAsyncConnect() {
+@@ -697,13 +896,22 @@ void Client::startAsyncConnect() {
  	}
  
  	state_ = State::Connecting;
@@ -575,7 +598,13 @@ index 8b4e4a7..c4f7daa 100644
  	initReq["id"] = guid_.c_str();  // language profile guid
  	initReq["isWindows8Above"] = ::IsWindows8OrGreater();
  	initReq["isMetroApp"] = textService_->isMetroApp();
-@@ -714,6 +898,7 @@ void Client::startAsyncConnect() {
+ 	initReq["isUiLess"] = textService_->isUiLess();
+ 	initReq["isConsole"] = textService_->isConsole();
++	initReq["features"] = json::array({ "ghost" });  // finite-monkime: compositionGhost and ghostHint are understood
+ 
+ 	connector_ = std::make_shared<AsyncConnector>();
+ 	bool started = connector_->connect(getPipeName(L"Launcher"), std::move(initReq), [this](RpcPipe pipe, json initResp) {
+@@ -714,6 +922,7 @@ void Client::startAsyncConnect() {
  			// Mark Ready before handling init response so any compartment updates
  			// or callbacks check ensureConnected() successfully:
  			state_ = State::Ready;
@@ -583,7 +612,7 @@ index 8b4e4a7..c4f7daa 100644
  			handleRpcResponse(initResp);
  
  			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
-@@ -734,6 +919,55 @@ void Client::startAsyncConnect() {
+@@ -734,9 +943,61 @@ void Client::startAsyncConnect() {
  }
  
  
@@ -639,7 +668,13 @@ index 8b4e4a7..c4f7daa 100644
  json Client::createRpcRequest(const char* methodName) {
  	json request;
  	request["method"] = methodName;
-@@ -772,6 +1006,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
++	const std::string ghostNote = textService_->takeGhostNote();  // finite-monkime: diagnostics of the ghost (written to the backend's log)
++	if (!ghostNote.empty())
++		request["ghostNote"] = ghostNote;
+ 
+ 	// TODO: add other environment info?
+ 	return request;
+@@ -772,6 +1033,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
  		state_ = State::Disconnected;
  		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
  		if (methodName != "onDeactivate" && isActivated_) {
@@ -710,7 +745,7 @@ index feb9813..a9fa986 100644
  
  private:
 diff --git a/PIMETextService/PIMEImeModule.cpp b/PIMETextService/PIMEImeModule.cpp
-index 3e09587..e082028 100644
+index 3e09587..4fb31e5 100644
 --- a/PIMETextService/PIMEImeModule.cpp
 +++ b/PIMETextService/PIMEImeModule.cpp
 @@ -20,6 +20,7 @@
@@ -721,12 +756,15 @@ index 3e09587..e082028 100644
  #include <string>
  #include <fstream>
  #include <cstring>
-@@ -44,10 +45,79 @@ const GUID g_textServiceClsid =
+@@ -44,10 +45,99 @@ const GUID g_textServiceClsid =
  static const GUID g_inputDisplayAttributeGuid = 
  { 0x53bcc437, 0xed0e, 0x4d7d, { 0x9b, 0x46, 0x57, 0xca, 0xb8, 0xa9, 0xf2, 0x55 } };
  
 +// finite-monkime: the current segment (accent background, white text). The underline is often covered by the candidate window or overridden, the background stands out
 +static const GUID g_targetDisplayAttributeGuid = { 0xa65e7377, 0x4c43, 0x4825, { 0xa7, 0xc5, 0x1f, 0x8b, 0xe8, 0x57, 0x89, 0x34 } };
++
++// finite-monkime: the ghost: completion after the caret, faint text (the theme's secondary text color), no background or underline
++static const GUID g_ghostDisplayAttributeGuid = { 0x6f2b4c1e, 0x93d7, 0x4a52, { 0xb8, 0x1e, 0x2c, 0x5d, 0x70, 0x4a, 0x9e, 0x13 } };
 +
 +// finite-monkime: Chromium programs (Chrome, Edge, WebView2, Electron) do not draw the composition background (always transparent),
 +// only the text color and underline. So no text color is given there (white text would vanish on a light page), only the underline
@@ -757,7 +795,7 @@ index 3e09587..e082028 100644
 +} // namespace
 +
 +// finite-monkime: apply ImeStyle (current light or dark colors) to the composition's display attributes
-+void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target) {
++void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target, Ime::DisplayAttributeInfo* ghost) {
 +    // The program draws the composition with its own text color: follow the system's app theme, not the candidate window's themeMode
 +    // (a light background under a dark program's light text would be unreadable)
 +    const ImeStyle& st = GetImeStyle();
@@ -786,6 +824,20 @@ index 3e09587..e082028 100644
 +    };
 +    set(input, p.compBg, p.compText, p.compLine, style.compLineStyle, style.compLineBold);
 +    set(target, p.targetBg, p.targetText, p.targetLine, style.targetLineStyle, style.targetLineBold);
++    if (ghost) {  // Chromium draws the text color too (only the background is ignored): the ghost is faint everywhere
++        TF_DISPLAYATTRIBUTE da;
++        ghost->GetAttributeInfo(&da);
++        auto color = [](TF_DA_COLOR& c, long v) {
++            c.type = v == IME_COLOR_NONE ? TF_CT_NONE : TF_CT_COLORREF;
++            c.cr = v == IME_COLOR_NONE ? 0 : (COLORREF)v;
++        };
++        color(da.crText, p.ghostText != IME_COLOR_NONE ? p.ghostText : (long)p.subtext);
++        color(da.crBk, p.ghostBg);
++        color(da.crLine, p.ghostLine);
++        da.lsStyle = (TF_DA_LINESTYLE)style.ghostLineStyle;
++        da.fBoldLine = FALSE;
++        ghost->SetAttributeInfo(&da);
++    }
 +}
 +
 +namespace {
@@ -798,12 +850,15 @@ index 3e09587..e082028 100644
 +    auto targetAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_targetDisplayAttributeGuid);
 +    targetAttrib->setAttrInfo(TF_ATTR_TARGET_CONVERTED);
 +    targetAttrib->setDescription(L"Target");
-+	ApplyCompositionStyle(inputAttrib, targetAttrib);
-+	return {std::move(inputAttrib), std::move(targetAttrib)};
++    auto ghostAttrib = Ime::ComPtr<Ime::DisplayAttributeInfo>::make(g_ghostDisplayAttributeGuid);
++    ghostAttrib->setAttrInfo(TF_ATTR_INPUT);
++    ghostAttrib->setDescription(L"Completion");
++	ApplyCompositionStyle(inputAttrib, targetAttrib, ghostAttrib);
++	return {std::move(inputAttrib), std::move(targetAttrib), std::move(ghostAttrib)};
  }
  
  }
-@@ -55,15 +125,31 @@ static std::vector<Ime::ComPtr<Ime::DisplayAttributeInfo>> createDisplayAttrInfo
+@@ -55,15 +145,31 @@ static std::vector<Ime::ComPtr<Ime::DisplayAttributeInfo>> createDisplayAttrInfo
  ImeModule::ImeModule(HMODULE module):
  	Ime::ImeModule(module, g_textServiceClsid, createDisplayAttrInfos()) {
  	wchar_t path[MAX_PATH];
@@ -845,7 +900,7 @@ index 3e09587..e082028 100644
  		// load backend information
  		std::ifstream fp(programDir_ + L"\\backends.json", std::ifstream::binary);
 diff --git a/PIMETextService/PIMEImeModule.h b/PIMETextService/PIMEImeModule.h
-index 08b07f7..c9bd5be 100644
+index 08b07f7..be91c06 100644
 --- a/PIMETextService/PIMEImeModule.h
 +++ b/PIMETextService/PIMEImeModule.h
 @@ -65,6 +65,9 @@ private:
@@ -853,7 +908,7 @@ index 08b07f7..c9bd5be 100644
  };
  
 +// finite-monkime: apply the current ImeStyle to the composition's display attributes
-+void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target);
++void ApplyCompositionStyle(Ime::DisplayAttributeInfo* input, Ime::DisplayAttributeInfo* target, Ime::DisplayAttributeInfo* ghost);
 +
  }
  
@@ -915,10 +970,10 @@ index f76ff73..9d24cc0 100644
  			::DestroyMenu(popupMenu);
  			return S_OK;
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..e059b06 100644
+index 4ac7637..7d6473c 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
-@@ -17,7 +17,11 @@
+@@ -17,9 +17,14 @@
  //	Boston, MA  02110-1301, USA.
  //
  
@@ -929,8 +984,11 @@ index 4ac7637..e059b06 100644
 +#include "libIME2/src/DrawUtils.h"
  #include <assert.h>
  #include <string>
++#include <cstdio>
  #include <libIME2/src/ComPtr.h>
-@@ -32,6 +36,29 @@ using namespace std;
+ #include <libIME2/src/Utils.h>
+ #include <libIME2/src/LangBarButton.h>
+@@ -32,6 +37,29 @@ using namespace std;
  
  namespace PIME {
  
@@ -960,33 +1018,43 @@ index 4ac7637..e059b06 100644
  TextService::TextService(ImeModule* module):
  	Ime::TextService(module),
  	client_(nullptr),
-@@ -51,6 +78,7 @@ TextService::TextService(ImeModule* module):
+@@ -50,7 +78,14 @@ TextService::TextService(ImeModule* module):
+ 	currentLangProfile_(GUID_NULL) {
  }
  
++static thread_local TextService* ghostOwner = nullptr; // finite-monkime: whose ghost timer is running
++
  TextService::~TextService(void) {
 +	stopWatchingCaret();
++	if (ghostTimer_ != 0)
++		::KillTimer(NULL, ghostTimer_);
++	if (ghostOwner == this)
++		ghostOwner = nullptr;
  	if (client_) {
  		closeClient();
  	}
-@@ -76,6 +104,8 @@ void TextService::onActivate() {
+@@ -76,6 +111,9 @@ void TextService::onActivate() {
  
  // virtual
  void TextService::onDeactivate() {
 +	hideSpellHint();
++	clearEnglishGhost(true);
 +	stopWatchingCaret();
  	if(client_) {
  		closeClient();
  	}
-@@ -89,9 +119,139 @@ void TextService::onFocus() {
+@@ -89,9 +127,142 @@ void TextService::onFocus() {
  bool TextService::filterKeyDown(Ime::KeyEvent& keyEvent) {
  	// if (keyEvent.isKeyToggled(VK_CAPITAL))
  	//	return true;
 -	if(!client_)
 +	if(::GetMessageExtraInfo() == (LPARAM)kInjectedTag) // finite-monkime: typed by typeOver
- 		return false;
--	return client_->filterKeyDown(keyEvent);
++		return false;
 +	if(!client_ && !restoreClient())
 +		return false;
++	++keySeq_; // finite-monkime: a ghost still waiting for its timer is dropped
++	pendingGhost_.clear();
++	clearEnglishGhost(true, "key"); // finite-monkime: the key must reach the program as if there were no ghost
 +	noteModifierDown(keyEvent.keyCode());
 +	// finite-monkime: passwords: the key never reaches the backend. Keys that can end a word bring the text before the caret
 +	// along, so the backend can tell ordinary text from a prompt that hides what is typed.
@@ -1057,7 +1125,8 @@ index 4ac7637..e059b06 100644
 +static bool isPasswordScope(ITfContext* context, TfEditCookie cookie, ITfRange* range) {
 +	Ime::ComPtr<ITfReadOnlyProperty> prop;
 +	if (context->GetAppProperty(kPropInputScope, &prop) != S_OK || !prop)
-+		return false;
+ 		return false;
+-	return client_->filterKeyDown(keyEvent);
 +	VARIANT value;
 +	::VariantInit(&value);
 +	bool password = false;
@@ -1119,15 +1188,14 @@ index 4ac7637..e059b06 100644
  }
  
  // virtual
-@@ -105,9 +265,38 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
+@@ -105,9 +276,38 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
  
  // virtual
  bool TextService::filterKeyUp(Ime::KeyEvent& keyEvent) {
 -	if(!client_)
 +	const bool clicked = modifierUpAfterClick(keyEvent.keyCode()); // finite-monkime
 +	if(!client_ || inPassword_) // finite-monkime
- 		return false;
--	return client_->filterKeyUp(keyEvent);
++		return false;
 +	return client_->filterKeyUp(keyEvent, clicked);
 +}
 +
@@ -1154,13 +1222,14 @@ index 4ac7637..e059b06 100644
 +
 +bool TextService::modifierUpAfterClick(UINT keyCode) {
 +	if (keyCode != heldModifier_)
-+		return false;
+ 		return false;
+-	return client_->filterKeyUp(keyEvent);
 +	heldModifier_ = 0;
 +	return mouseMeanwhile_ | mouseClicked();
  }
  
  // virtual
-@@ -143,6 +332,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
+@@ -143,6 +343,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
  	return false;
  }
  
@@ -1173,7 +1242,28 @@ index 4ac7637..e059b06 100644
  // called when a language bar button needs a menu
  // virtual
  HMENU TextService::onMenu(LangBarButton* btn) {
-@@ -213,6 +408,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
+@@ -187,6 +393,20 @@ void TextService::onKeyboardStatusChanged(bool opened) {
+ // if forced is false, the composition is terminated gracefully by endComposition().
+ // virtual
+ void TextService::onCompositionTerminated(bool forced) {
++	// finite-monkime: the English-mode ghost's composition is ours alone: the backend is not told. When the program ends it at once,
++	// twice in a row, this program gets the small window instead
++	if (englishGhost_ || endingGhost_) {
++		if (forced && englishGhost_) {
++			englishGhost_ = false;
++			if (++ghostRefusals_ >= 2 && !ghostRefused_) {
++				ghostRefused_ = true;
++				noteGhost("en: the program ends the ghost; the small window from now on");
++			}
++			if (ghostRefused_)
++				showSpellHint(ghostFallback_);
++		}
++		return;
++	}
+ 	// we do special handling here for forced composition termination.
+ 	if(forced) {
+ 		// we're still editing our composition and have something in the preedit buffer.
+@@ -213,6 +433,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
  	client_->onActivate();
  }
  
@@ -1198,7 +1288,7 @@ index 4ac7637..e059b06 100644
  void TextService::onLangProfileDeactivated(REFIID lang) {
  	closeClient();
  }
-@@ -256,14 +469,14 @@ void TextService::updateCandidates(Ime::EditSession* session) {
+@@ -256,14 +494,14 @@ void TextService::updateCandidates(Ime::EditSession* session) {
  	for (size_t i = 0; i < count; ++i) {
  		candidateWindow_->add(candidates_[i], selKeys_[i]);
  	}
@@ -1215,7 +1305,7 @@ index 4ac7637..e059b06 100644
  	}
  
  	if (validCandidateListElementId_) {
-@@ -279,8 +492,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -279,8 +517,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1226,7 +1316,7 @@ index 4ac7637..e059b06 100644
          }
      }
  }
-@@ -327,6 +540,185 @@ void TextService::hideCandidates() {
+@@ -327,6 +565,333 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -1237,6 +1327,7 @@ index 4ac7637..e059b06 100644
 +		hideSpellHint();
 +		return;
 +	}
++	hideGhostHint();  // one hint at a time
 +	Ime::ComPtr<ITfDocumentMgr> doc;
 +	if (!threadMgr() || threadMgr()->GetFocus(&doc) != S_OK || !doc)
 +		return;
@@ -1286,11 +1377,158 @@ index 4ac7637..e059b06 100644
 +	context->RequestEditSession(clientId(), session, TF_ES_ASYNCDONTCARE | TF_ES_READ, &result);
 +}
 +
-+void TextService::hideSpellHint() {
++void TextService::hideSpellWindow() {
 +	if (spellWindow_) {
 +		spellWindow_->Show(FALSE);
 +		spellWindow_ = nullptr;
 +	}
++}
++
++void TextService::hideSpellHint() {
++	hideSpellWindow();
++	hideGhostHint();
++}
++
++// finite-monkime: English-mode ghost. Keys go straight to the program, so the completion gets a composition of its own that holds
++// only it, with the caret at its start. It is emptied and ended before every key (filterKeyDown), so the program never sees it;
++// if the program ends the composition itself (click, focus), libIME deletes the ghost first. Terminals keep the small window.
++bool TextService::canShowGhost() const {
++	return !isTerminalProgram() && !ghostRefused_;
++}
++
++void TextService::noteGhost(const std::string& note) {
++	if (ghostNote_.size() > 1500)
++		return;
++	if (!ghostNote_.empty())
++		ghostNote_ += "; ";
++	ghostNote_ += note;
++}
++
++static std::string ghostState(TextService* self, Ime::EditSession* session, int code) {
++	const auto* attr = self->imeModule()->ghostAttrib();
++	TF_DISPLAYATTRIBUTE da = {};
++	if (attr)
++		const_cast<Ime::DisplayAttributeInfo*>(attr)->GetAttributeInfo(&da);
++	char buf[200];
++	snprintf(buf, sizeof(buf), "code=%d text=%d attr=%d lookups=%ld color=%06lx dark=%d",
++		code, static_cast<int>(self->compositionString(session).size()), attr ? static_cast<int>(attr->atom()) : -1,
++		attr ? attr->lookups() : -1L, static_cast<unsigned long>(da.crText.cr), AppsAreDark() ? 1 : 0);
++	return buf;
++}
++
++// The ghost is drawn only when the program has handled the key that brought it: WM_TIMER comes only when no other message is
++// waiting, so after the key's WM_CHAR. Made earlier, programs like Notepad and Word end the composition to insert the character.
++void TextService::showGhostHint(const std::wstring& text, const std::wstring& fallback) {
++	if (text.empty()) {
++		hideGhostHint();
++		return;
++	}
++	if (ghostRefused_) {
++		showSpellHint(fallback);
++		return;
++	}
++	hideSpellWindow();  // one hint at a time
++	pendingGhost_ = text;
++	ghostFallback_ = fallback;
++	ghostSeq_ = keySeq_;
++	if (ghostTimer_ != 0)
++		::KillTimer(NULL, ghostTimer_);
++	ghostOwner = this;
++	ghostTimer_ = ::SetTimer(NULL, 0, USER_TIMER_MINIMUM, onGhostTimer);
++}
++
++// static
++void CALLBACK TextService::onGhostTimer(HWND, UINT, UINT_PTR id, DWORD) {
++	::KillTimer(NULL, id);
++	TextService* self = ghostOwner;
++	if (self == nullptr || self->ghostTimer_ != id)
++		return;
++	self->ghostTimer_ = 0;
++	if (self->keySeq_ != self->ghostSeq_ || self->pendingGhost_.empty())
++		return;  // another key came: its own reply brings the ghost
++	self->drawGhost();
++}
++
++void TextService::drawGhost() {
++	const std::wstring text = pendingGhost_;
++	pendingGhost_.clear();
++	Ime::ComPtr<ITfDocumentMgr> doc;
++	if (!threadMgr() || threadMgr()->GetFocus(&doc) != S_OK || !doc)
++		return;
++	Ime::ComPtr<ITfContext> context;
++	if (doc->GetTop(&context) != S_OK || !context)
++		return;
++	Ime::ComPtr<TextService> self(this);
++	auto session = Ime::ComPtr<Ime::EditSession>::make(context,
++		[self, text](Ime::EditSession* session, TfEditCookie cookie) {
++			if (self->isComposing() && !self->englishGhost_) {
++				self->noteGhost("en: skipped, the backend is composing");
++				return;  // a composition of the backend's (it shows its own ghost)
++			}
++			if (!self->isComposing())
++				self->startComposition(session->context());
++			if (!self->isComposing()) {
++				self->noteGhost("en: startComposition failed");
++				return;
++			}
++			self->englishGhost_ = true;
++			self->setCompositionString(session, text.c_str(), static_cast<int>(text.size()));
++			self->setCompositionCursor(session, 0);
++			const int code = self->setCompositionGhost(session, 0);
++			if (code != 0)  // diagnostics: only what went wrong
++				self->noteGhost("en: not set, len=" + std::to_string(text.size()) + " " + ghostState(self, session, code));
++		});
++	HRESULT result = E_FAIL;
++	const HRESULT hr = context->RequestEditSession(clientId(), session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
++	if (hr != S_OK || (result != S_OK && result != TF_S_ASYNC)) {
++		char buf[80];
++		snprintf(buf, sizeof(buf), "en: edit session refused hr=%08lx result=%08lx", static_cast<unsigned long>(hr), static_cast<unsigned long>(result));
++		noteGhost(buf);
++	}
++}
++
++void TextService::hideGhostHint() {
++	pendingGhost_.clear();
++	clearEnglishGhost(false, "hide");
++}
++
++// now: synchronously (in a key handler, before the key goes on); falls back to asynchronous when TSF refuses
++bool TextService::clearEnglishGhost(bool now, const char* why) {
++	if (!englishGhost_)
++		return false;
++	Ime::ComPtr<ITfDocumentMgr> doc;
++	Ime::ComPtr<ITfContext> context;
++	if (!threadMgr() || threadMgr()->GetFocus(&doc) != S_OK || !doc || doc->GetTop(&context) != S_OK || !context) {
++		englishGhost_ = false;
++		return false;
++	}
++	Ime::ComPtr<TextService> self(this);
++	const std::string reason = why;
++	auto session = Ime::ComPtr<Ime::EditSession>::make(context,
++		[self, reason](Ime::EditSession* session, TfEditCookie cookie) {
++			if (!self->englishGhost_)
++				return;
++			if (!self->isComposing())  // diagnostics: gone before it was cleared (the removal itself is noted where it happened)
++				self->noteGhost("en: gone before clearing (" + reason + ")");
++			self->englishGhost_ = false;
++			if (self->isComposing()) {
++				self->ghostRefusals_ = 0;  // it lasted until now
++				self->endingGhost_ = true;
++				self->setCompositionString(session, L"", 0);
++				self->endComposition(session->context());
++				self->endingGhost_ = false;
++			}
++		});
++	HRESULT result = E_FAIL;
++	if (now && context->RequestEditSession(clientId(), session, TF_ES_SYNC | TF_ES_READWRITE, &result) == S_OK && result == S_OK)
++		return true;
++	if (now) {
++		char buf[80];
++		snprintf(buf, sizeof(buf), "en: clear before the key not synchronous result=%08lx", static_cast<unsigned long>(result));
++		noteGhost(buf);
++	}
++	context->RequestEditSession(clientId(), session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
++	return true;
 +}
 +
 +// Programs that do not let us read the text before the caret (terminals): type it, i.e. backspace over the part
@@ -1412,7 +1650,7 @@ index 4ac7637..e059b06 100644
  // message window
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
-@@ -336,15 +728,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+@@ -336,15 +901,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
  	messageWindow_->setFont(createFont(), /*ownFont=*/true);
  	messageWindow_->setText(message);
  	
@@ -1433,7 +1671,7 @@ index 4ac7637..e059b06 100644
  	messageWindow_->show();
  
  	messageTimerId_ = ::SetTimer(messageWindow_->hwnd(), 1, duration * 1000, (TIMERPROC)TextService::onMessageTimeout);
-@@ -355,8 +743,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
+@@ -355,8 +916,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1444,7 +1682,7 @@ index 4ac7637..e059b06 100644
      }
  }
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..bb78bec 100644
+index 557efba..98288fc 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
 @@ -62,6 +62,7 @@ public:
@@ -1455,13 +1693,21 @@ index 557efba..bb78bec 100644
  
  	// called when a compartment value is changed
  	virtual void onCompartmentChanged(const GUID& key);
-@@ -139,6 +140,17 @@ public:
+@@ -139,6 +140,25 @@ public:
      void updateMessageWindow(Ime::EditSession* session);
  	void hideMessage();
  
 +	// finite-monkime: spelling hint of English mode (shown next to the caret while keys go straight to the program)
 +	void showSpellHint(const std::wstring& text);
-+	void hideSpellHint();
++	void hideSpellHint();  // the small window and the ghost
++	// finite-monkime: English mode: the completion as a composition of its own, drawn faint after the caret; cleared before any key
++	bool canShowGhost() const;
++	// diagnostics of the ghost, sent with the next request (ghostNote) and written to the backend's log
++	void noteGhost(const std::string& note);
++	void ghostDiagnostic(const std::string& note) const override { const_cast<TextService*>(this)->noteGhost(note); }
++	std::string takeGhostNote() { std::string n; n.swap(ghostNote_); return n; }
++	void showGhostHint(const std::wstring& text, const std::wstring& fallback);
++	void hideGhostHint();
 +	// finite-monkime: replaces expect by text, only if exactly expect precedes the caret; returns whether it did
 +	bool replaceBeforeCaret(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text);
 +	// finite-monkime: a few characters on both sides of the caret (or selection); false if the program does not tell
@@ -1473,18 +1719,30 @@ index 557efba..bb78bec 100644
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,8 +169,10 @@ private:
+@@ -157,8 +177,22 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
 +	Ime::ComPtr<Ime::CandidateWindow> spellWindow_; // finite-monkime: spelling hint
++	bool englishGhost_ = false; // finite-monkime: the composition holds only the English-mode ghost
++	bool endingGhost_ = false; // ending that composition ourselves: the backend is not told
++	std::wstring pendingGhost_, ghostFallback_; // drawn when the program has handled the key (onGhostTimer); the small window's text
++	UINT_PTR ghostTimer_ = 0;
++	unsigned keySeq_ = 0, ghostSeq_ = 0; // keys pressed; the key the pending ghost belongs to
++	int ghostRefusals_ = 0; // the program ended the ghost's composition at once, in a row
++	bool ghostRefused_ = false; // ... twice: this program gets the small window
++	void drawGhost();
++	static void CALLBACK onGhostTimer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time);
++	std::string ghostNote_;
++	void hideSpellWindow();
++	bool clearEnglishGhost(bool now, const char* why = "");
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
 +	std::vector<bool> candidateShaded_; // finite-monkime: candidates drawn on a faint background (candidateShaded)
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
  	UINT messageTimerId_;
  	bool updateFont_;
-@@ -170,6 +184,31 @@ private:
+@@ -170,6 +204,31 @@ private:
  
  	HMENU popupMenu_{nullptr};
  

@@ -34,7 +34,8 @@ OWN_MARK = 0x4D4B4D45  # "MKME"
 INPUT_KEYBOARD = 1
 
 LRESULT = ctypes.c_ssize_t
-HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+HOOKPROC = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(  # CFUNCTYPE only so tests can import this off Windows
+    LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
 
 class KBDLLHOOKSTRUCT(ctypes.Structure):

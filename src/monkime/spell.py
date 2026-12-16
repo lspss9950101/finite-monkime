@@ -10,6 +10,8 @@ Not corrected: words that are too short, words with digits or capitals in the mi
 
 from __future__ import annotations
 
+import bisect
+import itertools
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,6 +54,13 @@ class SpellConfig:
     known_margin: float = 2.5  # correctly spelled word (only checked in the candidate list): a neighbor must be this much more common (form -> from; monkey does not give money)
 
 
+def _read_words(path: Path) -> list[str]:
+    if not Path(path).exists():
+        return []
+    return [line.split("\t")[0].strip().lower() for line in Path(path).read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")]
+
+
 def load_dictionary(paths=(DICT_FILE, SEED_FILE, TECH_FILE)) -> set[str]:
     words: set[str] = set()
     for path in paths:
@@ -68,25 +77,50 @@ class Speller:
         self.lex = lexicon
         self.config = config or SpellConfig()
         # If the dictionary is missing (spell.txt not generated yet), fall back to the frequency list as the dictionary
-        self.words = words if words is not None else load_dictionary()
+        # spell.txt is kept sorted (scripts/build_spell_dict.py): the words sharing the first two letters are one range of it, so the
+        # index of two-letter corrections is built per range when first needed (about 2 ms), not for every word at start (70 ms)
+        self._sorted: list[str] | None = None
+        self._others: list[str] = []  # dictionary words not in the sorted list (seed.txt, tech.txt)
+        if words is None:
+            base = [w for w in _read_words(DICT_FILE) if w]
+            if base == sorted(base):
+                self._sorted = base
+                words = set(base)
+                rest = load_dictionary((SEED_FILE, TECH_FILE))
+                self._others = sorted(rest - words)
+                words |= rest
+            else:
+                words = load_dictionary()
+        self.words = words
         self.has_dict = len(self.words) > 10000
+        self._buckets: dict[str, dict[int, list[tuple[str, int]]]] = {}
         self.tech = load_dictionary((TECH_FILE,))
         self.extra: frozenset[str] = frozenset()  # project words and the user's English words (monkime, typinglog): also treated as correctly spelled
 
     def set_extra(self, words) -> None:
         self.extra = frozenset(w.lower() for w in words if len(w) >= 3 and w.isalpha())
 
+    def _bucket(self, head: str) -> dict[int, list[tuple[str, int]]]:
+        """Dictionary words starting with head (two letters) by length, with their letter masks; built on first use."""
+        b = self._buckets.get(head)
+        if b is None:
+            if self._sorted is None:
+                self._sorted = sorted(self.words)
+            lo = bisect.bisect_left(self._sorted, head)
+            hi = bisect.bisect_left(self._sorted, head + "\U0010ffff", lo)
+            b = {}
+            for x in itertools.chain(self._sorted[lo:hi], (o for o in self._others if o.startswith(head))):
+                if len(x) >= 3 and x.isalpha():
+                    b.setdefault(len(x), []).append((x, _mask(x)))
+            self._buckets[head] = b
+        return b
+
     def _within_two(self, w: str):
         """Dictionary words within two edits of w (including adjacent swaps). Grouped by the first two letters and length, so only nearby ones are compared."""
-        if not hasattr(self, "_buckets"):
-            buckets: dict[tuple[str, int], list[tuple[str, int]]] = {}
-            for x in self.words:
-                if len(x) >= 3 and x.isalpha():
-                    buckets.setdefault((x[:2], len(x)), []).append((x, _mask(x)))
-            self._buckets = buckets
+        bucket = self._bucket(w[:2])
         mw = _mask(w)
         for L in range(len(w) - 2, len(w) + 3):
-            for x, mx in self._buckets.get((w[:2], L), ()):
+            for x, mx in bucket.get(L, ()):
                 if (mw ^ mx).bit_count() > 4:  # two edits can change at most four letter-presence bits: filter by bits first
                     continue
                 d = _dl2(w, x)
@@ -133,6 +167,10 @@ class Speller:
 
     def suggestions(self, word: str, margin: float | None = None, n: int = 3) -> list[str]:
         """Corrections from best to worst (case pattern kept); returns an empty list if the word does not look mistyped."""
+        return [_match_case(word, x) for x, _, _ in self.ranked(word, margin, n)]
+
+    def ranked(self, word: str, margin: float | None = None, n: int = 3) -> list[tuple[str, float, int]]:
+        """Corrections from best to worst (lowercase) with the typo's cost (-log of how likely the slip is) and the letters off, or []."""
         c = self.config
         if not word.isascii() or not word.isalpha():
             return []
@@ -142,7 +180,7 @@ class Speller:
         if len(w) >= 2 and (loose or not self.known(w)):
             fixes = [x for x in (w[:i] + "'" + w[i:] for i in range(1, len(w))) if self.known(x)]
             if fixes:
-                return [_match_case(word, x) for x in fixes[:n]]
+                return [(x, c.apostrophe, 1) for x in fixes[:n]]
         if len(word) < c.min_len:
             return []
         if any(ch.isupper() for ch in word[1:]) and not word.isupper():  # camelCase, GitHub, and the like
@@ -184,7 +222,7 @@ class Speller:
                 if d == 2:
                     consider(cand, c.two_edits, edits=2)
         out = sorted(best, key=best.get)[:n]
-        return [_match_case(word, x) for x in out]
+        return [(x, best[x][1] - self._cost(x), best[x][0]) for x in out]
 
     def correction(self, word: str) -> str | None:
         """A confident correction (used for direct Tab replacement in English mode)."""

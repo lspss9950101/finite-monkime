@@ -7,6 +7,31 @@
 | `wiki_words.tsv` | 詞庫沒有的新詞（賽季、聲優…） | 由 `scripts/build_new_words.py` 從中文維基百科發現；CC-BY-SA 4.0（維基百科貢獻者） |
 | `forum_words.tsv` | 口語與遊戲用詞（詞庫與維基沒有的） | 由 `scripts/build_forum_words.py` 從論壇文字統計；只有詞、讀音與次數，沒有原文與作者。**在版控內** |
 | `phrases.tsv` | 常見短結構（打了前半、後半幾乎固定），用於補完 | 同上。**在版控內** |
+| `official_words.tsv` | 台灣官方詞表中 libchewing 沒有、wordfreq 有頻率的詞（約 2.9 萬詞，含醫學、資訊等學科詞） | 由 `scripts/build_official_words.py` 產生。**在版控內**。來源見下 |
+| `excluded_words.txt` | 不能加進詞庫或補完的詞：大陸用語與粗話（約 6.5 萬詞） | 同上。**在版控內** |
+
+`official_words.tsv` 的來源與授權：
+
+- `moe`：教育部《重編國語辭典修訂本》（[g0v moedict-data](https://github.com/g0v/moedict-data)），
+  授權 [CC BY-ND 3.0 TW](https://creativecommons.org/licenses/by-nd/3.0/tw/)。詞與讀音照原樣收錄，
+  沒有改寫；只多加了「不」「一」的變調讀音（另起一行，原讀音也保留）。
+- `naer`：國家教育研究院「學術名詞」各學科資料集（政府資料開放平臺），授權
+  [政府資料開放授權條款第1版](https://data.gov.tw/license)。名詞本身沒有讀音：Wiktionary 有台灣讀音就用，
+  否則用詞庫斷詞推出（每個單字片段都要有一個佔 80% 以上的讀音，否則不收）。
+- 頻率：[wordfreq](https://github.com/rspeer/wordfreq) 3.1.1（CC BY-SA 4.0），轉成 libchewing 的尺度；載入時再乘 0.5。
+  與 libchewing 已有詞讀音相同、只差異體字的（炮塔／砲塔、沉香／沈香），頻率壓在 libchewing 那個詞的一半以下。
+- 讀音對照與排除：[Wiktionary](https://en.wiktionary.org/)（經 [kaikki.org](https://kaikki.org/)，CC BY-SA 4.0）；
+  [OpenCC](https://github.com/BYVoid/OpenCC) TWPhrases（Apache-2.0）；異體字：[Unihan](https://www.unicode.org/charts/unihan.html)（Unicode License）。
+
+排除（`excluded_words.txt`）：OpenCC 的大陸詞、國教院對照表裡的「中國大陸譯名」（台灣名稱另有其詞的）、國語辭典註明
+「大陸地區用語／指／稱」的詞、Wiktionary 所有義項都標 Mainland China 的詞、Wiktionary 標 vulgar／offensive／slur／obscene
+的詞、國語辭典釋義為罵人話的詞。同一形式的繁體異寫（體製／體制）不收。
+
+```
+uv run --extra rerank --with wordfreq==3.1.1 --with msgpack python scripts/build_official_words.py --kaikki DIR
+```
+
+DIR 放 kaikki.org 的 `kaikki.org-dictionary-Chinese.jsonl`；其他來源自動下載到 `user_data/sources/`。
 
 用途：libchewing 的單字頻率是人工排序值，很多同音同調的字完全相同（尤／油／游／由／遊 都是 8963），
 解碼時無從選擇。載入詞庫時，同音同調的單字之間依這份頻率重新分配（總量維持 libchewing 的，

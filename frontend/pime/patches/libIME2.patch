@@ -304,6 +304,41 @@ index 2ea3635..dab07b4 100644
  };
  
  }
+diff --git a/src/DisplayAttributeInfo.h b/src/DisplayAttributeInfo.h
+index 14eb66a..07932f9 100644
+--- a/src/DisplayAttributeInfo.h
++++ b/src/DisplayAttributeInfo.h
+@@ -91,6 +91,10 @@ public:
+     STDMETHODIMP GetGUID(GUID *pguid);
+     STDMETHODIMP GetDescription(BSTR *pbstrDesc);
+     STDMETHODIMP GetAttributeInfo(TF_DISPLAYATTRIBUTE *ptfDisplayAttr);
++
++    // finite-monkime: how many times a program looked this attribute up (DisplayAttributeProvider), for diagnostics
++    void noteLookup() { ++lookups_; }
++    long lookups() const { return lookups_; }
+     STDMETHODIMP SetAttributeInfo(const TF_DISPLAYATTRIBUTE *ptfDisplayAttr);
+     STDMETHODIMP Reset();
+ 
+@@ -100,6 +104,7 @@ protected: // COM object should not be deleted directly. calling Release() inste
+ private:
+     TfGuidAtom atom_;
+     GUID guid_;
++    long lookups_ = 0;
+     std::wstring desc_;
+     TF_DISPLAYATTRIBUTE attrib_;
+ };
+diff --git a/src/DisplayAttributeProvider.cpp b/src/DisplayAttributeProvider.cpp
+index 65945c1..37fc453 100644
+--- a/src/DisplayAttributeProvider.cpp
++++ b/src/DisplayAttributeProvider.cpp
+@@ -52,6 +52,7 @@ STDMETHODIMP DisplayAttributeProvider::GetDisplayAttributeInfo(REFGUID guidInfo,
+     *ppInfo = nullptr;
+     for(const auto& info: imeModule_->displayAttrInfos()) {
+         if(::IsEqualGUID(info->guid(), guidInfo)) {
++            info->noteLookup();  // finite-monkime: diagnostics
+             *ppInfo = info;
+             info->AddRef();
+             return S_OK;
 diff --git a/src/DrawUtils.cpp b/src/DrawUtils.cpp
 index 44c77b1..457a2b1 100644
 --- a/src/DrawUtils.cpp
@@ -388,10 +423,10 @@ index 44c77b1..457a2b1 100644
 +    ::DeleteObject(brush);
 +}
 diff --git a/src/DrawUtils.h b/src/DrawUtils.h
-index 703f18f..4428854 100644
+index 703f18f..4c49912 100644
 --- a/src/DrawUtils.h
 +++ b/src/DrawUtils.h
-@@ -27,4 +27,56 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
+@@ -27,4 +27,60 @@ void FillSolidRect( HDC dc, int l, int t, int w, int h, COLORREF color );
  void Draw3DBorder(HDC hdc, LPRECT rc, COLORREF light, COLORREF dark, int width = 1);
  void DrawBitmap(HDC dc, HBITMAP bmp, int x, int y, int w, int h, int srcx, int srcy );
  
@@ -405,6 +440,9 @@ index 703f18f..4428854 100644
 +    long compBg, compText, compLine, targetBg, targetText, targetLine;
 +    long shade;  // background of corrected candidates (candidateShaded); IME_COLOR_NONE = bg with a little of text
 +    long shadeText;  // their text; IME_COLOR_NONE = text
++    // finite-monkime: the ghost (completion after the caret). Some programs (Windows Terminal, Notepad) apply the colors only when both
++    // text and background are given. ghostText IME_COLOR_NONE = subtext
++    long ghostText = IME_COLOR_NONE, ghostBg = IME_COLOR_NONE, ghostLine = IME_COLOR_NONE;
 +};
 +
 +struct ImeStyle {
@@ -429,6 +467,7 @@ index 703f18f..4428854 100644
 +    // composition underline: TF_DA_LINESTYLE (0 none, 1 solid, 2 dotted, 3 dashed, 4 squiggle)
 +    int compLineStyle = 0, targetLineStyle = 0;
 +    bool compLineBold = false, targetLineBold = false;
++    int ghostLineStyle = 0;  // the ghost's underline (TF_DA_LINESTYLE)
 +};
 +
 +struct ImeTheme {
@@ -450,16 +489,20 @@ index 703f18f..4428854 100644
  #endif
 \ No newline at end of file
 diff --git a/src/ImeModule.h b/src/ImeModule.h
-index 51d9f5c..2738b23 100644
+index 51d9f5c..cd83a35 100644
 --- a/src/ImeModule.h
 +++ b/src/ImeModule.h
-@@ -85,6 +85,11 @@ public:
+@@ -85,6 +85,15 @@ public:
  
      bool registerDisplayAttributeInfos();
  
 +    // finite-monkime: the second display attribute marks the segment being picked (nullptr if there is none)
 +    const DisplayAttributeInfo* targetAttrib() const {
 +        return displayAttrInfos_.size() < 2 ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_[1]);
++    }
++    // finite-monkime: the third marks the ghost (completion drawn faint after the caret; nullptr if there is none)
++    const DisplayAttributeInfo* ghostAttrib() const {
++        return displayAttrInfos_.size() < 3 ? nullptr : static_cast<DisplayAttributeInfo*>(displayAttrInfos_[2]);
 +    }
 +
      const DisplayAttributeInfo* inputAttrib() const {
@@ -552,7 +595,7 @@ index 581f89f..8c6fa1a 100644
      SIZE size;
      GetTextExtentPoint32W(hDC, text_.c_str(), len, &size);
 diff --git a/src/TextService.cpp b/src/TextService.cpp
-index f27ba61..1c83bd4 100644
+index f27ba61..0fa436d 100644
 --- a/src/TextService.cpp
 +++ b/src/TextService.cpp
 @@ -134,6 +134,21 @@ bool TextService::isKeyboardOpened() const {
@@ -577,7 +620,23 @@ index f27ba61..1c83bd4 100644
  void TextService::setKeyboardOpen(bool open) {
      if(open != isKeyboardOpened_) {
          // The event handler triggered by the compartment value will update isKeyboardOpened_.
-@@ -300,6 +315,31 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
+@@ -211,6 +226,7 @@ void TextService::endComposition(ITfContext* context) {
+         [self](EditSession* session, TfEditCookie cookie) {
+             ITfContext* ctx = session->context();
+             if (self->composition_) {
++                self->removeGhost(cookie, ctx, "endComposition");  // finite-monkime: the ghost is never committed
+                 // move current insertion point to end of the composition string
+                 ComPtr<ITfRange> compositionRange;
+                 if (self->composition_->GetRange(&compositionRange) == S_OK) {
+@@ -266,6 +282,7 @@ std::wstring TextService::compositionString(EditSession* session) const {
+ }
+ 
+ void TextService::setCompositionString(EditSession* session, const wchar_t* str, int len) const {
++    ghostStart_ = -1;  // finite-monkime: a new string has no ghost until setCompositionGhost
+     ITfContext* context = session->context();
+     if(context) {
+         TfEditCookie editCookie = session->editCookie();
+@@ -300,6 +317,84 @@ void TextService::setCompositionString(EditSession* session, const wchar_t* str,
      }
  }
  
@@ -606,10 +665,73 @@ index f27ba61..1c83bd4 100644
 +    }
 +}
 +
++// finite-monkime: the ghost display attribute from start to the end of the composition (call after setCompositionString)
++int TextService::setCompositionGhost(EditSession* session, int start) const {
++    const DisplayAttributeInfo* ghost = module_->ghostAttrib();
++    if (!composition_)
++        return 1;
++    if (!ghost || start < 0)
++        return 2;
++    TfEditCookie cookie = session->editCookie();
++    ComPtr<ITfRange> compositionRange;
++    if (composition_->GetRange(&compositionRange) != S_OK)
++        return 3;
++    ComPtr<ITfRange> range;
++    if (compositionRange->Clone(&range) != S_OK)
++        return 3;
++    LONG moved = 0;
++    range->ShiftStart(cookie, (LONG)start, &moved, NULL);
++    BOOL empty = TRUE;
++    if (moved != start || range->IsEmpty(cookie, &empty) != S_OK || empty)
++        return 4;
++    ComPtr<ITfProperty> dispAttrProp;
++    if (session->context()->GetProperty(GUID_PROP_ATTRIBUTE, &dispAttrProp) != S_OK)
++        return 5;
++    VARIANT val;
++    val.vt = VT_I4;
++    val.lVal = ghost->atom();
++    if (dispAttrProp->SetValue(cookie, range, &val) != S_OK)
++        return 5;
++    ghostStart_ = start;
++    return 0;
++}
++
++// finite-monkime: deletes the ghost from the composition; returns whether there was one
++bool TextService::removeGhost(TfEditCookie cookie, ITfContext* context, const char* why) const {
++    if (!hasGhost())
++        return false;
++    ghostDiagnostic(std::string("removed by ") + why);
++    const int start = ghostStart_;
++    ghostStart_ = -1;
++    ComPtr<ITfRange> range;
++    if (composition_->GetRange(&range) != S_OK)
++        return false;
++    LONG moved = 0;
++    range->ShiftStart(cookie, (LONG)start, &moved, NULL);
++    if (moved != start)
++        return false;
++    if (context) {
++        ComPtr<ITfProperty> dispAttrProp;
++        if (context->GetProperty(GUID_PROP_ATTRIBUTE, &dispAttrProp) == S_OK)
++            dispAttrProp->Clear(cookie, range);
++    }
++    return range->SetText(cookie, 0, L"", 0) == S_OK;
++}
++
  // set cursor position in the composition area
  // 0 means the start pos of composition string
  void TextService::setCompositionCursor(EditSession* session, int pos) const {
-@@ -751,6 +791,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL fForeground) {
+@@ -724,6 +819,9 @@ STDMETHODIMP TextService::OnEndEdit(ITfContext *pContext, TfEditCookie ecReadOnl
+                         if(compareResult1 == +1 || compareResult2 == -1) {
+                             // the selection is not entirely in composion
+                             // end compositon here
++                            if (hasGhost())  // finite-monkime: diagnostics
++                                ghostDiagnostic("the selection left the composition (start " + std::to_string(compareResult1)
++                                    + ", end " + std::to_string(compareResult2) + ")");
+                             endComposition(pContext);
+                         }
+                     }
+@@ -751,6 +849,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL fForeground) {
  STDMETHODIMP TextService::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -617,7 +739,7 @@ index f27ba61..1c83bd4 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
-@@ -764,6 +805,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+@@ -764,6 +863,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
      // So we need to test it again here! Windows TSF sucks!
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -625,7 +747,7 @@ index f27ba61..1c83bd4 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYDOWN, wParam, lParam);
-@@ -792,6 +834,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
+@@ -792,6 +892,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM
  STDMETHODIMP TextService::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -633,7 +755,7 @@ index f27ba61..1c83bd4 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
-@@ -805,6 +848,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lP
+@@ -805,6 +906,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lP
      // So we need to test it again here! Windows TSF sucks!
      if (isKeyboardDisabled(pContext) || !isKeyboardOpened()) {
          *pfEaten = FALSE;
@@ -641,20 +763,42 @@ index f27ba61..1c83bd4 100644
      }
      else {
          KeyEvent keyEvent(WM_KEYUP, wParam, lParam);
+@@ -831,6 +933,13 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BO
+ 
+ // ITfCompositionSink
+ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite, ITfComposition *pComposition) {
++    // finite-monkime: ecWrite still allows changing the text: the ghost is deleted before the program keeps the rest
++    if (hasGhost()) {
++        ComPtr<ITfRange> range;
++        ComPtr<ITfContext> context;
++        if (composition_->GetRange(&range) == S_OK && range->GetContext(&context) == S_OK)
++            removeGhost(ecWrite, context, "the program ending the composition");
++    }
+     // This is called by TSF when our composition is terminated by others.
+     // For example, when the user click on another text editor and the input focus is 
+     // grabbed by others, we're ``forced'' to terminate current composition.
 diff --git a/src/TextService.h b/src/TextService.h
-index 8247817..c2bcd12 100644
+index 8247817..5e0cdb0 100644
 --- a/src/TextService.h
 +++ b/src/TextService.h
-@@ -142,6 +142,8 @@ public:
+@@ -142,6 +142,16 @@ public:
      std::wstring compositionString(EditSession* session) const;
      void setCompositionString(EditSession* session, const wchar_t* str, int len) const;
      void setCompositionCursor(EditSession* session, int pos) const;
 +    // finite-monkime: gives [start, end) (UTF-16 positions) of the composition the picking display attribute
 +    void setCompositionHighlight(EditSession* session, int start, int end) const;
++    // finite-monkime: the ghost, [start, end of the composition): completion shown faint after the caret, never committed.
++    // Every way the composition ends (endComposition, the program terminating it) deletes it first. setCompositionString forgets it.
++    // returns 0 when set, otherwise where it stopped (1 no composition, 2 no attribute, 3 range, 4 start beyond the text, 5 property)
++    int setCompositionGhost(EditSession* session, int start) const;
++    bool hasGhost() const { return composition_ != nullptr && ghostStart_ >= 0; }
++    bool removeGhost(TfEditCookie cookie, ITfContext* context, const char* why = "") const;
++    // finite-monkime: diagnostics of the ghost (the derived class writes them somewhere)
++    virtual void ghostDiagnostic(const std::string& note) const {}
  
      // compartment handling
      ComPtr<ITfCompartment> globalCompartment(const GUID& key) const;
-@@ -273,6 +275,8 @@ private:
+@@ -273,6 +283,8 @@ private:
      TfClientId clientId_;
      DWORD activateFlags_;
      bool isKeyboardOpened_;
@@ -663,3 +807,11 @@ index 8247817..c2bcd12 100644
  
      // event sink cookies
      SinkAdvice threadMgrEventSink_;
+@@ -282,6 +294,7 @@ private:
+     DWORD langBarSinkCookie_;
+ 
+     ComPtr<ITfComposition> composition_; // acquired when starting composition, released when ending composition
++    mutable int ghostStart_ = -1; // finite-monkime: where the ghost starts in the composition (UTF-16), -1 none
+     ComPtr<ITfLangBarMgr> langBarMgr_;
+     std::vector<ComPtr<LangBarButton>> langBarButtons_;
+     std::vector<PreservedKey> preservedKeys_;

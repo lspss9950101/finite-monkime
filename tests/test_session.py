@@ -169,10 +169,10 @@ def test_new_word_from_manual_singles(engine):
 
 def test_forget(engine):
     user = UserModel()
-    user.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
+    user.add_word("金添", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
     assert typed(engine, "rup wu0 ", user).engine.span_candidates("rup wu0 ", 0, 8, scorer=user)
-    user.forget("金天")
-    assert not any(c.text == "金天" for c in engine.span_candidates("rup wu0 ", 0, 8, scorer=user))
+    user.forget("金添")
+    assert not any(c.text == "金添" for c in engine.span_candidates("rup wu0 ", 0, 8, scorer=user))
 
 
 def test_app_specific_habit():
@@ -493,12 +493,17 @@ def test_typing_after_selected_last_segment_does_not_extend_it(engine):
     assert [(c.start, c.end, c.text) for c in s.constraints] == before
 
 
-def test_raw_keys_last_on_first_page(engine):
+def test_raw_keys_and_zhuyin_first_on_page_two(engine):
+    """The keys as typed and the Bopomofo symbols go first on page 2 (the top of the second column when expanded, #4)."""
     s = _typed(engine, "q,")  # would be read as ㄆㄝ
     s.open_candidates()
-    assert s.candidates[8].text == "q,"
-    s.select(8)
+    assert [c.text for c in s.candidates[PAGE_SIZE : PAGE_SIZE + 2]] == ["q,", "ㄆㄝ"]
+    assert all(c.kind in ("zh", "abbrev", "sym") for c in s.candidates[1:PAGE_SIZE])
+    s.select(PAGE_SIZE)
     assert s.text == "q,"
+    s = _typed(engine, "d")  # ㄎ alone: hundreds of characters, the English d and ㄎ used to be far down
+    s.open_candidates()
+    assert [c.text for c in s.candidates[PAGE_SIZE : PAGE_SIZE + 2]] == ["d", "ㄎ"]
 
 
 def test_zhuyin_symbols_as_candidate_and_toggle(engine):
@@ -962,3 +967,14 @@ def test_tab_on_a_bopomofo_key_keeps_its_cycle(engine):
         s.toggle_raw()
         got.append(s.text)
     assert got[1:3] == ["蘋果,", "蘋果ㄝ"]  # Chinese -> keys -> Bopomofo, as before
+
+
+def test_a_selected_range_lists_its_keys_and_zhuyin_on_page_two(engine):
+    s = _typed(engine, _keys(engine, "我們今天"))
+    for _ in range(3):
+        s.shrink()  # a range that is not one word
+    s.open_candidates()
+    kinds = {c.kind: i for i, c in enumerate(s.candidates)}
+    assert "zhuyin" in kinds and "raw" in kinds
+    if len(s.candidates) > PAGE_SIZE:
+        assert {kinds["raw"], kinds["zhuyin"]} == {PAGE_SIZE, PAGE_SIZE + 1}

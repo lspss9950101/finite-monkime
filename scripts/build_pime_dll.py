@@ -7,6 +7,8 @@ Applies the changes in frontend/pime/patches/ to the official PIME source (PIME_
 - pick keys draw only digits (not "1."); when all of them are blank, no pick-key column is kept (raw input)
 - composition area: unconfirmed characters get a light theme-color background, and the current segment a theme-color background (set by the backend's compositionHighlight: [start, end]); spacing between the candidate window and the text
 - candidates listed in the reply's candidateShaded are drawn on a faint background (candStyle light/dark.shade and shadeText; without them, the window background with a little of the text color) (corrected candidates)
+- completion drawn faint after the caret (a third display attribute, "ghost"): at the end of the composition (compositionGhost), and in English mode
+  as a composition of its own (ghostHint, cleared before every key; the small window in terminals). libIME deletes it before any composition ends
 - CMake gets PIME_DLL_ONLY: builds only the DLL, no Rust needed
 
 Requires Visual Studio 2022 or later (C++ desktop development) and the Windows SDK. Output build/pime-dll/{x64,x86}/PIMETextService.dll,

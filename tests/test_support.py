@@ -134,6 +134,8 @@ def test_bad_style():
     assert bad_style({"unknown": 1}) == []
     assert bad_style({"radius": "4", "light": {"bg": "red;}"}}) == ["light.bg", "radius"] or set(bad_style({"radius": "4"})) == {"radius"}
     assert bad_style({"radius": True}) == ["radius"] and bad_style({"radius": 9999}) == ["radius"]
+    # the ghost's colors can be null like the composition's (one null made the whole style be skipped)
+    assert bad_style({"dark": {"ghostText": None, "ghostBg": None, "ghostLine": "#a0a0a0"}, "ghostLineStyle": 2}) == []
 
 
 # ---- Versions ----

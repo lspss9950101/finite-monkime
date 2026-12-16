@@ -16,6 +16,10 @@ it is not a defense against malicious programs under the same account (those cou
 | ping | | version, process |
 | settings.open | page | open the settings window (the start menu shortcut) |
 | data.flush | | write pending learning data now (the installer) |
+| update.status | | current version, newer release found (latest, page), whether its installer is downloaded and verified (ready), skipped version, busy, last check, error |
+| update.check | | look for a new release now (in the background: poll update.status until busy is false) |
+| update.install | | start the downloaded installer (it stops the backend, installs and starts the new version) |
+| update.skip | version | do not offer this version (null: offer it again) |
 | diag.brief | | versions and which models are loaded; nothing about the user |
 | settings.get | | current settings values, defaults, full appearance |
 | settings.set | values | change settings (a null value returns to the default), written back to settings.json |
@@ -45,6 +49,7 @@ it is not a defense against malicious programs under the same account (those cou
 | stats.summary | days? | typing statistics: per version, per day, the last 7 days and all time (first-candidate commit rate, corrections per sentence, ...) |
 | stats.problems | limit?, kind? | problems worth analyzing (identical problems merged and counted; highest counts first) |
 | stats.clear | confirm="clear" | clear typing records |
+| stats.export | path, samples?, drop? | write the typing log to a JSON file: numbers only, or with samples=true every problem with its example except those in drop ([[kind, sig], ...]) |
 """
 
 from __future__ import annotations
@@ -74,7 +79,7 @@ VERSION = __version__
 MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync", "agent.attach"}
 MCP_READ = {"words.list"}
 OPEN = {"ping", "settings.open", "diag.brief", "data.flush"}  # any process of this user: nothing private, nothing that changes data
-PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "我的詞", "學習紀錄", "資料", "診斷")
+PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "我的詞", "學習紀錄", "資料", "更新", "診斷")
 
 
 class ApiError(Exception):
@@ -116,9 +121,14 @@ class Api:
             "diag.brief": self.diag_brief,
             "data.flush": self.data_flush,
             "settings.open": self.settings_open,
+            "update.status": self.update_status,
+            "update.check": self.update_check,
+            "update.install": self.update_install,
+            "update.skip": self.update_skip,
             "stats.summary": self.stats_summary,
             "stats.problems": self.stats_problems,
             "stats.clear": self.stats_clear,
+            "stats.export": self.stats_export,
         }
 
     @property
@@ -190,6 +200,31 @@ class Api:
         """Write what is pending now (the installer, before it stops the backend)."""
         self._save()
         return {}
+
+    # ---- Updates (updater.py) ----
+
+    def _updater(self):
+        if self.server.updater is None:
+            raise ApiError("沒有更新功能")
+        return self.server.updater
+
+    def update_status(self) -> dict:
+        return self._updater().status()
+
+    def update_check(self) -> dict:
+        """Not under the lock that typing needs: the download can take a while."""
+        self._updater().check_in_background()
+        return {}
+
+    def update_install(self) -> dict:
+        err = self.server.install_update()
+        if err:
+            raise ApiError(err)
+        return {}
+
+    def update_skip(self, version: str | None = None) -> dict:
+        self._updater().skip(version)
+        return self._updater().status()
 
     def diag_brief(self) -> dict:
         """For the diagnostics file: no user data."""
@@ -574,6 +609,13 @@ class Api:
 
     def stats_problems(self, limit: int = 50, kind: str | None = None) -> list[dict]:
         return self.shared.typing_log.problems(limit=max(1, min(int(limit), 500)), kind=kind)
+
+    def stats_export(self, path: str, samples: bool = False, drop: list | None = None) -> dict:
+        import json
+
+        data = self.shared.typing_log.export(samples=bool(samples), drop=drop)
+        Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"path": path, "problems": len(data.get("problems", []))}
 
     def stats_clear(self, confirm: str = "") -> dict:
         if confirm != "clear":

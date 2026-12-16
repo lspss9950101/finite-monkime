@@ -682,13 +682,17 @@ class Session:
             have.add(text)
             self._phrase_parts[text] = parts
             phrases.append(Segment(lo, hi, text, "phrase", tuple(r for s in parts for r in s.reading)))
-        raw = self.keys[lo:hi]
-        if raw.strip() and raw not in have:
-            phrases.insert(min(8, len(phrases)), Segment(lo, hi, raw, "raw"))
         # the current conversion first, then the words that cover the range (a range the user made is usually meant to be one word),
         # then the other conversions of the range, then words one symbol away (a typo inside the range)
         cands = phrases[:1] + cands + phrases[1:]
         self._add_near(cands, lo, hi)
+        # the keys as typed and the Bopomofo symbols of the range, first on page 2 (as for a single segment)
+        raw, zhuyin = self.keys[lo:hi], keys_to_zhuyin(self.keys[lo:hi])
+        if raw.strip() and raw not in have:
+            cands.append(Segment(lo, hi, raw, "raw"))
+        if zhuyin and all(c.text != zhuyin for c in cands):
+            cands.append(Segment(lo, hi, zhuyin, "zhuyin"))
+        self._keys_to_page_two(cands, raw, zhuyin)
         self.candidates = cands
         self.highlight = 0
 
@@ -706,10 +710,10 @@ class Session:
         cands = self.engine.span_candidates(
             self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg)
         )
-        # Typed ASCII (e.g. "1." when it was read as ㄅㄡ) goes last on the first page (Tab can also replace it directly)
+        # Typed ASCII (e.g. "1." when it was read as ㄅㄡ) is listed too; it is moved to the start of page 2 below (Tab can also replace it directly)
         raw = self.keys[seg.start : seg.end]
         if raw.strip() and all(c.text != raw for c in cands):
-            cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
+            cands.append(Segment(seg.start, seg.end, raw, "raw"))
         chinese = bool(cands) and cands[0].kind in ("zh", "abbrev")
         self._phrase_parts = {}
         if seg.kind == "zh" and 2 <= len(seg.reading) <= 4:
@@ -740,9 +744,23 @@ class Session:
             cur = next((i for i, c in enumerate(cands) if c.text == seg.text), None)
             cands.insert(0, cands.pop(cur) if cur is not None else seg)
         self._add_runs(cands, seg)
+        if chinese:
+            self._keys_to_page_two(cands, raw, zhuyin)
         self.candidates = cands
         self.highlight = 0
 
+    @staticmethod
+    def _keys_to_page_two(cands: list[Segment], raw: str, zhuyin: str | None) -> None:
+        """The keys as typed (English) and the Bopomofo symbols go first on page 2: the first page keeps its Chinese, and expanded into
+        columns they are at the top of the second one (#4). Otherwise they could be far down: ㄎ alone has some 260 characters before ㄎ."""
+        if len(cands) <= PAGE_SIZE:
+            return
+        moved = []
+        for want in (raw, zhuyin):
+            i = next((i for i, c in enumerate(cands) if i > 0 and want and c.text == want and c.kind in ("raw", "en", "code", "zhuyin")), None)
+            if i is not None:
+                moved.append(cands.pop(i))
+        cands[PAGE_SIZE:PAGE_SIZE] = moved
     def _add_runs(self, cands: list[Segment], seg: Segment) -> None:
         """Punctuation typed in a row: read as Chinese, the punctuation is also listed (last on the first page); and the other way round."""
         for m in PUNCT_RUN.finditer(self.keys):
@@ -826,6 +844,26 @@ class Session:
     select_word_phrases = 6
     near_typos = True  # list dictionary words one Bopomofo symbol or tone away from what was typed, after the usual words (Engine.near_candidates)
 
+    def english_hint(self, fix: bool = True, complete: bool = True) -> tuple[str, str, bool] | None:
+        """What the English word at the end will be (completion.py: completion and correction in one model):
+        (the word typed, the segment text with it replaced, whether it is a correction), or None.
+        In a code snippet only its last identifier is completed (corrections there: spelling_fix)."""
+        from .complete import en_prefix
+
+        if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
+            return None
+        segs = self.segments()
+        if not segs or segs[-1].kind not in ("en", "code"):
+            return None
+        seg = segs[-1]
+        typed = seg.text if seg.kind == "en" else en_prefix(seg.text)
+        own = set(self.engine.project_words) | self.user.active_en_words()
+        g = self.user.completion.suggest(self.engine.en_words, typed, self.engine.speller, own,
+                                         fix=fix and seg.kind == "en", complete=complete)
+        if g is None:
+            return None
+        return typed, seg.text[: len(seg.text) - len(typed)] + g.word, g.fix
+
     def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
         """If the current segment is a misspelled English word: (the misspelled word, the corrected segment text) (spelling hint: shown next to the cursor, adopted with Tab); None if there is none.
         A code snippet (DESGIN.md) fixes the first misspelled English word. A word for which ignored(word) is true is not fixed (a spelling the user keeps rejecting)."""
@@ -870,6 +908,71 @@ class Session:
             )
             return extra if extra and self._keys_of(extra) else None
         return None
+
+    ZH_MAX_TYPED = 6  # Chinese completion: the word being typed starts at most this many syllables back
+
+    def chinese_hint(self) -> tuple[int, str, str, str, str, float] | None:
+        """What the Chinese word at the end will be (completion.py, by reading): (keystroke where the word starts, its text now,
+        the whole word, the reading typed, the reading completed, P(right)), or None. The word starts at a segment boundary among the last
+        Chinese segments; of those starts the one saving most is taken. The text now may differ from the word (迫不 shown as 破布):
+        then Tab changes it (the small window), otherwise it only adds (faint text)."""
+        from .bopomofo import TONE_MARKS, parse_syllable
+        from .completion import reading
+
+        TONE_MARK_CHARS = "".join(TONE_MARKS)
+        if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
+            return None
+        tail: list[Segment] = []
+        n = 0
+        for seg in reversed(self.segments()):
+            if seg.kind != "zh" or not seg.reading or len(seg.reading) != len(seg.text) or n + len(seg.reading) > self.ZH_MAX_TYPED:
+                break
+            tail.append(seg)
+            n += len(seg.reading)
+        tail.reverse()
+        lex, model = self.engine.zh_words, self.user.completion
+        best = None
+        for i in range(len(tail)):
+            part = tail[i:]
+            syls = [r for s in part for r in s.reading]
+            bases = [parse_syllable(r) for r in syls]
+            if any(b is None for b in bases) or len(bases) < 2:
+                continue
+            typed = reading(b[0] for b in bases)  # type: ignore[index]
+            # the tones typed are evidence (Lexicon.toned); a syllable without a mark is tone 1 or no tone at all: no evidence
+            tones = tuple(b[1] if r[-1:] in TONE_MARK_CHARS or r[:1] == "˙" else None for r, b in zip(syls, bases))  # type: ignore[index]
+            g = model.suggest_zh(lex, typed, tones)
+            if g is not None and (best is None or g.score > best[0].score):
+                best = (g, part, typed)
+        if best is None:
+            return None
+        g, part, typed = best
+        shown = "".join(s.text for s in part)
+        word = self._zh_word(tuple(g.word.split()), shown)
+        if word is None:
+            return None
+        return part[0].start, shown, word, typed, g.word, g.p
+
+    def _zh_word(self, bases: tuple[str, ...], shown: str) -> str | None:
+        """The characters for a completed reading: a word that keeps what is shown first, then the user's words, then the most frequent."""
+        entries = self.engine.dict.by_bases.get(bases)
+        if not entries:
+            return None
+        uni = self.user.uni.data if self.user is not None else {}
+        return max(entries, key=lambda e: (e.word.startswith(shown), e.word in uni, e.freq)).word
+
+    def apply_zh_completion(self, start: int, word: str) -> None:
+        """Tab on a Chinese completion: the rest of the word is typed in (its keystrokes looked up), and the whole word from start
+        is fixed to it (what was shown before is changed too when it differed)."""
+        typed = sum(len(s.reading) for s in self.segments() if s.start >= start)
+        keys = self._keys_of(word[typed:])
+        if keys is None:
+            return
+        self.type(keys)
+        end = len(self.keys)
+        self.constraints = [c for c in self.constraints if c.end <= start] + [Constraint(start, end, word)]
+        self.manual.add((start, end))
+        self._changed()
 
     def _keys_of(self, text: str) -> str | None:
         """Keystrokes of Chinese text; None if the dictionary has no reading for a character (a rare one in a word the user added)."""

@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .completion import CompletionModel
 from .online import OnlineWeights
 from .dictionary import Entry
 from .engine import Segment
@@ -318,6 +319,7 @@ class UserModel:
         self._undo: list = []  # what the last commit changed outside the count tables: functions that put it back
         # a few engine weights learned from each commit (online.py; used when attached to the engine, setting online_weights)
         self.online = OnlineWeights()
+        self.completion = CompletionModel()  # completion.py: which word each start of a word turned out to be
 
     # ---- Context ----
 
@@ -663,7 +665,13 @@ class UserModel:
             for d in seg.typo:
                 self._add(self.typo_pat, d, cfg.typo_retype_weight)
             self._add(self.typo_word, (seg.text, seg.typo), cfg.typo_retype_weight)
+        english_spans = {(s.start, s.end) for s in segments if s.kind in ("en", "code")}
         for p, seg in rejected:
+            if seg.kind in ("en", "code") and (seg.start, seg.end) in english_spans:
+                # an English word replaced by another English word over the same keys (tomor -> tumor): a spelling correction,
+                # learned by completion.py. Counting it against the typed word would teach the segmentation that these keys are
+                # not English, and tomor would come out as tomo 之
+                continue
             if seg.typo:
                 # what was rejected is "this correction", not the word itself
                 self._add(self.neg_typo_word, (seg.text, seg.typo), cfg.reject_weight)
@@ -1001,6 +1009,7 @@ class UserModel:
             "spell_ignored": self.spell_ignored,
             "word_ask": self.word_ask,
             "online": self.online.dump(),
+            "completion": self.completion.dump(),
         }
 
     @classmethod
@@ -1027,6 +1036,7 @@ class UserModel:
         m.spell_ignored = dict(data.get("spell_ignored", {}))
         m.word_ask = dict(data.get("word_ask", {}))
         m.online = OnlineWeights.from_dump(data.get("online"))
+        m.completion = CompletionModel.from_dump(data.get("completion"))
         return m
 
     def save(self, path: str | Path) -> None:

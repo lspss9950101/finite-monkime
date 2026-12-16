@@ -31,6 +31,7 @@
       <button data-page="words"><svg viewBox="0 0 20 20"><path d="M4 4.5c2.2-.8 4.300-.6 6 .6 1.700-1.200 3.800-1.400 6-.6v10.500c-2.200-.8-4.300-.6-6 .6-1.700-1.200-3.800-1.400-6-.6zM10 5.100v10.500"/></svg>我的詞</button>
       <button data-page="history"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.5"/></svg>學習紀錄</button>
       <button data-page="data"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="5.5" rx="6" ry="2.5"/><path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/></svg>資料</button>
+      <button data-page="update"><svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg>更新<span class="nav-badge" id="nav-update"></span></button>
       <button data-page="diag"><svg viewBox="0 0 20 20"><path d="M2.5 10h3.5l2-4.5 4 9 2-4.5h3.5"/></svg>診斷</button>
     </div>
     <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">連線中…</span></div>
@@ -256,7 +257,15 @@
     <!-- Typing status -->
     <section class="page" id="page-stats">
       <header class="head"><div><h1>打字狀況</h1><p class="lead">只記次數與出問題的那一小段，存在這台電腦。用來看改版後有沒有比較順，以及該先修什麼。</p></div>
-        <div class="actions"><button class="btn ghost" id="stats-refresh">重新整理</button></div></header>
+        <div class="actions"><button class="btn ghost" id="stats-refresh">重新整理</button><button class="btn ghost" id="stats-export">匯出…</button></div></header>
+      <div class="export-box" id="stats-export-box" hidden>
+        <div class="ask-box">
+          <div><b>匯出打字狀況</b><span>預設只有數字：每天的次數、各類問題的次數、提問的回答，不含任何打過的字</span></div>
+          <div class="actions"><button class="btn ghost" id="stats-export-cancel">取消</button><button class="btn primary" id="stats-export-save">存檔…</button></div>
+        </div>
+        <label class="check"><input type="checkbox" id="stats-export-samples"> 含出問題的例子（出錯那一小段的按鍵和前後幾個字，是你打過的字；存檔前可以逐筆刪掉）</label>
+        <div class="table" id="stats-export-list" hidden></div>
+      </div>
       <div class="rows">
         <div class="row">
           <div><b>記錄打字狀況</b><span>關掉後不再記錄；已經記的保留，可以在最下面清除</span></div>
@@ -330,6 +339,25 @@
       <div class="danger">
         <div><b>重設學習資料</b><span>清空學到的詞、習慣與打錯習慣。之後仍可從備份還原。</span></div>
         <div id="reset-box"><button class="btn danger-btn" id="reset">重設…</button></div>
+      </div>
+    </section>
+
+    <!-- Updates -->
+    <section class="page" id="page-update">
+      <header class="head"><div><h1>更新</h1><p class="lead">每天到 GitHub 看一次有沒有新版本，有的話在背景下載並核對 SHA-256。只會查詢版本清單，不會送出你的任何資料。</p></div>
+        <div class="actions"><button class="btn ghost" id="update-check">立即檢查</button></div></header>
+      <dl class="kv" id="update-kv"></dl>
+      <div class="actions" id="update-actions" hidden><button class="btn ghost" id="update-skip">略過這個版本</button><button class="btn ghost" id="update-page">看更新內容</button><button class="btn primary" id="update-install">安裝</button></div>
+      <p class="note">安裝時會跳出系統的權限確認；學到的東西會先存好，裝完自動啟動新版本，不用重開機。</p>
+      <div class="rows">
+        <div class="row">
+          <div><b>自動檢查更新</b><span>關掉後只有按「立即檢查」才會查</span></div>
+          <label class="switch"><input type="checkbox" id="check-updates"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>要看的版本</b><span>自動：裝的是預先發行版（alpha、beta）就連預先發行版一起看</span></div>
+          <span class="seg" id="update-channel"><button data-v="auto">自動</button><button data-v="stable">只看正式版</button><button data-v="prerelease">含預先發行版</button></span>
+        </div>
       </div>
     </section>
 

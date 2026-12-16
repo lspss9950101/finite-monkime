@@ -1,0 +1,178 @@
+from monkime.completion import STOP, CompletionModel, Lexicon, reading
+from monkime.learning import UserModel
+
+EN = Lexicon("en", [("additional", 900), ("addition", 300), ("addict", 100), ("add", 5000), ("addis", 1), ("email", 800)])
+# Chinese is keyed by reading (syllables without tones)
+PBJD, PBDY = reading("ㄆㄛ ㄅㄨ ㄐㄧ ㄉㄞ".split()), reading("ㄆㄛ ㄅㄨ ㄉㄜ ㄧ".split())
+ZH = Lexicon("zh", [(PBJD, 78), (PBDY, 22), (reading(["ㄗ", "ㄒㄩㄣ"]), 500), (reading("ㄗ ㄒㄩㄣ ㄎㄜ ㄐㄧ".split()), 20)])
+
+
+def test_prior_from_the_word_list():
+    g = CompletionModel().guess(EN, "addi")
+    assert g.word.startswith("addition") and g.seen == 0
+    assert CompletionModel().guess(EN, "Addi").word == "additional"  # case does not matter
+    assert CompletionModel().guess(EN, "ad").word == ""  # too short
+    assert CompletionModel().guess(ZH, reading(["ㄆㄛ", "ㄅㄨ"])).word == PBJD  # 迫不 (or 破布: the reading is what counts)
+    assert CompletionModel().guess(ZH, reading(["ㄆㄛ"])).word == ""  # one syllable is too short
+    assert CompletionModel().guess(EN, "xyz").stop == 1.0  # nothing under the key
+
+
+def test_nothing_longer_is_stop():
+    g = CompletionModel().guess(EN, "addis")
+    assert g.word == "" and g.stop == 1.0  # addis ends here
+
+
+def test_one_letter_is_enough_and_more_typed_is_surer():
+    m = CompletionModel()
+    assert m.guess(EN, "emai").word == "email"
+    assert m.guess(EN, "addit").p > m.guess(EN, "addi").p
+    # a suggestion is right for every word under it: addition covers additional too
+    g = m.guess(EN, "addi")
+    assert g.word.startswith("addition") and g.p > 0.55
+    assert m.guess(EN, "additio").p > g.p
+
+
+def test_typed_words_take_over():
+    m = CompletionModel()
+    for _ in range(6):
+        m.observe_word(EN, "addition")
+    g = m.guess(EN, "addi")
+    assert g.word == "addition" and g.p > 0.6
+    assert m.counts["en:additi"]["addition"] > 0  # every start of the word
+
+
+def test_ending_right_away_turns_it_off_and_back_on_faster():
+    m = CompletionModel()
+    for _ in range(4):
+        m.observe_word(EN, "addi")  # the user meant just "addi"
+    g = m.guess(EN, "addi")
+    assert g.stop > g.p and g.p < 0.5
+    back_on = 0
+    while m.guess(EN, "addi").p < 0.5:
+        m.observe_word(EN, "additional")
+        back_on += 1
+    assert back_on <= 2  # 4 words to learn it off, at most 2 to learn it back on
+
+
+def test_word_not_in_the_list():
+    m = CompletionModel()
+    for _ in range(3):
+        m.observe_word(EN, "addiction")
+    assert m.guess(EN, "addic").word == "addiction"
+
+
+def test_undo_takes_the_word_back():
+    m = CompletionModel()
+    m.observe_word(EN, "addition")
+    before = {k: dict(v) for k, v in m.counts.items()}
+    undo = m.observe_word(EN, "addict")
+    undo()
+    assert m.counts == before
+    m2 = CompletionModel()
+    m2.observe_word(EN, "addition")()
+    assert m2.counts == {}
+
+
+def test_counts_are_capped():
+    m = CompletionModel()
+    for _ in range(100):
+        m.observe_word(EN, "addition")
+    assert sum(m.counts["en:addi"].values()) <= 30.001
+
+
+def test_usefulness_and_saving():
+    m = CompletionModel()
+    m.shown("additional", True, "additional")
+    m.shown("additional", False, "additional")
+    m.shown("additional", False, "addict")
+    undo = m.shown("additional", False, "addi")
+    assert m.useful.counts == [1, 1, 1, 1]
+    undo()
+    assert m.useful.counts == [1, 1, 1, 0]
+    m.observe_word(ZH, PBJD)
+    u = UserModel()
+    u.completion = m
+    back = UserModel.from_json(u.to_json())
+    assert back.completion.counts == m.counts and back.completion.useful.counts == m.useful.counts
+    assert back.completion.counts["zh:ㄆㄛ ㄅㄨ "] == {PBJD: 1.0}  # every start of two syllables or more
+    assert back.completion.counts["zh:ㄆㄛ ㄅㄨ ㄐㄧ "] == {PBJD: 1.0}
+    assert STOP in back.completion.counts["zh:" + PBJD] and "zh:ㄆㄛ " not in back.completion.counts
+
+
+def test_chinese_lengths_count_syllables():
+    from monkime.completion import saved, starts, units
+
+    assert units("zh", PBJD) == 4 and saved(reading(["ㄆㄛ", "ㄅㄨ"]), PBJD, "zh") == 2
+    assert starts("zh", PBJD) == ["ㄆㄛ ㄅㄨ ", "ㄆㄛ ㄅㄨ ㄐㄧ ", PBJD]
+
+
+def test_built_lists_load():
+    en = _english()[0]
+    if en.words:
+        assert CompletionModel().guess(en, "addi").word.startswith("addi")
+
+
+# ---- spelling correction in the same model ----
+
+def _english():
+    from monkime.english import EnglishLexicon
+    from monkime.spell import Speller
+
+    sp = Speller(EnglishLexicon.load())
+    return Lexicon.from_english(sp.lex, sp), sp
+
+
+def test_one_model_for_completion_and_correction():
+    (en, sp), m = _english(), CompletionModel()
+    if not en.words:
+        return
+    cases = {"tomor": ("tomorrow", False), "teh": ("the", True), "recieve": ("receive", True), "recie": ("receive", True),
+             "dont": ("don't", True), "im": ("i'm", True), "becuase": ("because", True), "emai": ("email", False)}
+    for typed, (word, fix) in cases.items():
+        g = m.guess(en, typed, sp)
+        assert (g.word, g.fix) == (word, fix), (typed, g)
+    assert m.guess(en, "cfg", sp).word == ""
+    g = m.guess(en, "form", sp)
+    assert g.stop > g.p  # spelled right: form is not changed to from
+
+
+def test_kept_as_typed_turns_the_correction_off():
+    (en, sp), m = _english(), CompletionModel()
+    if not en.words:
+        return
+    assert m.guess(en, "repo", sp).word == "report"
+    for _ in range(3):
+        m.observe_word(en, "repo")
+    g = m.guess(en, "repo", sp)
+    assert g.stop > g.p
+
+
+def test_typed_correction_is_learned():
+    (en, sp), m = _english(), CompletionModel()
+    if not en.words:
+        return
+    before = m.guess(en, "thier", sp).p
+    undo = m.observe_typed(en, "thier", "their")
+    m.observe_typed(en, "thier", "their")
+    g = m.guess(en, "thier", sp)
+    assert g.word == "their" and g.p > before + 0.1
+    m2 = CompletionModel()
+    m2.observe_typed(en, "thier", "their")()
+    assert m2.counts == {}
+
+
+def test_tones_typed_are_evidence():
+    """Tones typed weigh in: a word whose tones differ from them is far less likely (背景大 typed with tones is not 北京大學);
+    a syllable typed without a tone says nothing."""
+    from monkime.dictionary import Dictionary
+
+    lex = Lexicon.from_dictionary(Dictionary.load())
+    m = CompletionModel()
+    typed = reading("ㄅㄟ ㄐㄧㄥ ㄉㄚ".split())
+    bjdx = reading("ㄅㄟ ㄐㄧㄥ ㄉㄚ ㄒㄩㄝ".split())
+    plain = m.guess(lex, typed)
+    assert plain.word == bjdx
+    wrong = m.guess(lex.toned((4, 3, 4)), typed)  # 背ˋ 景ˇ 大ˋ
+    right = m.guess(lex.toned((3, None, 4)), typed)  # 北ˇ 京 大ˋ
+    assert wrong.p < 0.1 < plain.p and right.p >= plain.p * 0.9
+    assert lex.toned((None, None, None)) is lex
