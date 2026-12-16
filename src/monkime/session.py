@@ -682,13 +682,17 @@ class Session:
             have.add(text)
             self._phrase_parts[text] = parts
             phrases.append(Segment(lo, hi, text, "phrase", tuple(r for s in parts for r in s.reading)))
-        raw = self.keys[lo:hi]
-        if raw.strip() and raw not in have:
-            phrases.insert(min(8, len(phrases)), Segment(lo, hi, raw, "raw"))
         # the current conversion first, then the words that cover the range (a range the user made is usually meant to be one word),
         # then the other conversions of the range, then words one symbol away (a typo inside the range)
         cands = phrases[:1] + cands + phrases[1:]
         self._add_near(cands, lo, hi)
+        # the keys as typed and the Bopomofo symbols of the range, first on page 2 (as for a single segment)
+        raw, zhuyin = self.keys[lo:hi], keys_to_zhuyin(self.keys[lo:hi])
+        if raw.strip() and raw not in have:
+            cands.append(Segment(lo, hi, raw, "raw"))
+        if zhuyin and all(c.text != zhuyin for c in cands):
+            cands.append(Segment(lo, hi, zhuyin, "zhuyin"))
+        self._keys_to_page_two(cands, raw, zhuyin)
         self.candidates = cands
         self.highlight = 0
 

@@ -967,3 +967,14 @@ def test_tab_on_a_bopomofo_key_keeps_its_cycle(engine):
         s.toggle_raw()
         got.append(s.text)
     assert got[1:3] == ["蘋果,", "蘋果ㄝ"]  # Chinese -> keys -> Bopomofo, as before
+
+
+def test_a_selected_range_lists_its_keys_and_zhuyin_on_page_two(engine):
+    s = _typed(engine, _keys(engine, "我們今天"))
+    for _ in range(3):
+        s.shrink()  # a range that is not one word
+    s.open_candidates()
+    kinds = {c.kind: i for i, c in enumerate(s.candidates)}
+    assert "zhuyin" in kinds and "raw" in kinds
+    if len(s.candidates) > PAGE_SIZE:
+        assert {kinds["raw"], kinds["zhuyin"]} == {PAGE_SIZE, PAGE_SIZE + 1}
