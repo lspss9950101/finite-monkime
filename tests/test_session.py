@@ -493,12 +493,17 @@ def test_typing_after_selected_last_segment_does_not_extend_it(engine):
     assert [(c.start, c.end, c.text) for c in s.constraints] == before
 
 
-def test_raw_keys_last_on_first_page(engine):
+def test_raw_keys_and_zhuyin_first_on_page_two(engine):
+    """The keys as typed and the Bopomofo symbols go first on page 2 (the top of the second column when expanded, #4)."""
     s = _typed(engine, "q,")  # would be read as ㄆㄝ
     s.open_candidates()
-    assert s.candidates[8].text == "q,"
-    s.select(8)
+    assert [c.text for c in s.candidates[PAGE_SIZE : PAGE_SIZE + 2]] == ["q,", "ㄆㄝ"]
+    assert all(c.kind in ("zh", "abbrev", "sym") for c in s.candidates[1:PAGE_SIZE])
+    s.select(PAGE_SIZE)
     assert s.text == "q,"
+    s = _typed(engine, "d")  # ㄎ alone: hundreds of characters, the English d and ㄎ used to be far down
+    s.open_candidates()
+    assert [c.text for c in s.candidates[PAGE_SIZE : PAGE_SIZE + 2]] == ["d", "ㄎ"]
 
 
 def test_zhuyin_symbols_as_candidate_and_toggle(engine):

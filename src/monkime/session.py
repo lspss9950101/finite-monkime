@@ -706,10 +706,10 @@ class Session:
         cands = self.engine.span_candidates(
             self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg)
         )
-        # Typed ASCII (e.g. "1." when it was read as ㄅㄡ) goes last on the first page (Tab can also replace it directly)
+        # Typed ASCII (e.g. "1." when it was read as ㄅㄡ) is listed too; it is moved to the start of page 2 below (Tab can also replace it directly)
         raw = self.keys[seg.start : seg.end]
         if raw.strip() and all(c.text != raw for c in cands):
-            cands.insert(min(8, len(cands)), Segment(seg.start, seg.end, raw, "raw"))
+            cands.append(Segment(seg.start, seg.end, raw, "raw"))
         chinese = bool(cands) and cands[0].kind in ("zh", "abbrev")
         self._phrase_parts = {}
         if seg.kind == "zh" and 2 <= len(seg.reading) <= 4:
@@ -740,9 +740,23 @@ class Session:
             cur = next((i for i, c in enumerate(cands) if c.text == seg.text), None)
             cands.insert(0, cands.pop(cur) if cur is not None else seg)
         self._add_runs(cands, seg)
+        if chinese:
+            self._keys_to_page_two(cands, raw, zhuyin)
         self.candidates = cands
         self.highlight = 0
 
+    @staticmethod
+    def _keys_to_page_two(cands: list[Segment], raw: str, zhuyin: str | None) -> None:
+        """The keys as typed (English) and the Bopomofo symbols go first on page 2: the first page keeps its Chinese, and expanded into
+        columns they are at the top of the second one (#4). Otherwise they could be far down: ㄎ alone has some 260 characters before ㄎ."""
+        if len(cands) <= PAGE_SIZE:
+            return
+        moved = []
+        for want in (raw, zhuyin):
+            i = next((i for i, c in enumerate(cands) if i > 0 and want and c.text == want and c.kind in ("raw", "en", "code", "zhuyin")), None)
+            if i is not None:
+                moved.append(cands.pop(i))
+        cands[PAGE_SIZE:PAGE_SIZE] = moved
     def _add_runs(self, cands: list[Segment], seg: Segment) -> None:
         """Punctuation typed in a row: read as Chinese, the punctuation is also listed (last on the first page); and the other way round."""
         for m in PUNCT_RUN.finditer(self.keys):
