@@ -84,6 +84,8 @@ MENU_PAGES = {ID_SETTINGS: "", ID_TUTORIAL: "tutorial", ID_KEYS: "keys"}
 # Punctuation: these three keys (not Shift-pressed, and not Bopomofo keys) also start composing. The keys go into the composition area as-is; the engine decides from the preceding text whether it becomes 「」、
 # or stays half-width (arr[0], don't; engine.FULL_PUNCT).
 # Symbols typed with Shift held are output as-is (half-width), like uppercase English; punctuation that must be full-width uses Ctrl+key (CTRL_PUNCT)
+# Expanded candidate list (→ while it is open, #4): a table with as many columns as selection keys (normally 9) and GRID_ROWS rows
+GRID_ROWS = 6
 PUNCT = frozenset("[]'")
 
 
@@ -127,6 +129,7 @@ class MonkimeService:
         self._offered: dict[str, str] = {}  # those offered during this composition: what was there -> the symbols
         self.english = False
         self.page = 0
+        self.expanded = False  # the candidate list is shown as a table (#4)
         self._shift_tap = False
         self._just_committed = False
         self._window = ""  # current use of the candidate window: "" closed, "reading" raw input, "cands" picking
@@ -570,25 +573,39 @@ class MonkimeService:
         sel = self.cfg.sel_keys
         ch = ev.char
         if ch and ch in sel and not ev.ctrl:
-            i = self.page * PAGE_SIZE + sel.index(ch)
+            i = self._row_start() + sel.index(ch) if self.expanded else self.page * PAGE_SIZE + sel.index(ch)
             if i < len(cands):
                 s.select(i)
                 self.page = 0
             return True
         action = self.keymap.match("cand", ev)
+        size = self._page_size()
+        step = self._cols() if self.expanded else 1  # expanded: ↑↓ go by row
+        if action == "cand_left" and not self.expanded:
+            action = "page_prev"
         if action == "cand_next":
-            s.highlight = min(s.highlight + 1, len(cands) - 1)
+            s.highlight = min(s.highlight + step, len(cands) - 1)
         elif action == "cand_prev":
-            s.highlight = max(s.highlight - 1, 0)
+            s.highlight = max(s.highlight - step, 0) if s.highlight >= step or not self.expanded else s.highlight
+        elif action == "cand_right":
+            if not self.expanded:
+                self.expanded = True  # #4: the list becomes a table, one column per selection key
+            elif s.highlight + 1 < len(cands):
+                s.highlight += 1
+        elif action == "cand_left":
+            if s.highlight % self._cols() == 0:
+                self.expanded = False  # at the left edge: back to one column
+            else:
+                s.highlight -= 1
         elif action == "page_next":
-            if (self.page + 1) * PAGE_SIZE < len(cands):
+            if (self.page + 1) * size < len(cands):
                 self.page += 1
-                s.highlight = self.page * PAGE_SIZE
+                s.highlight = self.page * size
             return True
         elif action == "page_prev":
             if self.page > 0:
                 self.page -= 1
-                s.highlight = self.page * PAGE_SIZE
+                s.highlight = self.page * size
             return True
         elif action == "cand_select":
             s.select(s.highlight)
@@ -830,7 +847,17 @@ class MonkimeService:
         return " ".join(p for p in parts if p)
 
     def _set_page_for(self, index: int) -> None:
-        self.page = max(index, 0) // PAGE_SIZE
+        self.page = max(index, 0) // self._page_size()
+
+    def _page_size(self) -> int:
+        return self._cols() * GRID_ROWS if self.expanded else PAGE_SIZE
+
+    def _cols(self) -> int:
+        return max(1, len(self.cfg.sel_keys))
+
+    def _row_start(self) -> int:
+        """Expanded: the index of the first candidate in the highlighted row (the selection keys pick in this row)."""
+        return self.s.highlight - self.s.highlight % self._cols()
 
     # ---- replies: the full composition state is sent every time ----
 
@@ -869,21 +896,29 @@ class MonkimeService:
             end = len(render(segs[: last + 1], s.keys, policy))
             self._reply["compositionHighlight"] = [min(start, len(text)), min(end, len(text))]
         self.preview = (text, self._reply.get("compositionHighlight"))  # trial box in the settings window (api composition.preview)
+        if not s.candidates:
+            self.expanded = False
         if s.candidates:
-            if self._window != "cands":
-                self._window_mode(self.cfg.sel_keys, cursor=True)
+            size = self._page_size()
+            self._set_page_for(s.highlight)
+            if self.expanded:  # a table: only the highlighted row gets selection-key labels (blank labels are not drawn)
+                row = self._row_start() - self.page * size
+                self._window_mode(" " * row + self.cfg.sel_keys, cursor=True, per_row=self._cols())
+                self._window = "grid"
+            elif self._window != "cands":
+                self._window_mode(self.cfg.sel_keys, cursor=True, per_row=1)
                 self._window = "cands"
-            page = s.candidates[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
+            page = s.candidates[self.page * size : (self.page + 1) * size]
             # only mark corrected segments when some typed characters are present (if the whole page is corrections, marking them is just noise)
             mark = any(c.kind == "zh" and not c.typo for c in s.candidates)
             self._reply["candidateList"] = [_cand_label(c, s.engine) if mark else c.text for c in page]
-            self._reply["candidateCursor"] = max(0, s.highlight - self.page * PAGE_SIZE)
+            self._reply["candidateCursor"] = max(0, s.highlight - self.page * size)
             self._reply["showCandidates"] = True
         elif self.cfg.show_reading:
             reading = self.reading()
             if self._window != "reading" or reading != self._reading:
                 if self._window != "reading":
-                    self._window_mode(" ", cursor=False)  # the pick key is a space, not highlighted: just display
+                    self._window_mode(" ", cursor=False, per_row=1)  # the pick key is a space, not highlighted: just display
                 self._reply["candidateList"] = [reading]
                 self._reply["showCandidates"] = True
                 self._window, self._reading = "reading", reading
@@ -892,9 +927,11 @@ class MonkimeService:
             self._window = ""
         return ret
 
-    def _window_mode(self, sel_keys: str, cursor: bool) -> None:
+    def _window_mode(self, sel_keys: str, cursor: bool, per_row: int = 1) -> None:
         self._reply["setSelKeys"] = sel_keys
-        self._reply.setdefault("customizeUI", {})["candUseCursor"] = cursor
+        ui = self._reply.setdefault("customizeUI", {})
+        ui["candUseCursor"] = cursor
+        ui["candPerRow"] = per_row
 
 
 def _cand_label(c, engine) -> str:
