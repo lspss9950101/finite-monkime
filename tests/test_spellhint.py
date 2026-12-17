@@ -375,3 +375,15 @@ def test_chinese_completion_after_other_words(svc):
     press(svc, ev(VK_TAB))
     _, r = press(svc, ev(0x0D))
     assert r["commitString"] == "我覺得迫不及待"
+
+
+def test_chinese_hints_left_alone_are_learned_at_the_commit(svc):
+    """Every Chinese completion shown while composing and not taken is learned at the commit (completion.learn_chinese),
+    not only the one still shown."""
+    _type_chinese(svc, "迫不及")
+    assert svc._zh_hint is not None
+    key = (svc._zh_hint[0], svc._zh_hint[3])
+    _type_chinese(svc, "格")
+    assert key in svc._zh_shown
+    press(svc, ev(0x0D))
+    assert svc._zh_shown == {} and svc.s.user.completion.useful.counts[2] >= 1
