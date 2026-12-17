@@ -126,7 +126,7 @@ class MonkimeService:
         self.spell = SpellHint(session.engine.speller, session.user, session.engine.en_words)  # spelling hints in English mode (Tab replaces)
         # spelling hints while composing in Chinese mode: current segment (segment text, corrected text); words hinted during this composition (if not accepted at commit, one "not accepted" is recorded)
         self._fix: tuple[str, str] | None = None
-        self._complete: str | None = None  # completion: the text Tab would append (see complete.py)
+        self._complete: str | None = None  # completion: the text Tab would append (completion.py)
         # the DLL draws the completion faint after the caret (init "features"): in the composition (compositionGhost), and in
         # English mode as a composition of its own (ghostHint; the DLL uses spellHint instead in terminals). Otherwise the small window
         self.ghost = False
@@ -825,7 +825,7 @@ class MonkimeService:
             self._zh_shown = {}  # the composition was cleared (Esc, deleted): nothing to learn from its hints
         if self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
-            # English: completion and correction are one model (completion.py); Chinese completion and corrections inside code snippets as before
+            # English and Chinese completion (and English correction) are one model (completion.py); corrections inside code snippets as before
             en = s.english_hint(self.cfg.spell_tab, self.cfg.complete_en)
             extra, found = None, None
             if en is not None:
@@ -837,7 +837,7 @@ class MonkimeService:
                 else:
                     extra = new[len(last):]
             else:
-                # Chinese: the word being typed, by reading (completion.py); otherwise collocations the user has typed (complete.py)
+                # Chinese: the word being typed, by reading (completion.py)
                 zh = s.chinese_hint() if self.cfg.complete_zh else None
                 if zh is not None:
                     self._zh_hint = zh
@@ -847,8 +847,6 @@ class MonkimeService:
                         extra = word[len(shown):]
                     else:  # Tab changes what is shown (迫不 shown as 破布): the small window
                         text = f"{shown} → {word}　Tab"
-                else:
-                    extra = s.completion(en=False, zh=self.cfg.complete_zh)
                 seg_now = s.segments()[-1] if s.segments() else None
                 if self.cfg.spell_tab and seg_now is not None and seg_now.kind == "code":
                     found = s.spelling_fix(self._ignored)

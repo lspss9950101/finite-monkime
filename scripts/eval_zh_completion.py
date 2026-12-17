@@ -1,6 +1,6 @@
 """Chinese completion on the forum corpus (evaluation only): how often a hint is shown, how often it is right, and how many syllables
-accepting the right ones would save. Old (complete.py: collocations the user has typed) against new (completion.py: the word being
-typed, by reading) and both as the input method uses them (new first).
+accepting the right ones would save (completion.py: the word being typed, by reading, over the dictionary and the user's words).
+Until 2026-12-17 it also measured the old completion (collocations the user had typed, complete.py) next to it.
 
     uv run --extra rerank python scripts/eval_zh_completion.py --users 14 --per-user 300 --jobs 14
     uv run --extra rerank python scripts/eval_zh_completion.py --wiki --users 28 --per-user 300 --jobs 14   (long windows)
@@ -23,13 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from monkime import simulate  # noqa: E402
-from monkime.bopomofo import parse_syllable  # noqa: E402
 from monkime.completion import Lexicon, learn_chinese, zh_segments  # noqa: E402
 from monkime.learning import UserModel  # noqa: E402
 from monkime.reverse import ReverseLookupError, sentence_to_units  # noqa: E402
 from monkime.session import Session  # noqa: E402
 
-METHODS = ("old", "new", "both")
+METHODS = ("new",)  # (the old completion, collocations the user had typed, was folded into this one on 2026-12-17)
 
 
 OPTIONS = {"declined": True, "chewing_freq": False, "wiki": False}
@@ -87,7 +86,7 @@ def run_user(args: tuple[str, int]) -> dict:
                 continue
             syllables += 1
             typed = i + 1
-            new = old = None
+            new = None
             h = session.chinese_hint()
             if h is not None:
                 start, _, word = h[:3]
@@ -106,11 +105,7 @@ def run_user(args: tuple[str, int]) -> dict:
                     c = detail.setdefault(key, [0, 0])
                     c[0] += 1
                     c[1] += right
-            extra = session.completion(en=False, zh=True)
-            if extra:
-                right = "".join(target[typed:]).startswith(extra)
-                old = (right, len(extra) if right else 0, typed + len(extra))
-            for m, hint in (("old", old), ("new", new), ("both", new or old)):
+            for m, hint in (("new", new),):
                 if hint is None or i < skip[m]:
                     continue
                 out[m]["shown"] += 1
@@ -118,7 +113,7 @@ def run_user(args: tuple[str, int]) -> dict:
                     out[m]["right"] += 1
                     out[m]["saved"] += hint[1]
                     skip[m] = hint[2]
-        # typed again, fixed and committed as simulate.py does (the old completion learns from the commit) ...
+        # typed again, fixed and committed as simulate.py does ...
         session.reset()
         res = simulate.simulate_sentence(session, text, units)
         sentences += 1

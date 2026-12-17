@@ -44,7 +44,6 @@ def main() -> None:
     args = ap.parse_args()
     W._init()
     pf = pq.ParquetFile(SOURCE)
-    rows = pf.metadata.num_rows
     step = 10  # every 10th article is looked at (the cleaning is slow); of those that fit, --articles evenly spread are kept
     fit: list[tuple[str, list[str]]] = []
     seen = 0

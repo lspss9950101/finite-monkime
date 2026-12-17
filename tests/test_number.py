@@ -59,6 +59,6 @@ def test_number_is_one_segment_and_nothing_is_offered_for_it(engine):
     assert [(g.text, g.kind) for g in s.segments()][-2:] == [("10", "code"), ("分鐘", "zh")]
     assert s.commit() == "等我10分鐘"
     s.type("2026")
-    assert s.text == "2026" and s.completion() is None and s.spelling_fix() is None
+    assert s.text == "2026" and s.chinese_hint() is None and s.english_hint() is None and s.spelling_fix() is None
     s.commit()
     assert not user.auto_words and not user.en_words

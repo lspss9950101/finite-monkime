@@ -212,9 +212,6 @@ class Engine:
 
         self.en_words = Lexicon.from_english(self.english, self.speller)  # English completion and correction (completion.py)
         self.zh_words = Lexicon.from_dictionary(dictionary)  # Chinese completion by reading (completion.py; about 0.1 s)
-        from .complete import Phrases
-
-        self.phrases = Phrases.load()  # common short phrases (completion)
         # Cache: when the same keystrokes are decoded again (correction, candidate lookup), the lattice is not rebuilt. Cleared when the keystrokes change;
         # keyed by the user model's version, so it is invalidated automatically after learning
         self._memo_keys: str | None = None

@@ -850,7 +850,7 @@ class Session:
         """What the English word at the end will be (completion.py: completion and correction in one model):
         (the word typed, the segment text with it replaced, whether it is a correction), or None.
         In a code snippet only its last identifier is completed (corrections there: spelling_fix)."""
-        from .complete import en_prefix
+        from .completion import en_prefix
 
         if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
             return None
@@ -882,35 +882,6 @@ class Session:
                 return word, (fix if m is None else seg.text[: m.start()] + fix + seg.text[m.end() :])
         return None
 
-    def completion(self, en: bool = True, zh: bool = True) -> str | None:
-        """Completion (see complete.py): when the insertion point is at the end and the last segment is English or Chinese, the text to append; None when not confident."""
-        from . import complete
-
-        if self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
-            return None
-        segs = self.segments()
-        if not segs:
-            return None
-        seg = segs[-1]
-        if en and seg.kind in ("en", "code"):
-            prefix = complete.en_prefix(seg.text)
-            words = set(self.engine.project_words)
-            if self.user is not None:
-                words |= self.user.active_en_words()
-            word = complete.complete_en(prefix, words)
-            return word[len(prefix):] if word else None
-        if zh and seg.kind == "zh" and self.user is not None:
-            # Learning counts are weighted (an accept counts accept_weight once; in the same context it counts ctx_weight times more): changed back to "typed N times"
-            cfg = self.user.config
-            once = cfg.accept_weight * (1.0 + cfg.ctx_weight)
-            user, before = self.user, segs[-2].text if len(segs) > 1 and segs[-2].kind == "zh" else ""
-            extra = complete.complete_zh(
-                seg.text, lambda w: [(x, c / once) for x, c in user.next_words(w, n=1000)], before,
-                lambda a, b: [(x, c / once) for x, c in user.next_after_two(a, b)], self.engine.phrases,
-            )
-            return extra if extra and self._keys_of(extra) else None
-        return None
-
     ZH_MAX_TYPED = 6  # Chinese completion: the word being typed starts at most this many syllables back
 
     def chinese_hint(self) -> tuple[int, str, str, str, str, float] | None:
@@ -932,7 +903,7 @@ class Session:
             tail.append(seg)
             n += len(seg.reading)
         tail.reverse()
-        lex, model = self.engine.zh_words, self.user.completion
+        lex, model = self.zh_lexicon(), self.user.completion
         best = None
         for i in range(len(tail)):
             part = tail[i:]
@@ -955,9 +926,23 @@ class Session:
             return None
         return part[0].start, shown, word, typed, g.word, g.p
 
+    def zh_lexicon(self):
+        """The Chinese completion's word list: the dictionary's (Engine.zh_words) and the user's words (Lexicon.with_words), one
+        list for completion as for conversion. Built again only when the user's words change."""
+        lex = self.engine.zh_words
+        if self.user is None:
+            return lex
+        rows = tuple(sorted((bases, e.word, e.tones, float(e.freq)) for bases, es in self.user.words.items() for e in es))
+        if not rows:
+            return lex
+        cached = getattr(self, "_zh_lex", None)
+        if cached is None or cached[0] is not lex or cached[1] != rows:
+            self._zh_lex = (lex, rows, lex.with_words(rows))
+        return self._zh_lex[2]
+
     def _zh_word(self, bases: tuple[str, ...], shown: str) -> str | None:
         """The characters for a completed reading: a word that keeps what is shown first, then the user's words, then the most frequent."""
-        entries = self.engine.dict.by_bases.get(bases)
+        entries = [*self.engine.dict.by_bases.get(bases, ()), *(self.user.words.get(bases, ()) if self.user is not None else ())]
         if not entries:
             return None
         uni = self.user.uni.data if self.user is not None else {}
@@ -1029,20 +1014,10 @@ class Session:
         self._fix_span(lo, hi, text)
 
     def apply_completion(self, extra: str) -> None:
-        """Accept the completion with Tab: English is appended after the current segment; Chinese is reverse-looked-up to Bopomofo keystrokes and typed in, fixed to the completed characters (they can still be changed afterwards as usual)."""
+        """Accept an English completion with Tab: appended after the current segment (Chinese: apply_zh_completion)."""
         seg = self.segments()[-1]
         if seg.kind in ("en", "code"):
             self.apply_fix(seg.text + extra)
-            return
-        keys = self._keys_of(extra)
-        if keys is None:
-            return
-        start = len(self.keys)
-        self.type(keys)
-        end = len(self.keys)
-        self.constraints = [c for c in self.constraints if c.end <= start] + [Constraint(start, end, extra)]
-        self.manual.add((start, end))
-        self._changed()
 
     def apply_fix(self, text: str) -> bool:
         """Replace the current segment with text (Tab on the spelling hint): same as picking from the candidate list: fixed and learned as usual."""

@@ -271,7 +271,7 @@ class UserModel:
         self.decay = 0.5 ** (1.0 / self.config.half_life)
         self.uni = Decayed()
         self.bi = Decayed()
-        self.tri = Decayed()  # (word, word, what came next; "" = the end): the user's short phrases, used for completion only
+        self.tri = Decayed()  # (word, word, what came next; "" = the end): the user's short phrases (for collocations becoming words, roadmap)
         self.neg_uni = Decayed()
         self.neg_bi = Decayed()
         self.volume = Decayed()  # key = "", scope -> typing volume

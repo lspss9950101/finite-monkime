@@ -38,6 +38,7 @@ from __future__ import annotations
 import bisect
 import math
 import re
+from itertools import accumulate
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -67,6 +68,15 @@ OWN_COST = 6.0  # -log P of a project word or the user's English word (about a t
 SHOW_P = 0.5  # show a suggestion when P(right) is at least this and above STOP (placeholder until the threshold is trained, step 4)
 WRONG = 1.0  # Guess.score: a wrong suggestion costs about one key (placeholder until the cost is learned)
 MAX_KEYS = 50000  # keys kept when saving (the least used go first)
+
+
+_TOKEN = re.compile(r"[A-Za-z0-9_.\-]+$")  # the last part of a code snippet (eng in src/monkime/eng)
+
+
+def en_prefix(text: str) -> str:
+    """The word being typed at the end of a segment's text (for a path, its last part)."""
+    m = _TOKEN.search(text)
+    return m.group() if m else ""
 
 
 def word_counts(path: Path | None = None) -> dict[str, float]:
@@ -152,6 +162,7 @@ class Lexicon:
             self.cum.append(self.cum[-1] + best[w])
         self.total = self.cum[-1]
         self.prior = lru_cache(maxsize=65536)(self._prior)
+        self._multi = lru_cache(maxsize=65536)(self._multi_raw)  # (per list: a class-level cache would keep every list alive)
 
     @classmethod
     def load(cls, lang: str, path: Path | None = None) -> Lexicon:
@@ -192,6 +203,38 @@ class Lexicon:
             tones[r] = list(by.items())
         lex = cls("zh", rows.items())
         lex.tones = tones
+        lex.scale = scale
+        return lex
+
+    def with_words(self, words: Iterable[tuple[tuple[str, ...], str, tuple[int, ...], float]]) -> Lexicon:
+        """Chinese: this list and the user's words (UserModel.words: (syllables, word, tones, frequency on libchewing's scale)),
+        one word list for completion as for conversion. Their frequencies are put on this list's scale as a word Wikipedia does not
+        count is (fallback_scale). Tone 0 (the user's words allow any tone) is no evidence against the tones typed (_Toned).
+        A new list: the engine's is shared by every user."""
+        scale = getattr(self, "scale", None) or {}
+        freq = dict(self.freq)
+        tones = dict(getattr(self, "tones", {}))
+        added: list[str] = []
+        for bases, word, t, f in words:
+            r = reading(bases)
+            f = f * scale.get(len(word), 1.0)
+            if f <= 0:
+                continue
+            if r not in freq:
+                added.append(r)
+                freq[r] = 0.0
+            freq[r] += f
+            tones[r] = [*tones.get(r, ()), (tuple(t), f)]
+        lex = object.__new__(Lexicon)
+        lex.lang, lex.freq, lex.tones, lex.scale = self.lang, freq, tones, scale
+        words_sorted = list(self.words)
+        for r in sorted(added):
+            bisect.insort(words_sorted, r)
+        lex.words = words_sorted
+        lex.cum = [0.0, *accumulate(freq[w] for w in words_sorted)]
+        lex.total = lex.cum[-1]
+        lex.prior = lru_cache(maxsize=65536)(lex._prior)
+        lex._multi = lru_cache(maxsize=65536)(lex._multi_raw)
         return lex
 
     def toned(self, tones: tuple[int | None, ...]) -> Lexicon:
@@ -209,8 +252,7 @@ class Lexicon:
             return 0.0
         return self._multi(typed)
 
-    @lru_cache(maxsize=65536)
-    def _multi(self, typed: str) -> float:
+    def _multi_raw(self, typed: str) -> float:
         syl = [s + " " for s in typed.split()]
         n = len(syl)
         # going on from syllable i: a word starts with the rest, or a whole word, then going on
@@ -296,7 +338,7 @@ class _Toned(Lexicon):
             w = 0.0
             for tones, f in self.base.tones.get(r, ()):
                 for a, b in zip(typed, tones):
-                    if a is not None and a != b:
+                    if a is not None and b and a != b:  # (tone 0: a user word, any tone)
                         f *= slip
                 w += f
             self._weights[key] = w
@@ -480,7 +522,7 @@ class CompletionModel:
         z = ch.total(lex)
         if z <= 0:
             return Guess("", 0.0, 1.0, 0.0)
-        mine = self.counts.get(key_of(lang, typed), {})
+        mine = self.mine(key_of(lang, typed))
         n = sum(mine.values())
         # STOP: typed is meant as it is (the route u = typed covers it as a finished word, or the list does not have it)
         stop = (mine.get(STOP, 0.0) + K * (ch.own + ch.unknown) / z) / (n + K)
@@ -521,7 +563,7 @@ class CompletionModel:
         for u, w in ch.words:
             weights[u] = weights.get(u, 0.0) + w
         z = as_is + sum(weights.values())
-        mine = {o: c for o, c in self.counts.get(key_of(lang, typed), {}).items() if o == STOP or not o.startswith(typed)}
+        mine = {o: c for o, c in self.mine(key_of(lang, typed)).items() if o == STOP or not o.startswith(typed)}
         n = sum(mine.values())
         stop = (mine.get(STOP, 0.0) + K * as_is / z) / (n + K)
         best = Guess("", 0.0, stop, n, float("-inf"), True)
@@ -577,24 +619,7 @@ class CompletionModel:
         Returns a function that takes it back (undo of the commit)."""
         lang = lex.lang
         word = word.lower() if lang == "en" else word
-        undo: list[tuple[str, dict[str, float]]] = []
-        for start in starts(lang, word):
-            outcome = word if start != word else STOP
-            key = key_of(lang, start)
-            old = self.counts.get(key)
-            undo.append((key, dict(old) if old is not None else None))
-            self._add(key, outcome)
-        if not undo:
-            return lambda: None
-
-        def take_back() -> None:
-            for key, old in reversed(undo):
-                if old is None:
-                    self.counts.pop(key, None)
-                else:
-                    self.counts[key] = old
-
-        return take_back
+        return self._learn([(key_of(lang, start), word if start != word else STOP, 1.0) for start in starts(lang, word)])
 
     def observe_typed(self, lex: Lexicon, typed: str, final: str) -> Callable[[], None]:
         """What was typed turned into another word (a correction was accepted or picked: tomor -> tumor). Learned at every start of
@@ -602,17 +627,39 @@ class CompletionModel:
         learned by observe_word."""
         lang = lex.lang
         typed, final = (typed.lower(), final.lower()) if lang == "en" else (typed, final)
-        undo: list[tuple[str, dict[str, float] | None]] = []
-        for start in starts(lang, typed):
-            if final.startswith(start) and start != typed:
-                continue
-            key = key_of(lang, start)
+        return self._learn([(key_of(lang, start), STOP if final == start else final, 1.0) for start in starts(lang, typed)
+                            if not (final.startswith(start) and start != typed)])
+
+    def observe_declined(self, lex: Lexicon, typed: str) -> Callable[[], None]:
+        """A hint was shown for typed and the word was kept as typed: extra evidence for STOP there (on top of observe_word)."""
+        return self._learn([(key_of(lex.lang, typed.lower() if lex.lang == "en" else typed), STOP, DECLINED)])
+
+    def observe_outcome(self, lex: Lexicon, typed: str, outcome: str) -> Callable[[], None]:
+        """At the key typed, the word turned out to be outcome (STOP: it ended there). For a key no finished word covers:
+        Chinese typed as several segments (亞特 as 亞 + 特), which observe_word does not see."""
+        return self._learn([(key_of(lex.lang, typed), outcome, 1.0)])
+
+    # ---- The counts (one layer for now) ----
+    # Every read goes through mine() and every write through _learn() / _add(), with the scope (the program, later the
+    # typing session) they are in: per-program and per-session layers (a hierarchical Dirichlet, roadmap) plug in here
+    # without the rest changing. Until then there is one global layer and the scope is not used.
+
+    def mine(self, key: str, scope: str = "") -> dict[str, float]:
+        """The user's counts at a key (as seen from scope)."""
+        return self.counts.get(key, {})
+
+    def _learn(self, steps: list[tuple[str, str, float]], scope: str = "") -> Callable[[], None]:
+        """Add each (key, outcome, amount); returns a function that takes them all back."""
+        if not steps:
+            return lambda: None
+        before: list[tuple[str, dict[str, float] | None]] = []
+        for key, outcome, amount in steps:
             old = self.counts.get(key)
-            undo.append((key, dict(old) if old is not None else None))
-            self._add(key, STOP if final == start else final)
+            before.append((key, dict(old) if old is not None else None))
+            self._add(key, outcome, amount, scope)
 
         def take_back() -> None:
-            for key, old in reversed(undo):
+            for key, old in reversed(before):
                 if old is None:
                     self.counts.pop(key, None)
                 else:
@@ -620,38 +667,7 @@ class CompletionModel:
 
         return take_back
 
-    def observe_declined(self, lex: Lexicon, typed: str) -> Callable[[], None]:
-        """A hint was shown for typed and the word was kept as typed: extra evidence for STOP there (on top of observe_word)."""
-        key = key_of(lex.lang, typed.lower() if lex.lang == "en" else typed)
-        old = self.counts.get(key)
-        old = dict(old) if old is not None else None
-        self._add(key, STOP, DECLINED)
-
-        def take_back() -> None:
-            if old is None:
-                self.counts.pop(key, None)
-            else:
-                self.counts[key] = old
-
-        return take_back
-
-    def observe_outcome(self, lex: Lexicon, typed: str, outcome: str) -> Callable[[], None]:
-        """At the key typed, the word turned out to be outcome (STOP: it ended there). For a key no finished word covers:
-        Chinese typed as several segments (亞特 as 亞 + 特), which observe_word does not see."""
-        key = key_of(lex.lang, typed)
-        old = self.counts.get(key)
-        old = dict(old) if old is not None else None
-        self._add(key, outcome)
-
-        def take_back() -> None:
-            if old is None:
-                self.counts.pop(key, None)
-            else:
-                self.counts[key] = old
-
-        return take_back
-
-    def _add(self, key: str, outcome: str, amount: float = 1.0) -> None:
+    def _add(self, key: str, outcome: str, amount: float = 1.0, scope: str = "") -> None:
         c = self.counts.setdefault(key, {})
         if outcome != STOP and STOP in c:
             c[STOP] *= REENABLE

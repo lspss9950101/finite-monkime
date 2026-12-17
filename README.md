@@ -238,7 +238,7 @@ uv run pytest                                        # 單元測試
 | 符號表 `src/monkime/symbols_unicode.txt` | Unicode License v3、gemoji MIT | 見 [symbols_unicode.LICENSE](src/monkime/symbols_unicode.LICENSE) |
 | 重排模型 `train/out_pt_s13/` | CC BY-SA 4.0 | 以中文維基百科訓練，見 [train/out_pt_s13/LICENSE.md](train/out_pt_s13/LICENSE.md) |
 | 詞頻、bigram、新詞表（不在版控，自行產生） | CC BY-SA 4.0 | 由 wordfreq、中文維基百科產生，見 `data/english/`、`data/chinese/` 的 README |
-| 口語詞與短結構 `data/chinese/forum_words.tsv`、`phrases.tsv` | GPL-3.0-or-later | 從論壇文字統計的詞與次數，不含原文，見 [data/chinese/README.md](data/chinese/README.md) |
+| 口語詞 `data/chinese/forum_words.tsv` | GPL-3.0-or-later | 從論壇文字統計的詞與次數，不含原文，見 [data/chinese/README.md](data/chinese/README.md) |
 
 CC BY-SA 4.0 單向相容於 GPLv3，可以與程式一起散布；這些資料都是可選用的，沒有時輸入法照常運作。
 
