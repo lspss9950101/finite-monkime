@@ -827,6 +827,18 @@ class UserModel:
         if st[0] > 400:  # old habits fade slowly
             st[0], st[1] = st[0] // 2, st[1] // 2
 
+    def typed_runs(self) -> tuple[str, ...]:
+        """Strings of keys the user has kept as typed that the engine has no edge for (uni/bi, v2.1: not a run of letters, which
+        are English edges already): Engine.own_edges makes them edges, and their counts (uni/bi, as any word) do the rest.
+        Rebuilt when the words counted change."""
+        n = len(self.uni.data)
+        cached = getattr(self, "_runs", None)
+        if cached is None or cached[0] != n:
+            runs = tuple(w for w in self.uni.data if len(w) >= 2 and w.isascii() and not w.isalpha() and not w.isspace()
+                         and any(c.isalnum() for c in w) and " " not in w)
+            self._runs = cached = (n, runs)
+        return cached[1]
+
     def has_word(self, word: str) -> bool:
         if is_english_word(word):
             return word.lower() in self.en_words

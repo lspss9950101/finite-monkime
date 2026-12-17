@@ -647,6 +647,21 @@ class Engine:
         word = keys[i:pos]
         return len(word) >= 2 and self._en_cost(word.lower()) < self.config.en_oov_base
 
+    def own_edges(self, keys: str, scorer: Scorer | None) -> list[list[Segment]]:
+        """Strings the user has kept as typed (UserModel.typed_runs: uni/bi), wherever the keys spell them: an edge priced as an
+        English word not in the list (the prior), which the user's counts then make cheap (UserModel._gain), as their words."""
+        out: list[list[Segment]] = [[] for _ in range(len(keys))]
+        runs = getattr(scorer, "typed_runs", None)
+        if runs is None:
+            return out
+        cfg = self.config
+        for w in runs():
+            i = keys.find(w)
+            while i >= 0:
+                out[i].append(Segment(i, i + len(w), w, "en", (), self._en_cost(w) + cfg.en_penalty))
+                i = keys.find(w, i + 1)
+        return out
+
     def _extra_edges(self, keys: str, pos: int) -> list[Segment]:
         ch = keys[pos]
         if ch in FULL_PUNCT:  # full-width or half-width, decided by the preceding text (_smart_punct)
@@ -718,6 +733,7 @@ class Engine:
         segs += [s for s in self.english_edges(keys)[start]]
         segs += self.abbrev_edges(keys, cap=None, extra=scorer)[start]
         segs += self.code_edges(keys)[start]
+        segs += self.own_edges(keys, scorer)[start]
         segs += self._extra_edges(keys, start)
         if end is not None:
             segs = [s for s in segs if s.end == end]
@@ -1073,6 +1089,7 @@ class Engine:
         en_edges = self.english_edges(keys)
         ab_edges = self.abbrev_edges(keys, extra=scorer)
         code_edges = self.code_edges(keys)
+        own_edges = self.own_edges(keys, scorer)
         beam = max(self.config.beam, n)
         size = len(keys)
 
@@ -1103,7 +1120,7 @@ class Engine:
                 continue
             if pos in forced:
                 c = forced[pos]
-                pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
+                pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *own_edges[pos], *self._extra_edges(keys, pos))
                 out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
                 if not out or (c.text is not None and all(s.kind != "zh" for s in out)):
                     # Single-character corrections (only shown in the candidate list): if picked, or the segment is changed to just its length
@@ -1119,7 +1136,7 @@ class Engine:
                 if not out:  # no word at all for this span (should not happen): output the keys as typed so the whole sentence can still be converted
                     out = [Segment(c.start, c.end, keys[c.start : c.end], "raw", (), self.config.raw_cost)]
             else:
-                out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
+                out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *own_edges[pos], *self._extra_edges(keys, pos))
                        if not any(c.start < s.end < c.end for c in constraints)
                        and not any(s.start < c.start < s.end for c in constraints)
                        and not any(s.start < p < s.end for p in cuts)]
