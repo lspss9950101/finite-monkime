@@ -31,7 +31,7 @@ from monkime.session import Session  # noqa: E402
 METHODS = ("new",)  # (the old completion, collocations the user had typed, was folded into this one on 2026-12-17)
 
 
-OPTIONS = {"declined": True, "chewing_freq": False, "wiki": False}
+OPTIONS = {"declined": True, "chewing_freq": False, "wiki": False, "chars": False}
 
 
 WIKI = ROOT / "user_data" / "eval" / "wiki_articles.tsv"  # scripts/build_wiki_articles.py
@@ -54,7 +54,7 @@ def run_user(args: tuple[str, int]) -> dict:
     if OPTIONS["wiki"]:
         lines = wiki_articles()[user][:per_user]
     else:
-        lines = (simulate.CORPUS / "users" / f"{user}.tsv").read_text(encoding="utf-8").splitlines()[:per_user]
+        lines = user_file(user).read_text(encoding="utf-8").splitlines()[:per_user]
     first = sentences = 0  # conversion: right the first time
     model = UserModel()
     session = Session(engine, model)
@@ -115,7 +115,7 @@ def run_user(args: tuple[str, int]) -> dict:
                     skip[m] = hint[2]
         # typed again, fixed and committed as simulate.py does ...
         session.reset()
-        res = simulate.simulate_sentence(session, text, units)
+        res = simulate.simulate_sentence(session, text, units, chars=OPTIONS["chars"])
         sentences += 1
         first += res.first_correct
         # ... and the completion learns from what was committed, as pime/service.py does
@@ -130,11 +130,16 @@ def _init(options: dict) -> None:
     simulate._worker_init()
 
 
+def user_file(user: str) -> Path:
+    """A user's sentences: an evaluation user's (users/) or another's (train_users/)."""
+    path = simulate.CORPUS / "users" / f"{user}.tsv"
+    return path if path.exists() else simulate.CORPUS / "train_users" / f"{user}.tsv"
+
+
 def train_users() -> list[str]:
-    """The forum's users that are not the evaluation's (for fitting parameters), most text first."""
-    manifest = json.loads((simulate.CORPUS / "manifest.json").read_text(encoding="utf-8"))
-    evaluation = {x["user"] for split in ("sim", "holdout") for x in manifest[split]}
-    files = [f for f in (simulate.CORPUS / "users").glob("*.tsv") if f.stem not in evaluation]
+    """The forum's users that are not the evaluation's (for fitting parameters; scripts/build_bahamut_corpus.py --train),
+    most text first."""
+    files = list((simulate.CORPUS / "train_users").glob("*.tsv"))
     return [f.stem for f in sorted(files, key=lambda f: -f.stat().st_size)]
 
 
@@ -148,9 +153,10 @@ def main() -> None:
                     "--users is then the number of articles, --per-user the most sentences of each")
     ap.add_argument("--no-declined", action="store_true", help="do not learn from hints left alone (as before)")
     ap.add_argument("--chewing-freq", action="store_true", help="the word list with libchewing's frequencies (as before)")
+    ap.add_argument("--chars", action="store_true", help="the simulated user fixes one character at a time (simulate_sentence chars)")
     ap.add_argument("--train", action="store_true", help="the forum's other users, not the evaluation's (for fitting)")
     args = ap.parse_args()
-    OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki)
+    OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki, chars=args.chars)
     if args.wiki:
         users = list(wiki_articles())[: args.users]
     elif args.train:

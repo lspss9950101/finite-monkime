@@ -149,7 +149,10 @@ def _type_lazy(session: Session, units: list[tuple[str, str]]) -> list[tuple[str
     return typed
 
 
-def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]], lazy_tone: bool = False, after: int = 0, extra: int = 0, give_up=None) -> SentenceResult:
+def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, str]], lazy_tone: bool = False, after: int = 0, extra: int = 0, give_up=None,
+                      chars: bool = False) -> SentenceResult:
+    """chars: the user fixes one character at a time from the left (the character at the wrong word's start, ↓ there), never
+    a range's whole conversion; once what is shown is right they send it, wherever the words happen to be cut."""
     if lazy_tone:
         units = _type_lazy(session, units)
         keys = "".join(k for _, k in units)
@@ -187,6 +190,8 @@ def simulate_sentence(session: Session, sentence: str, units: list[tuple[str, st
         # (lo, hi, by Shift): the wrong word with ↓ first; with select_word_phrases, the same word selected with Shift lists more
         ranges = [(seg.start, seg.end, False)] + [(seg.start, seg.end, True)] * bool(session.select_word_phrases) + [
             (seg.start, hi, True) for hi in bounds if hi > seg.end] + [(lo, seg.end, True) for lo in starts if seg.end in bounds]
+        if chars:  # its first character alone, then (when that is not listed) as before
+            ranges = [(seg.start, unit_end[seg.start], False)] + ranges
 
         def listed(lo: int, hi: int, shift: bool) -> bool:
             want = ref.get((lo, hi))
