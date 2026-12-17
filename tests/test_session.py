@@ -517,14 +517,14 @@ def test_zhuyin_symbols_as_candidate_and_toggle(engine):
     assert s.text == "ㄨㄟˋ"
     assert not user.rejected if hasattr(user, "rejected") else True
     # switch: Chinese → key as-is → Bopomofo → Chinese
-    s = typed(engine, "1qa")
+    s = typed(engine, "su3cl3")  # (1qa is now 1 + English qa, not Chinese)
     s.cursor = 0
     first = s.text
     seen = []
     for _ in range(3):
         s.toggle_raw()
         seen.append(s.text)
-    assert seen == ["1qa", "ㄅㄆㄇ", first]
+    assert seen == ["su3cl3", "ㄋㄧˇㄏㄠˇ", first]
 
 
 def test_zhuyin_segment_lists_itself_first(engine):

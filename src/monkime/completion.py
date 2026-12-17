@@ -44,8 +44,8 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LISTS = {"en": ROOT / "data" / "english" / "completion.tsv", "zh": ROOT / "data" / "chinese" / "completion.tsv"}
-# (English normally comes from the frequency list: Lexicon.from_english)
+DEFAULT_LISTS = {"en": ROOT / "data" / "english" / "completion.tsv"}  # scripts/build_completion.py, for comparison
+# (the input method uses Lexicon.from_english and, for Chinese, Lexicon.from_dictionary)
 
 STOP = ""
 K = 4.0  # prior strength: how many of the user's own words weigh as much as the word list (measured in step 5)

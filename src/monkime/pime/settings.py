@@ -292,7 +292,8 @@ class SettingsFile:
         self._checked = 0.0
 
     def refresh(self, force: bool = False) -> bool:
-        """Reapply when the file has changed; returns whether new settings were applied."""
+        """Reapply when the file has changed (force: read it now even if its modification time is the same: a file written twice
+        within the file system's timestamp granularity keeps it); returns whether new settings were applied."""
         now = time.monotonic()
         if not force and now - self._checked < 2.0:
             return False
@@ -301,7 +302,7 @@ class SettingsFile:
             if not self.path.exists():
                 self.write_defaults()
             mtime = self.path.stat().st_mtime
-            if mtime == self._mtime:
+            if mtime == self._mtime and not force:
                 return False
             self._mtime = mtime
             data = json.loads(self.path.read_text(encoding="utf-8"))

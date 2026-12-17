@@ -294,3 +294,18 @@ def test_real_reranker_packed_matches_single():
     alone = [r.scores(ctx, [c])[0] for c in cands]
     assert max(abs(a - b) for a, b in zip(packed, alone)) < 0.5  # int8 quantization: different ordering has a small error
     assert max(range(4), key=packed.__getitem__) == 0
+
+
+def test_variants_outside_big5_get_no_external_frequency(tmp_path):
+    """wordfreq maps variants onto common characters (着 → 著, 爲 → 為): they must not rise above them (標註 came out as 標着)."""
+    from monkime.dictionary import _load_char_freq, taiwan_char
+
+    f = tmp_path / "char_freq.tsv"
+    f.write_text("# test\n著\t100000.0\n着\t1659586.9\n爲\t4897788.2\n為\t4897788.2\n", encoding="utf-8")
+    assert _load_char_freq(f) == {"著": 100000.0, "為": 4897788.2}
+    assert taiwan_char("著") and not taiwan_char("着")
+
+
+def test_no_variant_at_the_top(engine):
+    assert engine.convert("5j4", n=1)[0].text != "着"
+    assert "爲" not in [c.text for c in engine.convert("jo6", n=3)]
