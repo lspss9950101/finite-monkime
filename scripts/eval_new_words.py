@@ -67,7 +67,11 @@ def run_user(user: str, settings: tuple | None = None) -> dict:
     words = OPTIONS["words"]
     from eval_zh_completion import user_file
 
-    if OPTIONS.get("wiki"):  # an article is a user and one session (board wiki, thread its title)
+    if OPTIONS.get("mix"):  # articles in turns (eval_zh_completion.mixed_articles)
+        from eval_zh_completion import mixed_articles
+
+        lines = mixed_articles(OPTIONS["mix"] == "fit")[user][: OPTIONS["per_user"]]
+    elif OPTIONS.get("wiki"):  # an article is a user and one session (board wiki, thread its title)
         from eval_zh_completion import wiki_articles
 
         lines = wiki_articles(OPTIONS["wiki"] == "fit")[user][: OPTIONS["per_user"]]
@@ -89,6 +93,8 @@ def run_user(user: str, settings: tuple | None = None) -> dict:
         board, thread, text = line.split("\t", 2)
         if model is not None and sittings is not None:
             model.sitting = ("sitting", sittings[n_line])
+        if model is not None and OPTIONS.get("mix"):  # a session per article, one scope for all
+            model.sitting, thread = ("article", "" if OPTIONS.get("one_session") else thread), ""
         try:
             units = sentence_to_units(text, d, typist=typist)
         except ReverseLookupError:
@@ -160,6 +166,9 @@ def main() -> None:
     ap.add_argument("--chars", action="store_true", help="the simulated user fixes one character at a time (simulate_sentence chars)")
     ap.add_argument("--wiki", choices=["eval", "fit"], help="Wikipedia articles, each one user and one session: the evaluation's "
                     "(build_wiki_articles.py) or the ones for fitting (--fit)")
+    ap.add_argument("--one-session", action="store_true", help="with --mix: one session for all the articles (a control)")
+    ap.add_argument("--mix", choices=["eval", "fit"], help="Wikipedia articles typed in turns, a session per article "
+                    "(eval_zh_completion.mixed_articles)")
     ap.add_argument("--sittings", action="store_true", help="sessions of the session layer are sittings (build_bahamut_sessions.py), "
                     "not the thread and board")
     ap.add_argument("--json", type=Path)
@@ -167,11 +176,15 @@ def main() -> None:
     args = ap.parse_args()
     options = {"per_user": args.per_user, "tone_drop": args.tone_drop, "noise": args.noise, "full": args.full,
                "learn": not args.no_learn, "set": parse_set(args.set), "chars": args.chars,
-               "sittings": args.sittings, "wiki": args.wiki}
+               "sittings": args.sittings, "wiki": args.wiki, "mix": args.mix, "one_session": args.one_session}
     if args.train:
         from eval_zh_completion import train_users
 
         users = train_users()[: args.users]
+    elif args.mix:
+        from eval_zh_completion import mixed_articles
+
+        users = list(mixed_articles(args.mix == "fit"))[: args.users]
     elif args.wiki:
         from eval_zh_completion import wiki_articles
 

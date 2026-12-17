@@ -360,6 +360,7 @@ class UserModel:
         # a few engine weights learned from each commit (online.py; used when attached to the engine, setting online_weights)
         self.online = OnlineWeights()
         self.completion = CompletionModel()  # completion.py: which word each start of a word turned out to be
+        self.completion.session_of = self._session_key
 
     # ---- Context ----
 
@@ -1394,6 +1395,7 @@ class UserModel:
         m.word_ask = dict(data.get("word_ask", {}))
         m.online = OnlineWeights.from_dump(data.get("online"))
         m.completion = CompletionModel.from_dump(data.get("completion"))
+        m.completion.session_of = m._session_key
         return m
 
     def save(self, path: str | Path) -> None:

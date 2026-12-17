@@ -124,6 +124,7 @@ class UserStore:
         m.word_ask = dict(meta.get("word_ask", {}))
         m.online = OnlineWeights.from_dump(meta.get("online"))
         m.completion = CompletionModel.from_dump(meta.get("completion"))
+        m.completion.session_of = m._session_key
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         return m

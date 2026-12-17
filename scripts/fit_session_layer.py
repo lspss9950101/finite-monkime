@@ -49,13 +49,19 @@ MAX_WORD = 8  # computation cap: longest word looked up when cutting
 FLOOR = 0.002  # least prior share of any weight (a user unlike the fitting users can still get there)
 
 
-def fit_prior(path: Path) -> None:
+def fit_prior(path: Path, completion: bool = False) -> None:
     import json
 
     from monkime.learning import SESSION_BI_WEIGHTS, SESSION_WEIGHTS, session_pairs
 
     lls = list(json.loads(path.read_text(encoding="utf-8")).values())
-    pairs = session_pairs()
+    if completion:  # completion.SESSION_WEIGHTS, one weight
+        from monkime import completion as C
+
+        pairs = [(w, None) for w in C.SESSION_WEIGHTS]
+        SESSION_WEIGHTS, SESSION_BI_WEIGHTS = C.SESSION_WEIGHTS, (None,)
+    else:
+        pairs = session_pairs()
     k = len(pairs)
     pi = [1.0 / k] * k
     for _ in range(500):
@@ -123,9 +129,11 @@ def main() -> None:
     ap.add_argument("--per-user", type=int, default=1000)
     ap.add_argument("--any", action="store_true", help="the likelihood of the next word, not among its homophones")
     ap.add_argument("--prior", type=Path, help="fit learning.SESSION_PRIOR from eval_new_words.py --session-ll FILE")
+    ap.add_argument("--completion", action="store_true", help="with --prior: completion.SESSION_PRIOR, from "
+                    "eval_zh_completion.py --train --sittings --session-ll FILE")
     args = ap.parse_args()
     if args.prior:
-        fit_prior(args.prior)
+        fit_prior(args.prior, args.completion)
         return
     cfg = LearnConfig()
     A, B = cfg.prior_words, cfg.prior_after

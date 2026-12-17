@@ -57,6 +57,13 @@ K = 4.0  # prior strength: how many of the user's own words weigh as much as the
 STOP_PRIOR = 0.15  # prior share of STOP beyond the words in the list that end here (words the list does not have), at MIN_PREFIX ...
 STOP_SHRINK = 0.7  # ... times this for each letter / character more: the longer the start that matches the list, the likelier a listed word
 REENABLE = 0.5  # positive evidence first multiplies the key's STOP count by this
+# The session layer (a hierarchical Dirichlet over the user's counts): in a typing session P_s(w | key) = (n_s(key, w) + gamma P(w | key))
+# / (n_s(key) + gamma), n_s what this session turned out to type at the key. Its weight 1 / gamma is learned per user
+# (CompletionModel.session_ll): over SESSION_WEIGHTS (a computation grid), from SESSION_PRIOR (pretrained on the forum's other users:
+# scripts/fit_session_layer.py --prior), with the likelihood of each outcome before it is counted
+SESSION_WEIGHTS = (0.0, 0.03, 0.1, 0.3, 1.0, 3.0)
+SESSION_PRIOR = (0.533, 0.350, 0.080, 0.034, 0.002, 0.002)
+SESSION_LIMIT = 64  # sessions kept in memory
 DECLINED = 1.0  # a hint seen and the word kept as typed: this much more STOP than just typing the word (the user said no to it)
 MAX_N = 30.0  # a key's counts are scaled down to this total: old habits fade, new ones can take over
 TOP = 8  # prior words kept per key (the rest still have their prior when the user types them)
@@ -520,6 +527,12 @@ class CompletionModel:
         self.useful = Usefulness()
         # Chinese outcomes of several segments (not one word of the lists): the characters typed, reading -> {text: count}
         self.texts: dict[str, dict[str, float]] = {}
+        # the session layer: session -> key -> outcome -> count (memory only); session_of: the session now (the user model's)
+        self.sessions: dict[object, dict[str, dict[str, float]]] = {}
+        self.session_of: Callable[[], object] = lambda: None
+        self.session_layer = True
+        self.session_ll: list[float] = [0.0] * len(SESSION_WEIGHTS)
+        self._weight: float | None = None
 
     # ---- Guessing ----
 
@@ -583,8 +596,11 @@ class CompletionModel:
             return Guess("", 0.0, 1.0, 0.0)
         mine = self.mine(key_of(lang, typed))
         n = sum(mine.values())
+        here, w = self._here(key_of(lang, typed))
+        s_n = w * sum(here.values())
         # STOP: typed is meant as it is (the route u = typed covers it as a finished word, or the list does not have it)
         stop = (mine.get(STOP, 0.0) + K * (ch.own + ch.unknown) / z) / (n + K)
+        stop = (w * here.get(STOP, 0.0) + stop) / (s_n + 1.0)
         cand: set[str] = {w for w in mine if w != STOP}
         for u, _ in ch.routes:
             cand |= {w for w, _ in lex.prior(u).top[: TOP if u == typed else ROUTE_TOP]}
@@ -600,6 +616,8 @@ class CompletionModel:
                 continue  # shorter than what was typed: only as a correction (untill -> until)
             mass = ch.under(lex, c)
             p = (sum(x for o, x in mine.items() if o.startswith(c)) + K * mass / z) / (n + K)
+            if s_n:
+                p = (w * sum(x for o, x in here.items() if o.startswith(c)) + p) / (s_n + 1.0)
             score = p * saved(typed, c, lang) - (1.0 - p) * WRONG
             if score > best.score:
                 best = Guess(c, p, stop, n, score, not c.startswith(typed))
@@ -679,12 +697,14 @@ class CompletionModel:
         n = sum(mine.values())
         if n <= 0:
             return None
-        stop = (mine.get(STOP, 0.0) + K) / (n + K)
+        here, w = self._here(CHAIN + run)
+        s_n = w * sum(here.values())
+        stop = ((mine.get(STOP, 0.0) + K) / (n + K) + w * here.get(STOP, 0.0)) / (s_n + 1.0)
         best = None
         for c, x in mine.items():
             if c == STOP:
                 continue
-            p = x / (n + K)
+            p = (x / (n + K) + w * here.get(c, 0.0)) / (s_n + 1.0)
             score = p * units("zh", c) - (1.0 - p) * WRONG
             if best is None or score > best.score:
                 best = Guess(c, p, stop, n, score)
@@ -696,14 +716,14 @@ class CompletionModel:
 
     def observe_chain(self, run: str, after: str) -> Callable[[], None]:
         """Chinese: after the run (a reading), the user typed the run after (STOP: nothing Chinese)."""
-        return self._learn([(CHAIN + run, after, 1.0)])
+        return self._learn([(CHAIN + run, after, 1.0)], None)
 
     def observe_word(self, lex: Lexicon, word: str) -> Callable[[], None]:
         """A finished word: at each of its starts, the outcome was this word (STOP at the word itself).
         Returns a function that takes it back (undo of the commit)."""
         lang = lex.lang
         word = word.lower() if lang == "en" else word
-        return self._learn([(key_of(lang, start), word if start != word else STOP, 1.0) for start in starts(lang, word)])
+        return self._learn([(key_of(lang, start), word if start != word else STOP, 1.0) for start in starts(lang, word)], lex)
 
     def observe_run(self, lex: Lexicon, run: str, stop: bool, text: str | None = None) -> Callable[[], None]:
         """Chinese: what was typed on from a segment start (run, a reading): the outcome at each of its starts. STOP at run itself
@@ -711,7 +731,7 @@ class CompletionModel:
         steps = [(key_of("zh", start), run, 1.0) for start in starts("zh", run) if start != run]
         if stop:
             steps.append((key_of("zh", run), STOP, 1.0))
-        take_back = self._learn(steps)
+        take_back = self._learn(steps, lex)
         if text is None:
             return take_back
         c = self.texts.setdefault(run, {})
@@ -739,35 +759,90 @@ class CompletionModel:
         lang = lex.lang
         typed, final = (typed.lower(), final.lower()) if lang == "en" else (typed, final)
         return self._learn([(key_of(lang, start), STOP if final == start else final, 1.0) for start in starts(lang, typed)
-                            if not (final.startswith(start) and start != typed)])
+                            if not (final.startswith(start) and start != typed)], lex)
 
     def observe_declined(self, lex: Lexicon, typed: str) -> Callable[[], None]:
         """A hint was shown for typed and the word was kept as typed: extra evidence for STOP there (on top of observe_word)."""
-        return self._learn([(key_of(lex.lang, typed.lower() if lex.lang == "en" else typed), STOP, DECLINED)])
+        return self._learn([(key_of(lex.lang, typed.lower() if lex.lang == "en" else typed), STOP, DECLINED)], lex)
 
     def observe_outcome(self, lex: Lexicon, typed: str, outcome: str) -> Callable[[], None]:
         """At the key typed, the word turned out to be outcome (STOP: it ended there). For a key no finished word covers:
         Chinese typed as several segments (亞特 as 亞 + 特), which observe_word does not see."""
-        return self._learn([(key_of(lex.lang, typed), outcome, 1.0)])
+        return self._learn([(key_of(lex.lang, typed), outcome, 1.0)], lex)
 
-    # ---- The counts (one layer for now) ----
-    # Every read goes through mine() and every write through _learn() / _add(), with the scope (the program, later the
-    # typing session) they are in: per-program and per-session layers (a hierarchical Dirichlet, roadmap) plug in here
-    # without the rest changing. Until then there is one global layer and the scope is not used.
+    # ---- The counts: the user's (mine) and this session's (_here) ----
+    # Every read goes through mine() / _here() and every write through _learn() / _add(); a per-program layer can plug in the same way.
+
+    def weight(self) -> float:
+        """The session layer's weight 1 / gamma: the posterior mean over SESSION_WEIGHTS."""
+        if not self.session_layer:
+            return 0.0
+        if self._weight is None:
+            logs = [math.log(p) + ll for p, ll in zip(SESSION_PRIOR, self.session_ll)]
+            top = max(logs)
+            post = [math.exp(x - top) for x in logs]
+            self._weight = sum(p * v for p, v in zip(post, SESSION_WEIGHTS)) / sum(post)
+        return self._weight
+
+    def _here(self, key: str) -> tuple[dict[str, float], float]:
+        """This session's counts at a key and the weight they get ({} and 0 without any)."""
+        w = self.weight()
+        if w <= 0:
+            return {}, 0.0
+        here = self.sessions.get(self.session_of(), {}).get(key)
+        return (here, w) if here else ({}, 0.0)
+
+    def _p_user(self, lex: Lexicon | None, key: str, outcome: str) -> float:
+        """P(the word at key turns out to start with outcome) from the user's counts and the list (guess's, without corrections)."""
+        mine = self.mine(key)
+        n = sum(mine.values())
+        if lex is None:  # a chain: the user's counts only, the prior on STOP
+            return ((mine.get(STOP, 0.0) + K) if outcome == STOP else mine.get(outcome, 0.0)) / (n + K)
+        typed = key.split(":", 1)[1]
+        ch = self.channel(lex, typed)
+        z = ch.total(lex)
+        if z <= 0:
+            return 0.0
+        if outcome == STOP:
+            return (mine.get(STOP, 0.0) + K * (ch.own + ch.unknown) / z) / (n + K)
+        return (sum(x for o, x in mine.items() if o.startswith(outcome)) + K * ch.under(lex, outcome) / z) / (n + K)
+
+    def _evidence(self, lex: Lexicon | None, key: str, outcome: str, amount: float, here: dict[str, float]) -> None:
+        """What turned out at a key this session has counts at: its likelihood under each session weight (before it is counted)."""
+        s_n = sum(here.values())
+        s_o = here.get(STOP, 0.0) if outcome == STOP else sum(x for o, x in here.items() if o.startswith(outcome))
+        p = max(self._p_user(lex, key, outcome), 1e-9)
+        for k, w in enumerate(SESSION_WEIGHTS):
+            self.session_ll[k] += amount * math.log(min(1.0, (w * s_o + p) / (w * s_n + 1.0)))
+        self._weight = None
 
     def mine(self, key: str, scope: str = "") -> dict[str, float]:
         """The user's counts at a key (as seen from scope)."""
         return self.counts.get(key, {})
 
-    def _learn(self, steps: list[tuple[str, str, float]], scope: str = "") -> Callable[[], None]:
-        """Add each (key, outcome, amount); returns a function that takes them all back."""
+    def _learn(self, steps: list[tuple[str, str, float]], lex: Lexicon | None, scope: str = "") -> Callable[[], None]:
+        """Add each (key, outcome, amount), to the user's counts and this session's; lex: the word list of the keys (None for a
+        chain). Returns a function that takes them all back."""
         if not steps:
             return lambda: None
         before: list[tuple[str, dict[str, float] | None]] = []
+        ll = list(self.session_ll)
+        sess = self.session_of()
+        mine = self.sessions.pop(sess, None) or {}
+        self.sessions[sess] = mine  # most recently used goes last
+        while len(self.sessions) > SESSION_LIMIT:
+            del self.sessions[next(iter(self.sessions))]
+        session_before: list[tuple[str, dict[str, float] | None]] = []
         for key, outcome, amount in steps:
+            here = mine.get(key)
+            if here and self.session_layer:
+                self._evidence(lex, key, outcome, amount, here)
             old = self.counts.get(key)
             before.append((key, dict(old) if old is not None else None))
             self._add(key, outcome, amount, scope)
+            session_before.append((key, dict(here) if here is not None else None))
+            here = mine.setdefault(key, {})
+            here[outcome] = here.get(outcome, 0.0) + amount
 
         def take_back() -> None:
             for key, old in reversed(before):
@@ -775,6 +850,13 @@ class CompletionModel:
                     self.counts.pop(key, None)
                 else:
                     self.counts[key] = old
+            for key, old in reversed(session_before):
+                if old is None:
+                    mine.pop(key, None)
+                else:
+                    mine[key] = old
+            self.session_ll = ll
+            self._weight = None
 
         return take_back
 
@@ -813,7 +895,7 @@ class CompletionModel:
         outcomes = {w for c in keys.values() for w in c}
         texts = {r: c for r, c in self.texts.items() if r in outcomes}  # characters of outcomes still kept
         return {"counts": {k: {w: round(v, 3) for w, v in c.items()} for k, c in keys.items()}, "useful": self.useful.counts,
-                "texts": texts}
+                "texts": texts, "session_ll": list(self.session_ll)}
 
     @classmethod
     def from_dump(cls, data: dict | None) -> CompletionModel:
@@ -822,6 +904,9 @@ class CompletionModel:
             m.counts = {k: dict(c) for k, c in data.get("counts", {}).items()}
             m.useful = Usefulness(data.get("useful"))
             m.texts = {r: dict(c) for r, c in data.get("texts", {}).items()}
+            ll = data.get("session_ll")
+            if ll and len(ll) == len(SESSION_WEIGHTS):
+                m.session_ll = list(ll)
         return m
 
 

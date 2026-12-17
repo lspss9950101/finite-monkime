@@ -47,23 +47,54 @@ def wiki_articles(fit: bool = False) -> dict[str, list[str]]:
     return out
 
 
+MIX_ARTICLES = 4  # --mix: articles of one simulated user
+MIX_CHUNK = 8  # --mix: lines typed in one article before going to the next
+
+
+def mixed_articles(fit: bool) -> dict[str, list[str]]:
+    """Several documents worked on in turns (--mix): each simulated user types MIX_ARTICLES articles, MIX_CHUNK lines of one, then
+    of the next, round and round. A session is an article (a document's window: the session layer); the board and thread are
+    the same for all of them (one program), so only the session layer tells the articles apart. Lines: wiki, title, text."""
+    arts = list(wiki_articles(fit).items())
+    out: dict[str, list[str]] = {}
+    for u in range(len(arts) // MIX_ARTICLES):
+        group = arts[u * MIX_ARTICLES:(u + 1) * MIX_ARTICLES]
+        lines, at = [], [0] * len(group)
+        while any(a < len(g[1]) for a, g in zip(at, group)):
+            for i, (_, ls) in enumerate(group):
+                lines += ls[at[i]:at[i] + MIX_CHUNK]
+                at[i] += MIX_CHUNK
+        out[f"mix{u}"] = lines
+    return out
+
+
 def run_user(args: tuple[str, int]) -> dict:
     user, per_user = args
     engine, d = simulate._WORKER
     if OPTIONS["chewing_freq"]:  # the word list as before: libchewing's frequencies
         engine.zh_words = Lexicon.from_dictionary(d, counts={})
-    if OPTIONS["wiki"]:
+    if OPTIONS.get("mix"):
+        lines = mixed_articles(OPTIONS["mix"] == "fit")[user][:per_user]
+    elif OPTIONS["wiki"]:
         lines = wiki_articles()[user][:per_user]
     else:
         lines = user_file(user).read_text(encoding="utf-8").splitlines()[:per_user]
     first = sentences = 0  # conversion: right the first time
     model = UserModel()
+    model.completion.session_layer = not OPTIONS.get("no_session")
+    sittings = None
+    if OPTIONS.get("sittings") and not OPTIONS["wiki"]:  # sessions: sittings (build_bahamut_sessions.py)
+        sittings = user_file(user).with_suffix(".sessions").read_text(encoding="utf-8").split()
     session = Session(engine, model)
     out = {m: {"shown": 0, "right": 0, "saved": 0} for m in METHODS}
     detail: dict[str, list[int]] = {}  # new hints by kind (adds / changes what is shown) and P(right): [shown, right]
     syllables = 0
-    for line in lines:
+    for n_line, line in enumerate(lines):
         board, thread, text = line.split("\t", 2)
+        if sittings is not None:
+            model.sitting = ("sitting", sittings[n_line])
+        if OPTIONS.get("mix"):  # a session per article, one scope for all
+            model.sitting, thread = ("article", "" if OPTIONS.get("one_session") else thread), ""
         try:
             units = sentence_to_units(text, d)
         except ReverseLookupError:
@@ -123,7 +154,8 @@ def run_user(args: tuple[str, int]) -> dict:
         if session.last_commit is not None:
             learn_chinese(model.completion, engine.zh_words, zh_segments(session.last_commit.segments),
                           left.values() if OPTIONS["declined"] else ())
-    return {"user": user, "syllables": syllables, "detail": detail, "first": first, "sentences": sentences, **out}
+    return {"user": user, "syllables": syllables, "detail": detail, "first": first, "sentences": sentences,
+            "session_ll": list(model.completion.session_ll), "session_w": model.completion.weight(), **out}
 
 
 def _init(options: dict) -> None:
@@ -156,9 +188,18 @@ def main() -> None:
     ap.add_argument("--chewing-freq", action="store_true", help="the word list with libchewing's frequencies (as before)")
     ap.add_argument("--chars", action="store_true", help="the simulated user fixes one character at a time (simulate_sentence chars)")
     ap.add_argument("--train", action="store_true", help="the forum's other users, not the evaluation's (for fitting)")
+    ap.add_argument("--sittings", action="store_true", help="sessions are sittings (build_bahamut_sessions.py), not threads")
+    ap.add_argument("--one-session", action="store_true", help="with --mix: one session for all the articles (a control)")
+    ap.add_argument("--mix", choices=["eval", "fit"], help="Wikipedia articles typed in turns, MIX_ARTICLES per user, a session "
+                    "per article (mixed_articles): the evaluation's or the ones for fitting")
+    ap.add_argument("--no-session", action="store_true", help="without the completion's session layer")
+    ap.add_argument("--session-ll", type=Path, help="write each user's completion session_ll here (fit_session_layer.py --prior)")
     args = ap.parse_args()
-    OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki, chars=args.chars)
-    if args.wiki:
+    OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki, chars=args.chars,
+                   sittings=args.sittings, no_session=args.no_session, mix=args.mix, one_session=args.one_session)
+    if args.mix:
+        users = list(mixed_articles(args.mix == "fit"))[: args.users]
+    elif args.wiki:
         users = list(wiki_articles())[: args.users]
     elif args.train:
         users = train_users()[: args.users]
@@ -168,9 +209,12 @@ def main() -> None:
     total = {m: {"shown": 0, "right": 0, "saved": 0} for m in METHODS}
     syllables = first = sentences = 0
     detail: dict[str, list[int]] = {}
+    lls, ws = {}, []
     with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(dict(OPTIONS),)) as ex:
         for fut in as_completed([ex.submit(run_user, (u, args.per_user)) for u in users]):
             r = fut.result()
+            lls[r["user"]] = r["session_ll"]
+            ws.append(r["session_w"])
             syllables += r["syllables"]
             first += r["first"]
             sentences += r["sentences"]
@@ -182,7 +226,10 @@ def main() -> None:
                 for k in total[m]:
                     total[m][k] += r[m][k]
     print(f"{len(users)} {'articles' if args.wiki else 'users'}, {sentences} sentences, {syllables} syllables; "
-          f"conversion right the first time {100 * first / max(sentences, 1):.1f}%")
+          f"conversion right the first time {100 * first / max(sentences, 1):.1f}%; "
+          f"completion session weight median {sorted(ws)[len(ws) // 2]:.2g}")
+    if args.session_ll:
+        args.session_ll.write_text(json.dumps(lls, indent=1), encoding="utf-8")
     print(f"{'':6}{'shown':>8}{'right':>8}{'right%':>8}{'wrong/100':>11}{'saved/100':>11}")
     for m in METHODS:
         t = total[m]
