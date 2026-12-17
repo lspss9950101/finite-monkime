@@ -26,6 +26,8 @@ from .spacing import SpacingPolicy, find_boundaries
 from .topics import ACTIVE, MIN_TERMS, Topics
 
 # segment kinds that are not learned
+MAX_GROWN = 4  # characters: the longest word grown from two words of the dictionary (UserModel._grow; a computation cap)
+MAX_PHRASE = 12  # characters, when one of the two is a grown word already: phrases grow on learned words (the engine's longest path)
 _SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # code snippets and special symbols are not learned as words
 
 
@@ -74,6 +76,10 @@ class LearnConfig:
     reject_weight: float = 2.0  # an automatic result that was changed
     # The user's counts and the general frequencies are combined as a Dirichlet prior (see UserModel._gain): how many words of typing the general
     # frequencies are worth. Flat around the best: 5000-40000 and 10-300 differ by less than 0.5 points of sentence accuracy
+    # Words grown from counts (UserModel._grow): the prior that two neighbouring words are one word the dictionary lacks, fitted on the
+    # forum's other users (scripts/fit_grow_prior.py: 5115 of 153302 pairs); grow_words off: only uni / bi, nothing grows
+    grow_prior: float = 0.0334
+    grow_words: bool = True
     prior_words: float = 10000.0
     prior_after: float = 100.0  # the same for "this word after that word"; its prior is the user's own frequency of the word
     bi_scale: float = 2.0  # punctuation after a word: bonus = scale * log(1 + effective count)
@@ -288,6 +294,13 @@ class UserModel:
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
         self.composer: Callable[[str, tuple[str, ...]], float] | None = None
+        self.prior_cost: Callable[[str, tuple[str, ...]], float] | None = None  # -log P of a text before the user (Engine.prior_cost)
+        self.dict_has: Callable[[str, tuple[str, ...]], bool] | None = None  # the dictionary has this word (Engine.has_word)
+        self.follow_ratio: Callable[[str, str], float] | None = None  # log P(b | a) / P(b) in general text (Engine.follow_ratio)
+        # words grown from counts (_grow): word -> (the units it is made of, its syllables); also in self.words
+        self.grown: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+        self._moves: list[tuple] = []  # what growing moved in the last commit (undone before its counts)
+        self._tones: dict[str, tuple[int, ...]] = {}  # this commit's words -> tones typed (for grown words)
         # project words (MCP): word -> which projects added it; term_owned means the word was added only because of a project (removed together with that project)
         self.term_sources: dict[str, set[str]] = {}
         self.term_owned: set[str] = set()
@@ -620,6 +633,7 @@ class UserModel:
         self._session_journal = []
         self._promoted = []
         self._undo = []
+        self._moves = []
         for item in take_back:
             self._take_back(*item)
         self._learn_punct(segments, manual, prev)
@@ -672,6 +686,7 @@ class UserModel:
             if p is not None:
                 self._add(self.neg_bi, (p, seg.text), cfg.reject_weight)
         self._add(self.volume, "", float(max(chars, 1)))
+        self._grow(segments)
         if cfg.stm:
             self._consolidate()
         if keys is not None:
@@ -774,8 +789,18 @@ class UserModel:
             self.uni.add(word, ("", ""), self.config.manual_weight, self.clock, self.decay)
         return added
 
-    def set_composer(self, composer: Callable[[str, tuple[str, ...]], float]) -> None:
-        """Attach the engine's prior for words it lacks (Engine.composed_freq) and give every word its frequency from it."""
+    def set_composer(self, composer: Callable[[str, tuple[str, ...]], float],
+                     prior_cost: Callable[[str, tuple[str, ...]], float] | None = None,
+                     has_word: Callable[[str, tuple[str, ...]], bool] | None = None,
+                     follow_ratio: Callable[[str, str], float] | None = None) -> None:
+        """Attach the engine's prior for words it lacks (Engine.composed_freq) and give every word its frequency from it;
+        prior_cost (Engine.prior_cost) is what growing words weighs evidence against."""
+        if prior_cost is not None:
+            self.prior_cost = prior_cost
+        if has_word is not None:
+            self.dict_has = has_word
+        if follow_ratio is not None:
+            self.follow_ratio = follow_ratio
         if composer is self.composer:
             return
         self.composer = composer
@@ -812,7 +837,11 @@ class UserModel:
         self.version += 1
 
     def remove_user_word(self, word: str) -> None:
-        """Remove only user words from the dictionary (learned usage counts and collocations are kept)."""
+        """Remove only user words from the dictionary (learned usage counts and collocations are kept). A grown word goes back to
+        the units it was grown from, with its counts (it grows again if the user keeps typing it)."""
+        if word in self.grown:
+            self._dissolve(word)
+            return
         self.en_words.discard(word.lower())
         for bases in list(self.words):
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
@@ -859,10 +888,203 @@ class UserModel:
         return {p: sorted(ws) for p, ws in sorted(out.items())}
 
     def prune(self) -> None:
-        """Clear the counts that have not been used for a long time and have decayed to almost nothing."""
+        """Words grown from counts whose evidence no longer holds go back to their units (_dissolve); then the counts that have not
+        been used for a long time and have decayed to almost nothing are cleared."""
+        for w in list(self.grown):
+            if w in self.grown and self._unit_odds_of(w) < 0:
+                self._dissolve(w)
         for name in TABLE_NAMES:  # phrases (tri) only count when typed a few times, so they go earlier
             getattr(self, name).fade(0.5 * self.config.accept_weight if name == "tri" else self.config.prune_below, self.clock, self.decay)
         self.version += 1
+
+    # ---- Words grown from counts ----
+
+    def _total(self, table: Decayed, key: object) -> float:
+        return sum(v * self.decay ** (self.clock - t) for v, t in table.data.get(key, {}).values())
+
+    def _unit_odds(self, first: str, rest: str, rest_bases: tuple[str, ...], k: float, n: float) -> float:
+        """log posterior odds that a unit followed by rest k times out of its n times is one word with it, not two that happen to
+        follow each other: prior odds (grow_prior) times the Bayes factor of "rest follows it at a rate of its own" (uniform prior
+        on the rate) against "at the rate general text already has rest after it" (p: rest's prior plus what the user typed of it,
+        as _gain, times the language model's P(rest | first) / P(rest)). What the engine already expects (就 + 可以) is no
+        evidence; a rare rest it does not expect there (暗 + 源) says a lot each time."""
+        # counts are in weights (a hand pick manual_weight, an accepted result accept_weight): in hand picks for the Bayes factor
+        # (an accepted result is weaker evidence than a pick; as times seen, picks made junk grow and accepts nothing; measured)
+        k, n = min(k, n) / self.config.manual_weight, n / self.config.manual_weight
+        if k <= 0:
+            return -math.inf
+        pi = self.config.grow_prior
+        p = math.exp(-self.prior_cost(rest, rest_bases)) if self.prior_cost is not None else 0.0  # type: ignore[misc]
+        p += self._total(self.uni, rest) / self.config.prior_words
+        if self.follow_ratio is not None:
+            p *= math.exp(self.follow_ratio(first, rest))
+        p = min(0.999, max(1e-12, p))
+        return (math.log(pi / (1 - pi)) + math.lgamma(k + 1) + math.lgamma(n - k + 1) - math.lgamma(n + 2)
+                - k * math.log(p) - (n - k) * math.log1p(-p))
+
+    def _unit_odds_of(self, word: str) -> float:
+        """_unit_odds of a grown word, its first unit against the rest: is the evidence still there?"""
+        parts, bases = self.grown[word]
+        k = self._total(self.uni, word)
+        return self._unit_odds(parts[0], "".join(parts[1:]), bases[len(parts[0]):], k, k + self._total(self.uni, parts[0]))
+
+    def _is_word(self, text: str, bases: tuple[str, ...]) -> bool:
+        return (self.dict_has is not None and self.dict_has(text, bases)) or any(e.word == text for e in self.words.get(bases, ()))
+
+    def _grow(self, segments: list[Segment]) -> None:
+        """After a commit's counts: in each run of Chinese words, the neighbouring pair with the best odds of being one word
+        (_unit_odds > 0) becomes one, and the run is looked at again with it as a unit, up to MAX_GROWN characters: 暗 + 源 picked
+        by hand -> 暗源, then 暗源 + 精華 -> 暗源精華, in one commit when the evidence is strong enough. Only pairs this commit has.
+        Up to MAX_GROWN characters from words of the dictionary; when one of the two is grown already, up to MAX_PHRASE (phrases
+        made of learned words: 暗源精華 + 強化石). The prior is the same (fitted on pairs of at most MAX_GROWN).
+        A pair that already is a word with these sounds (金 + 天 picked one by one, the dictionary has 金天) gives that word what
+        this commit counted of the pair, first (_absorb)."""
+        if not self.config.grow_words or self.prior_cost is None or self.composer is None:
+            return
+        from .bopomofo import parse_syllable
+
+        runs: list[list[tuple[str, tuple[str, ...]]]] = [[]]
+        self._tones = {}
+        for seg in segments:
+            syls = [parse_syllable(r) for r in seg.reading] if seg.kind == "zh" and not seg.typo else []
+            if not syls or len(syls) != len(seg.text) or any(x is None for x in syls):
+                runs.append([])
+                continue
+            runs[-1].append((seg.text, tuple(x[0] for x in syls)))  # type: ignore[index]
+            self._tones[seg.text] = tuple(x[1] or 0 for x in syls)  # type: ignore[index]
+        # what this commit counted of each pair: (a, b) -> [(scope, amount)]; merging moves it along
+        self._this_bi: dict[tuple, list[tuple[Scope, float]]] = defaultdict(list)
+        for table, key, scope, amount, _ in self._journal or ():
+            if table is self.bi and amount > 0:
+                self._this_bi[key].append((scope, amount))
+        for run in runs:
+            j = 0
+            while j < len(run) - 1:
+                (a, ba), (b, bb) = run[j], run[j + 1]
+                if len(a) + len(b) <= self._max_len(a, b) and self._is_word(a + b, ba + bb):
+                    self._absorb(a, b)
+                    run[j : j + 2] = [(a + b, ba + bb)]
+                else:
+                    j += 1
+            while len(run) >= 2:
+                best: tuple[float, int] | None = None
+                for j in range(len(run) - 1):
+                    (a, ba), (b, bb) = run[j], run[j + 1]
+                    if len(a) + len(b) > self._max_len(a, b) or self._is_word(a + b, ba + bb):
+                        continue
+                    odds = self._unit_odds(a, b, bb, self._total(self.bi, (a, b)), self._total(self.uni, a))
+                    if odds > 0 and (best is None or odds > best[0]):
+                        best = (odds, j)
+                if best is None:
+                    break
+                j = best[1]
+                (a, ba), (b, bb) = run[j], run[j + 1]
+                self._grow_word(a, ba, b, bb)
+                run[j : j + 2] = [(a + b, ba + bb)]
+                self._tones[a + b] = self._tones.get(a, (0,) * len(a)) + self._tones.get(b, (0,) * len(b))
+
+    def _max_len(self, a: str, b: str) -> int:
+        return MAX_PHRASE if a in self.grown or b in self.grown else MAX_GROWN
+
+    def _move(self, table: Decayed, key: object, scope: Scope, amount: float) -> None:
+        """Add (amount > 0) or take away, remembered so that undo_last_commit can put it back."""
+        if amount > 0:
+            table.add(key, scope, amount, self.clock, self.decay)
+            self._moves.append((table, key, scope, amount))
+        elif amount < 0:
+            taken = table.subtract(key, scope, -amount, self.clock, self.decay)
+            self._moves.append((table, key, scope, -taken))
+
+    def _unmove(self) -> None:
+        for item in reversed(self._moves):
+            if item[0] == "word":
+                _, word, entry = item
+                if entry is None:
+                    self._unregister(word)
+                else:
+                    self._register(word, *entry)  # (only words grown in this commit are put back here)
+                continue
+            table, key, scope, amount = item
+            if amount > 0:
+                table.subtract(key, scope, amount, self.clock, self.decay)
+            else:
+                table.add(key, scope, -amount, self.clock, self.decay)
+        self._moves = []
+
+    def _register(self, word: str, parts: tuple[str, ...], bases: tuple[str, ...], tones: tuple[int, ...] | None = None) -> None:
+        """tones: as typed (0: left out, any); a grown word matches only those, not every tone of its sounds (在有 is not 載有)."""
+        self.grown[word] = (parts, bases)
+        entries = self.words[bases]
+        if not any(e.word == word for e in entries):
+            entries.append(Entry(word, tones or (0,) * len(bases), self.composer(word, bases) if self.composer is not None else 0))
+        for i in range(1, len(bases) + 1):
+            self.prefixes.add(bases[:i])
+        self.version += 1
+
+    def _unregister(self, word: str) -> None:
+        _, bases = self.grown.pop(word)
+        entries = self.words.get(bases)
+        if entries is not None:
+            entries[:] = [e for e in entries if e.word != word]
+            if not entries:
+                del self.words[bases]
+                self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
+        self.version += 1
+
+    def _absorb(self, a: str, b: str) -> None:
+        """a + b is already a word: what this commit counted of a followed by b is a time of that word (moved as _grow_word does,
+        only this commit's: earlier times of a + b may have been other words)."""
+        word = a + b
+        # (what this commit counted of the word before a, or after b, stays with a and b: moving it to the word was measured
+        # worse, 8 other users x 200: new words right the second time on 99.3% -> 96.7%, actions 3.485 -> 3.543)
+        for scope, amount in self._this_bi.pop((a, b), ()):
+            self._move(self.uni, word, scope, amount)
+            self._move(self.uni, a, scope, -amount)
+            self._move(self.uni, b, scope, -amount)
+            self._move(self.bi, (a, b), scope, -amount)
+
+    def _grow_word(self, a: str, ba: tuple[str, ...], b: str, bb: tuple[str, ...]) -> None:
+        """a + b becomes a word. Counts are moved, not copied: every time b followed a (bi) is now a time of the word (its uni) and
+        no longer a time of a or of b. Its prior is composing it (the entry's frequency), so what changes is that the user's evidence
+        now counts against that small prior (_gain) instead of as a collocation."""
+        word = a + b
+        self._this_bi.pop((a, b), None)
+        for scope, (v, t) in list(self.bi.data.get((a, b), {}).items()):
+            x = v * self.decay ** (self.clock - t)
+            self._move(self.uni, word, scope, x)
+            self._move(self.uni, a, scope, -x)
+            self._move(self.uni, b, scope, -x)
+            self._move(self.bi, (a, b), scope, -x)
+        self._register(word, (a, b), ba + bb, self._tones.get(a, (0,) * len(a)) + self._tones.get(b, (0,) * len(b)))
+        self._moves.append(("word", word, None))
+        self._promoted.append(word)
+
+    def _dissolve(self, word: str) -> None:
+        """A grown word goes back to its units, with its counts (the reverse of _grow_word): each time of the word is again a time
+        of each unit and of each unit following the one before; what followed or came before it now follows or comes before its
+        last or first unit. Words grown on it are now made of its units."""
+        parts, _ = self.grown[word]
+        for scope, (v, t) in list(self.uni.data.get(word, {}).items()):
+            x = v * self.decay ** (self.clock - t)
+            self._move(self.uni, word, scope, -x)
+            for u in parts:
+                self._move(self.uni, u, scope, x)
+            for u, w in zip(parts, parts[1:]):
+                self._move(self.bi, (u, w), scope, x)
+        for key in [k for k in self.bi.data if isinstance(k, tuple) and word in k]:
+            to = (key[0], parts[0]) if key[1] == word else (parts[-1], key[1])
+            for scope, (v, t) in list(self.bi.data.get(key, {}).items()):
+                x = v * self.decay ** (self.clock - t)
+                self._move(self.bi, key, scope, -x)
+                self._move(self.bi, to, scope, x)
+        self._drop_grown(word)
+
+    def _drop_grown(self, word: str) -> None:
+        parts, _ = self.grown[word]
+        self._unregister(word)
+        for w, (ps, bs) in list(self.grown.items()):
+            if word in ps:
+                self.grown[w] = (tuple(x for p in ps for x in (parts if p == word else (p,))), bs)
 
     # ---- Forgetting and undo ----
 
@@ -877,6 +1099,8 @@ class UserModel:
             self.neg_uni.remove(lambda k: k == word)
             self.neg_bi.remove(lambda k: word in k)
             self.neg_typo_word.remove(lambda k: k[0] == word)
+        if word in self.grown:
+            self._drop_grown(word)
         self.term_sources.pop(word, None)
         self.topics.forget(word)
         self.symbol_picks.pop(word, None)
@@ -894,6 +1118,7 @@ class UserModel:
         if clock is not None and clock != self.clock:
             return False
         self.version += 1
+        self._unmove()  # growing came after the counts of this commit: taken back first
         for table, key, scope, amount, clock in reversed(self._last_journal):
             if isinstance(table, Decayed):  # never below 0: the word may have been forgotten since
                 table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
@@ -926,7 +1151,9 @@ class UserModel:
             if isinstance(table, Decayed):
                 table.subtract(_dec(key), (app, ctx), amount * self.decay ** (self.clock - clock), self.clock, self.decay)
         for w in words:
-            if w not in self.term_sources:
+            if w in self.grown:
+                self._dissolve(w)
+            elif w not in self.term_sources:
                 self.forget(w)
 
     # ---- Saving ----
@@ -943,6 +1170,7 @@ class UserModel:
             "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
+            "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in self.grown.items()],
             "topics": self.topics.dump(),
             "en_words": sorted(self.en_words),
             "symbol_picks": self.symbol_picks,
@@ -974,6 +1202,7 @@ class UserModel:
                 m.prefixes.add(tuple(bases[:i]))
         m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
         m.term_owned = set(data.get("term_owned", []))
+        m.grown = {w: (tuple(ps), tuple(bs)) for w, ps, bs in data.get("grown", [])}
         m.drop_learned_words(data.get("auto_words", ()))
         m.topics.load(data.get("topics", {}))
         m.en_words = set(data.get("en_words", []))

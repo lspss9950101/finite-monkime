@@ -279,10 +279,10 @@ class Api:
         limit = max(1, min(int(limit), 5000))
 
         def source(w: str) -> str:
-            return "project" if w in u.term_owned else "en" if w.isascii() else "mine"
+            return "project" if w in u.term_owned else "auto" if w in u.grown else "en" if w.isascii() else "mine"
 
         user_words = [
-            {"word": e.word, "reading": list(bases), "auto": False, "freq": e.freq, "source": source(e.word)}
+            {"word": e.word, "reading": list(bases), "auto": e.word in u.grown, "freq": e.freq, "source": source(e.word)}
             for bases, entries in u.words.items() for e in entries if query in e.word
         ]
         owned = {w.lower() for w in u.term_owned if w.isascii()}

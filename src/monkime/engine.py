@@ -936,11 +936,9 @@ class Engine:
         freq = self.dict.word_freq.get(word)
         return None if freq is None else self.dict.cost(freq)
 
-    def composed_freq(self, word: str, bases: tuple[str, ...]) -> float:
-        """The prior of a word the dictionary lacks: as likely as composing it from dictionary words is (the cheapest way to cut it
-        into words with these sounds; the sum of their costs), as a frequency on the dictionary's scale (Dictionary.cost). 0 when
-        it cannot be composed. A word added with this frequency changes no conversion by itself: what the user does with it does.
-        (Below the dictionary's smoothing it is still kept positive: the word exists, only as unlikely as its parts together.)"""
+    def composed_cost(self, word: str, bases: tuple[str, ...]) -> float:
+        """-log P of composing this text from dictionary words with these sounds: the cheapest way to cut it, the sum of the
+        words' costs (Dictionary.cost). inf when it cannot be composed."""
         key = (word, bases)
         hit = self._composed.get(key)
         if hit is not None:
@@ -955,11 +953,33 @@ class Engine:
                 f = max((e.freq for e in d.by_bases.get(bases[i:j], ()) if e.word == part), default=None)
                 if f is not None:
                     best[j] = min(best[j], best[i] + d.cost(f))
-        freq = 0.0 if best[n] == math.inf else max(math.exp(d.log_total - best[n]) - d.smoothing, math.exp(d.log_total - best[n]) / 2)
         if len(self._composed) > 10_000:
             self._composed.clear()
-        self._composed[key] = freq
-        return freq
+        self._composed[key] = best[n]
+        return best[n]
+
+    def composed_freq(self, word: str, bases: tuple[str, ...]) -> float:
+        """The prior of a word the dictionary lacks: as likely as composing it (composed_cost), as a frequency on the dictionary's
+        scale. 0 when it cannot be composed. A word added with this frequency changes no conversion by itself: what the user does
+        with it does. (Below the dictionary's smoothing it is still kept positive: the word exists, only as unlikely as its parts.)"""
+        cost = self.composed_cost(word, bases)
+        if cost == math.inf:
+            return 0.0
+        f = math.exp(self.dict.log_total - cost)
+        return max(f - self.dict.smoothing, f / 2)
+
+    def follow_ratio(self, prev: str, word: str) -> float:
+        """log P(word | prev) / P(word) in general text (the language model; 0 without one or without data)."""
+        return self.lm.log_ratio(prev, word) if self.lm is not None else 0.0
+
+    def has_word(self, word: str, bases: tuple[str, ...]) -> bool:
+        """The dictionary has this word with these sounds."""
+        return any(e.word == word for e in self.dict.by_bases.get(bases, ()))
+
+    def prior_cost(self, word: str, bases: tuple[str, ...]) -> float:
+        """-log P of a text before the user: the dictionary's own word, else composing it."""
+        f = max((e.freq for e in self.dict.by_bases.get(bases, ()) if e.word == word), default=None)
+        return self.dict.cost(f) if f is not None else self.composed_cost(word, bases)
 
     def _join_neighbours(self, outs: list, before: str, after: str, scorer: Scorer | None) -> None:
         """A word typed in two parts: the part already in the document plus this segment is a known word -> the segment costs

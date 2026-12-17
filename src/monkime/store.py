@@ -109,6 +109,7 @@ class UserStore:
                 m.prefixes.add(tuple(bases[:i]))
         m.term_sources = {w: set(p) for w, p in meta.get("term_sources", {}).items()}
         m.term_owned = set(meta.get("term_owned", []))
+        m.grown = {w: (tuple(ps), tuple(bs)) for w, ps, bs in meta.get("grown", [])}
         m.drop_learned_words(meta.get("auto_words", ()))
         m.topics.load(meta.get("topics", {}))
         m.en_words = set(meta.get("en_words", []))
@@ -152,6 +153,7 @@ class UserStore:
                 "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in m.words.items() for e in es],
                 "term_sources": {w: sorted(p) for w, p in m.term_sources.items()},
                 "term_owned": sorted(m.term_owned),
+                "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in m.grown.items()],
                 "topics": m.topics.dump(),
                 "en_words": sorted(m.en_words),
                 "symbol_picks": m.symbol_picks,
