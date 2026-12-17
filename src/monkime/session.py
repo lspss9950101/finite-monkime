@@ -1339,6 +1339,8 @@ class Session:
         if self.learning and self.report_sink is not None:
             self._finish_report(segs, record.text)
         online = self._learn_weights(record.text) if self.learning else None
+        # (before the user model learns this sentence, as online learning)
+        session_choice = self._session_choice(record.text) if self.learning and self.user is not None else None
         if self.learning and self.user is not None:
             self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
             self.user.observe_commit(
@@ -1346,6 +1348,7 @@ class Session:
                 retyped=self._retyped_typos(segs),
                 take_back=fix.take_back, following=fix.following,
                 wrong_last=any(r.clock == self.user.clock for r in fix.records),
+                choice=session_choice,
             )
             record.clock = self.user.clock
             record.journal = self.user.last_journal
@@ -1360,6 +1363,30 @@ class Session:
         self.context_text = (self.context_text + record.text)[-64:]
         self.adjacent = True
         return record.text
+
+    def _session_choice(self, text: str) -> tuple | None:
+        """For the session layer's weight (UserModel._observe_session): the N-best of the keys as typed, with the user model as it
+        is, and which of them was sent. Only while this session has typed words."""
+        from .learning import SESSION_NBEST
+
+        user = self.user
+        if not self.keys or not user.session_counts.sessions.get(user._session_key()):
+            return None
+        try:
+            cands = self.engine.convert(
+                self.keys, n=SESSION_NBEST, prev=self.prev_context, scorer=user, context=self.context_text,
+                before=self.context_text[-BEFORE:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+            )
+        except Exception:
+            log.exception("Session layer: decoding again failed")
+            return None
+        if any(c.rerank is not None for c in cands):  # (only the reranked ones compare: online.py)
+            cands = [c for c in cands if c.rerank is not None]
+        want = text.replace(" ", "")
+        label = next((i for i, c in enumerate(cands) if c.text.replace(" ", "") == want), -1)
+        if label < 0 or len(cands) < 2:
+            return None
+        return self.prev_context, [(c.segments, c.cost) for c in cands], label
 
     def _learn_weights(self, text: str) -> tuple | None:
         """Online learning (online.py): one step toward the committed text over the N-best of the keys, before the user model learns

@@ -3,7 +3,9 @@
 Usage (after build_bahamut_corpus.py, with the same --min-han):
     uv run python scripts/build_bahamut_sessions.py [--gap 30]
 
-Output: user_data/corpus/bahamut/users/<code>.sessions, one session number per line of <code>.tsv. The lines are rebuilt the same way as
+With --train: the forum's other users (train_users/, build_bahamut_corpus.py --train), for fitting.
+
+Output: user_data/corpus/bahamut/users/<code>.sessions (train_users/ with --train), one session number per line of <code>.tsv. The lines are rebuilt the same way as
 build_bahamut_corpus.py does, and checked against the .tsv; a user whose lines do not match gets no file.
 """
 
@@ -29,10 +31,15 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--gap", type=float, default=30.0, help="minutes without posting that end a session")
     ap.add_argument("--min-han", type=int, default=2)
+    ap.add_argument("--train", action="store_true", help="the users of train_users/ (not the evaluation's)")
     args = ap.parse_args()
 
-    manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
-    wanted = {x["user"] for x in manifest["sim"] + manifest["holdout"]}
+    folder = CORPUS / ("train_users" if args.train else "users")
+    if args.train:
+        wanted = {p.stem for p in folder.glob("*.tsv")}
+    else:
+        manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
+        wanted = {x["user"] for x in manifest["sim"] + manifest["holdout"]}
     d = Dictionary.load()
     posts: dict[str, list[tuple[str, int, int, int, str]]] = defaultdict(list)
     seen: set[tuple[int, int, int]] = set()
@@ -62,11 +69,11 @@ def main() -> None:
                     continue
                 rows.append((f"{bsn}\t{sna}\t{c}", session))
                 prev = c
-        tsv = (CORPUS / "users" / f"{user}.tsv").read_text(encoding="utf-8").splitlines()
+        tsv = (folder / f"{user}.tsv").read_text(encoding="utf-8").splitlines()
         if [r for r, _ in rows] != tsv:
             print(f"{user}: lines do not match the .tsv, skipped")
             continue
-        (CORPUS / "users" / f"{user}.sessions").write_text("".join(f"{s}\n" for _, s in rows), encoding="utf-8")
+        (folder / f"{user}.sessions").write_text("".join(f"{s}\n" for _, s in rows), encoding="utf-8")
         sizes = defaultdict(int)
         for _, s in rows:
             sizes[s] += 1

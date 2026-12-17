@@ -37,10 +37,11 @@ OPTIONS = {"declined": True, "chewing_freq": False, "wiki": False, "chars": Fals
 WIKI = ROOT / "user_data" / "eval" / "wiki_articles.tsv"  # scripts/build_wiki_articles.py
 
 
-def wiki_articles() -> dict[str, list[str]]:
-    """The long-window evaluation: each article is typed from start to end in one window (lines as the forum's: board, thread, text)."""
+def wiki_articles(fit: bool = False) -> dict[str, list[str]]:
+    """The long-window evaluation: each article is typed from start to end in one window (lines as the forum's: board, thread, text).
+    fit: the articles for fitting instead (build_wiki_articles.py --fit), not the evaluation's."""
     out: dict[str, list[str]] = {}
-    for line in WIKI.read_text(encoding="utf-8").splitlines():
+    for line in (WIKI.with_name("wiki_articles_fit.tsv") if fit else WIKI).read_text(encoding="utf-8").splitlines():
         title, text = line.split("\t", 1)
         out.setdefault(title, []).append(f"wiki\t{title}\t{text}")
     return out

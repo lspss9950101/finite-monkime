@@ -392,7 +392,7 @@ class SimOptions:
     after_extra: float = 0.0  # probability that 1-4 characters more than necessary are deleted then
     give_up: float = 0.0  # probability that the first wrong word is looked up before sending, and any other wrong candidate is taken
     agent: bool = False  # an agent has registered for the project named like the board
-    sittings: bool = False  # short-term memory sessions from users/<code>.sessions (scripts/build_bahamut_sessions.py) instead of threads
+    sittings: bool = False  # the session layer's sessions from users/<code>.sessions (scripts/build_bahamut_sessions.py) instead of threads
     online: bool = False  # learn a few engine weights per user from each commit (online.py; replaces adapt)
     overrides: tuple = ()  # for parameter sweeps: (("engine" | "rerank", field, value), ...); see --set
 
@@ -441,12 +441,15 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     seq = []
     sittings = None
     if opts.sittings and model is not None:
-        sittings = (CORPUS / "users" / f"{user}.sessions").read_text(encoding="utf-8").split()
+        path = CORPUS / "users" / f"{user}.sessions"
+        if not path.exists():  # one of the forum's other users (train_users/, for fitting)
+            path = CORPUS / "train_users" / f"{user}.sessions"
+        sittings = path.read_text(encoding="utf-8").split()
     t0 = time.perf_counter()
     for n_line, line in enumerate(lines):
         board, thread, text = line.split("	", 2)
         if sittings is not None:
-            model.stm_session = ("sitting", sittings[n_line])
+            model.sitting = ("sitting", sittings[n_line])
         try:
             units = sentence_to_units(text, d, with_tones=not opts.no_tone, separators=opts.separators,
                                       abbrev=opts.abbrev, typist=typist)
