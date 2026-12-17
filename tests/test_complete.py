@@ -62,23 +62,31 @@ def test_user_words_are_completed(engine):
 
 def test_collocations_typed_are_completed(engine):
     """What the user types together (副本 + 攻略, not a word of the dictionary) is completed, with the characters typed, once it
-    has come often enough: P = n / (n + K) above 1/2 after the fifth time (no corpus prior for it)."""
+    has come often enough: P = n / (n + K) (no corpus prior for it), calibrated, against what a wrong hint costs (hint_cost):
+    the more a wrong one costs, the more times it takes."""
     from monkime.completion import learn_chinese, zh_segments
 
-    u = UserModel()
-    u.completion.session_layer = False  # (the session layer: below)
-    s = Session(engine, u)
-    for n in range(1, 6):
-        s.reset()
-        s.type(sentence_to_keys("副本攻略", engine.dict))
-        segs = list(s.segments())
-        assert "".join(g.text for g in segs) == "副本攻略" and len(segs) == 2
-        s.commit()
-        learn_chinese(u.completion, s.zh_lexicon(), zh_segments(segs))
-        s.reset()
-        s.type(sentence_to_keys("副本", engine.dict))
-        h = s.chinese_hint()
-        assert (h is not None and h[2] == "副本攻略") == (n >= 5)
+    def first_shown(cost: float) -> int:
+        u = UserModel()
+        u.completion.session_layer = False  # (the session layer: below)
+        u.completion.hint_cost = cost
+        s = Session(engine, u)
+        for n in range(1, 9):
+            s.reset()
+            s.type(sentence_to_keys("副本", engine.dict))
+            h = s.chinese_hint()
+            if h is not None and h[2] == "副本攻略":
+                return n
+            s.reset()
+            s.type(sentence_to_keys("副本攻略", engine.dict))
+            segs = list(s.segments())
+            assert "".join(g.text for g in segs) == "副本攻略" and len(segs) == 2
+            s.commit()
+            learn_chinese(u.completion, s.zh_lexicon(), zh_segments(segs))
+        return 99
+
+    cheap, dear = first_shown(2.0), first_shown(8.0)
+    assert 1 < cheap < dear < 99  # (not before it was typed)
 
 
 def test_session_layer_of_completion(engine):
@@ -89,6 +97,7 @@ def test_session_layer_of_completion(engine):
 
     u = UserModel()
     u.completion.session_ll = [0.0] * (len(SESSION_WEIGHTS) - 1) + [5.0]  # (as if the user's evidence said: a strong layer)
+    u.completion.hint_cost = 8.0  # (three times is not enough for the user's counts alone at this cost)
     s = Session(engine, u)
 
     def hint() -> str | None:
@@ -217,8 +226,8 @@ def test_a_failing_hint_does_not_touch_the_composition(engine, monkeypatch):
 
 def test_what_came_after_a_run_is_chained(engine):
     """A phrase typed often (感謝各位的協助, longer than MAX_RUN) is completed one run after another: once 感謝各位 is typed, what
-    came after it (的協助) is offered with nothing of it typed, from the fifth time (P = n / (n + K) above 1/2, the prior all on
-    STOP). It is taken back with the commit's undo."""
+    came after it (的協助) is offered with nothing of it typed, once it came often enough (P = n / (n + K), the prior all on STOP,
+    calibrated). It is taken back with the commit's undo."""
     from monkime.completion import CHAIN, MAX_RUN, learn_chinese, reading
 
     def seg(start, syls, text):
@@ -230,11 +239,12 @@ def test_what_came_after_a_run_is_chained(engine):
     u.completion.session_layer = False  # (the user's counts alone)
     s = Session(engine, u)
     first, after = reading("ㄍㄢ ㄒㄧㄝ ㄍㄜ ㄨㄟ".split()), reading("ㄉㄜ ㄒㄧㄝ ㄓㄨ".split())
-    undos = []
-    for n in range(1, 6):
+    undos, n = [], 0
+    while u.completion.suggest_chain(first) is None:
+        n += 1
+        assert n <= 6
         undos = learn_chinese(u.completion, s.zh_lexicon(), phrase)
-        g = u.completion.suggest_chain(first)
-        assert (g is not None and g.word == after) == (n >= 5)
+    assert n > 1 and u.completion.suggest_chain(first).word == after
     assert u.completion.text_of(after) == "的協助"
     s.reset()
     s.type(sentence_to_keys("感謝各位", engine.dict))
@@ -244,5 +254,5 @@ def test_what_came_after_a_run_is_chained(engine):
     assert s.text == "感謝各位的協助"
     for undo in reversed(undos):
         undo()
-    assert u.completion.mine(CHAIN + first)[after] == pytest.approx(4)
+    assert u.completion.mine(CHAIN + first)[after] == pytest.approx(n - 1)
     assert u.completion.suggest_chain(first) is None

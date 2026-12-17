@@ -24,6 +24,7 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | update_channel | "auto" | which releases count: "auto" includes pre-releases when this version is one, "stable" releases only, "prerelease" both |
 | default_mode | "zh" | programs with no remembered mode start in Chinese ("zh") or English ("en") |
 | complete_en | true | English mode, and English / file names / function names being typed while composing in Chinese mode: when the word being typed is very likely a longer word (the English word list, project words and your English words first; learned from what you type), a hint appears next to the cursor and Tab completes it (needs the finite-monkime DLL) |
+| hint_keys | 2 | how much a wrong completion or spelling hint bothers you, in keys typed: a hint is shown when the keys it saves on average (how likely it is right, from how your hints have turned out, times how often you take a right one) outweigh this times how likely it is wrong. Higher: fewer and surer hints; lower: more |
 | complete_zh | true | the word being typed, by the syllables typed (迫不及 → 迫不及待), from the dictionary and your own words: faint text after the cursor (or a small window when Tab would change what is shown), Tab completes it (needs the finite-monkime DLL) |
 | online_weights | false | adjust a few conversion weights to how you type, from each sentence you send (how much a missing tone costs, how much typo correction to trust, how much the language models count); only offsets from the defaults are kept, in the user model, and Ctrl+Backspace takes the last step back. Replaces the in-memory typo-rate adjustment |
 | learn_history | false | learning history: each thing learned on commit (characters you picked, things you changed, typing habits, new words; whole sentences are not stored) is recorded, and the settings window can undo them one by one; kept for 30 days |
@@ -75,6 +76,7 @@ class Settings:
     spell_tab: bool = True  # a misspelled English word shows the correction, Tab replaces it (English mode, and while composing in Chinese mode)
     complete_en: bool = True  # English or identifiers typed partway: Tab completes (word list, project words, user English words; completion.py)
     complete_zh: bool = True  # Chinese: the word being typed, by reading (completion.py); Tab completes
+    hint_keys: float = 2.0  # what a wrong completion hint costs, in keys: higher, fewer and surer hints (completion.HINT_COST)
     learn_history: bool = False  # learning history (undo one by one; history.py)
     online_weights: bool = False  # per-user weights learned from each commit (online.py)
     explain_candidates: bool = False  # while picking, explain why the highlighted candidate ranks here
@@ -192,6 +194,7 @@ USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words",
     "typo_off", "fuzzy_off", "default_mode", "zh_en_space", "typo_mark", "setup_done", "check_updates", "update_channel",
+    "hint_keys",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -233,6 +236,8 @@ def _valid(key: str, value: object) -> bool:
         return value in ("system", "light", "dark")
     if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words", "setup_done", "check_updates"):
         return isinstance(value, bool)
+    if key == "hint_keys":
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0.5 <= value <= 16
     if key == "update_channel":
         from .updater import CHANNELS
 

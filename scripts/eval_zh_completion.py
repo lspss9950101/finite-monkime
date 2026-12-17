@@ -82,11 +82,13 @@ def run_user(args: tuple[str, int]) -> dict:
     first = sentences = 0  # conversion: right the first time
     model = UserModel()
     model.completion.session_layer = not OPTIONS.get("no_session")
+    if OPTIONS.get("hint_cost") is not None:
+        model.completion.hint_cost = OPTIONS["hint_cost"]
     sittings = None
     if OPTIONS.get("sittings") and not OPTIONS["wiki"]:  # sessions: sittings (build_bahamut_sessions.py)
         sittings = user_file(user).with_suffix(".sessions").read_text(encoding="utf-8").split()
     session = Session(engine, model)
-    out = {m: {"shown": 0, "right": 0, "saved": 0} for m in METHODS}
+    out = {m: {"shown": 0, "right": 0, "saved": 0, "keys": 0} for m in METHODS}
     detail: dict[str, list[int]] = {}  # new hints by kind (adds / changes what is shown) and P(right): [shown, right]
     syllables = 0
     for n_line, line in enumerate(lines):
@@ -124,9 +126,12 @@ def run_user(args: tuple[str, int]) -> dict:
                 start, _, word = h[:3]
                 u0 = unit_at.get(start)
                 right = u0 is not None and "".join(target[u0:]).startswith(word)
-                new = (right, len(word) - (typed - u0) if right else 0, (u0 + len(word)) if right else 0)
+                new = (right, len(word) - (typed - u0) if right else 0, (u0 + len(word)) if right else 0,
+                       sum(len(k) for _, k in units[typed:u0 + len(word)]) - 1 if right else 0)  # keys it saves, less the Tab
                 if not right:
                     left[(start, h[3])] = (start, h[3], h[4])
+                elif i >= skip["new"]:  # the simulated user takes a right hint (Tab): P(Tab | right), calibration
+                    model.completion.shown(h[4], True, h[4])
                 p = h[5]
                 kind = "adds" if word.startswith(h[1]) else "changes"
                 n_typed = h[3].count(" ")
@@ -144,6 +149,7 @@ def run_user(args: tuple[str, int]) -> dict:
                 if hint[0]:
                     out[m]["right"] += 1
                     out[m]["saved"] += hint[1]
+                    out[m]["keys"] += hint[3]
                     skip[m] = hint[2]
         # typed again, fixed and committed as simulate.py does ...
         session.reset()
@@ -155,7 +161,8 @@ def run_user(args: tuple[str, int]) -> dict:
             learn_chinese(model.completion, engine.zh_words, zh_segments(session.last_commit.segments),
                           left.values() if OPTIONS["declined"] else ())
     return {"user": user, "syllables": syllables, "detail": detail, "first": first, "sentences": sentences,
-            "session_ll": list(model.completion.session_ll), "session_w": model.completion.weight(), **out}
+            "session_ll": list(model.completion.session_ll), "session_w": model.completion.weight(),
+            "calib": getattr(model.completion, "calib", {}), **out}
 
 
 def _init(options: dict) -> None:
@@ -193,10 +200,12 @@ def main() -> None:
     ap.add_argument("--mix", choices=["eval", "fit"], help="Wikipedia articles typed in turns, MIX_ARTICLES per user, a session "
                     "per article (mixed_articles): the evaluation's or the ones for fitting")
     ap.add_argument("--no-session", action="store_true", help="without the completion's session layer")
+    ap.add_argument("--hint-cost", type=float, help="what a wrong hint costs, in keys (the setting hint_keys)")
+    ap.add_argument("--calib-out", type=Path, help="write each user's hint calibration counts here (fit_hint_calibration.py)")
     ap.add_argument("--session-ll", type=Path, help="write each user's completion session_ll here (fit_session_layer.py --prior)")
     args = ap.parse_args()
     OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki, chars=args.chars,
-                   sittings=args.sittings, no_session=args.no_session, mix=args.mix, one_session=args.one_session)
+                   sittings=args.sittings, no_session=args.no_session, mix=args.mix, hint_cost=args.hint_cost, one_session=args.one_session)
     if args.mix:
         users = list(mixed_articles(args.mix == "fit"))[: args.users]
     elif args.wiki:
@@ -206,14 +215,15 @@ def main() -> None:
     else:
         manifest = json.loads((simulate.CORPUS / "manifest.json").read_text(encoding="utf-8"))
         users = [x["user"] for x in sorted(manifest["sim"], key=lambda x: -x["chunks"])][: args.users]
-    total = {m: {"shown": 0, "right": 0, "saved": 0} for m in METHODS}
+    total = {m: {"shown": 0, "right": 0, "saved": 0, "keys": 0} for m in METHODS}
     syllables = first = sentences = 0
     detail: dict[str, list[int]] = {}
-    lls, ws = {}, []
+    lls, ws, calibs = {}, [], {}
     with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(dict(OPTIONS),)) as ex:
         for fut in as_completed([ex.submit(run_user, (u, args.per_user)) for u in users]):
             r = fut.result()
             lls[r["user"]] = r["session_ll"]
+            calibs[r["user"]] = r["calib"]
             ws.append(r["session_w"])
             syllables += r["syllables"]
             first += r["first"]
@@ -230,12 +240,15 @@ def main() -> None:
           f"completion session weight median {sorted(ws)[len(ws) // 2]:.2g}")
     if args.session_ll:
         args.session_ll.write_text(json.dumps(lls, indent=1), encoding="utf-8")
+    if args.calib_out:
+        args.calib_out.write_text(json.dumps(calibs, indent=1), encoding="utf-8")
     print(f"{'':6}{'shown':>8}{'right':>8}{'right%':>8}{'wrong/100':>11}{'saved/100':>11}")
     for m in METHODS:
         t = total[m]
         wrong = t["shown"] - t["right"]
         print(f"{m:6}{t['shown']:8}{t['right']:8}{100 * t['right'] / max(t['shown'], 1):7.1f}%"
-              f"{100 * wrong / max(syllables, 1):11.2f}{100 * t['saved'] / max(syllables, 1):11.2f}")
+              f"{100 * wrong / max(syllables, 1):11.2f}{100 * t['saved'] / max(syllables, 1):11.2f}"
+              f"  keys saved/100 {100 * t['keys'] / max(syllables, 1):.2f}")
     print("new, each hint as it is shown (also after a wrong one):")
     for k in sorted(detail):
         a, b = detail[k]

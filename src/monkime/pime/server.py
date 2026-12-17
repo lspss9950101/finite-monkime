@@ -328,6 +328,7 @@ class Server:
         self.shared.engine.set_typo_options(s.typo_off, s.fuzzy_off)
         self.shared.user.history_on = s.learn_history  # learning history (history.py)
         self.shared.user.spacing_mode = s.zh_en_space  # spaces at Chinese-English boundaries (spacing.py)
+        self.shared.user.completion.hint_cost = float(s.hint_keys)  # what a wrong hint costs (completion.py)
         engine, online = self.shared.engine, self.shared.user.online
         if self.updater is not None:
             self.updater.channel = s.update_channel
