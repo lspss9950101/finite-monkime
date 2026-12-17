@@ -12,6 +12,7 @@ The lattice uses keystroke positions as nodes (0..len(keys)); edges are:
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 from collections import defaultdict
@@ -187,6 +188,7 @@ class Engine:
         reranker: object | None = None,
     ):
         self.dict = dictionary
+        self._composed: dict[tuple[str, tuple[str, ...]], float] = {}  # composed_freq cache
         self.lm = lm  # general language model (lm.BigramLM), adds or subtracts on top of the user model
         self.reranker = reranker  # candidate reranking (rerank.Reranker), reorders the top whole-sentence candidates by context
         self.english = english if english is not None else EnglishLexicon({})
@@ -212,9 +214,6 @@ class Engine:
 
         self.en_words = Lexicon.from_english(self.english, self.speller)  # English completion and correction (completion.py)
         self.zh_words = Lexicon.from_dictionary(dictionary)  # Chinese completion by reading (completion.py; about 0.1 s)
-        from .complete import Phrases
-
-        self.phrases = Phrases.load()  # common short phrases (completion)
         # Cache: when the same keystrokes are decoded again (correction, candidate lookup), the lattice is not rebuilt. Cleared when the keystrokes change;
         # keyed by the user model's version, so it is invalidated automatically after learning
         self._memo_keys: str | None = None
@@ -648,6 +647,21 @@ class Engine:
         word = keys[i:pos]
         return len(word) >= 2 and self._en_cost(word.lower()) < self.config.en_oov_base
 
+    def own_edges(self, keys: str, scorer: Scorer | None) -> list[list[Segment]]:
+        """Strings the user has kept as typed (UserModel.typed_runs: uni/bi), wherever the keys spell them: an edge priced as an
+        English word not in the list (the prior), which the user's counts then make cheap (UserModel._gain), as their words."""
+        out: list[list[Segment]] = [[] for _ in range(len(keys))]
+        runs = getattr(scorer, "typed_runs", None)
+        if runs is None:
+            return out
+        cfg = self.config
+        for w in runs():
+            i = keys.find(w)
+            while i >= 0:
+                out[i].append(Segment(i, i + len(w), w, "en", (), self._en_cost(w) + cfg.en_penalty))
+                i = keys.find(w, i + 1)
+        return out
+
     def _extra_edges(self, keys: str, pos: int) -> list[Segment]:
         ch = keys[pos]
         if ch in FULL_PUNCT:  # full-width or half-width, decided by the preceding text (_smart_punct)
@@ -719,6 +733,7 @@ class Engine:
         segs += [s for s in self.english_edges(keys)[start]]
         segs += self.abbrev_edges(keys, cap=None, extra=scorer)[start]
         segs += self.code_edges(keys)[start]
+        segs += self.own_edges(keys, scorer)[start]
         segs += self._extra_edges(keys, start)
         if end is not None:
             segs = [s for s in segs if s.end == end]
@@ -937,18 +952,73 @@ class Engine:
         freq = self.dict.word_freq.get(word)
         return None if freq is None else self.dict.cost(freq)
 
+    def composed_cost(self, word: str, bases: tuple[str, ...]) -> float:
+        """-log P of composing this text from dictionary words with these sounds: the cheapest way to cut it, the sum of the
+        words' costs (Dictionary.cost). inf when it cannot be composed."""
+        key = (word, bases)
+        hit = self._composed.get(key)
+        if hit is not None:
+            return hit
+        d, n = self.dict, len(word)
+        best = [0.0] + [math.inf] * n
+        for i in range(n):
+            if best[i] == math.inf:
+                continue
+            for j in range(i + 1, n + 1):
+                part = word[i:j]
+                f = max((e.freq for e in d.by_bases.get(bases[i:j], ()) if e.word == part), default=None)
+                if f is not None:
+                    best[j] = min(best[j], best[i] + d.cost(f))
+        if len(self._composed) > 10_000:
+            self._composed.clear()
+        self._composed[key] = best[n]
+        return best[n]
+
+    def candidates(self) -> dict[tuple[str, tuple[str, ...]], tuple[float, str]]:
+        """Candidate words grown from everyday text (dictionary.load_candidates): (word, sounds) -> (-log P as a dictionary word of
+        their frequency, first unit). Loaded once."""
+        cached = getattr(self, "_candidates", None)
+        if cached is None:
+            from .dictionary import load_candidates
+
+            cached = self._candidates = {k: (self.dict.cost(f), first) for k, (f, _, first) in load_candidates().items()}
+        return cached
+
+    def composed_freq(self, word: str, bases: tuple[str, ...]) -> float:
+        """The prior of a word the dictionary lacks: as likely as composing it (composed_cost), as a frequency on the dictionary's
+        scale. 0 when it cannot be composed. A word added with this frequency changes no conversion by itself: what the user does
+        with it does. (Below the dictionary's smoothing it is still kept positive: the word exists, only as unlikely as its parts.)"""
+        cost = self.composed_cost(word, bases)
+        if cost == math.inf:
+            return 0.0
+        f = math.exp(self.dict.log_total - cost)
+        return max(f - self.dict.smoothing, f / 2)
+
+    def follow_ratio(self, prev: str, word: str) -> float:
+        """log P(word | prev) / P(word) in general text (the language model; 0 without one or without data)."""
+        return self.lm.log_ratio(prev, word) if self.lm is not None else 0.0
+
+    def has_word(self, word: str, bases: tuple[str, ...]) -> bool:
+        """The dictionary has this word with these sounds."""
+        return any(e.word == word for e in self.dict.by_bases.get(bases, ()))
+
+    def prior_cost(self, word: str, bases: tuple[str, ...]) -> float:
+        """-log P of a text before the user: the dictionary's own word, else composing it."""
+        f = max((e.freq for e in self.dict.by_bases.get(bases, ()) if e.word == word), default=None)
+        return self.dict.cost(f) if f is not None else self.composed_cost(word, bases)
+
     def _join_neighbours(self, outs: list, before: str, after: str, scorer: Scorer | None) -> None:
         """A word typed in two parts: the part already in the document plus this segment is a known word -> the segment costs
         join_weight of what one word saves over two. Measured on cut sentences: docs/learning.md, 「接上前後文」."""
         if not before and not after:
             return
         freq = self.dict.word_freq
-        mine = {e.word for es in getattr(scorer, "words", {}).values() for e in es}
+        mine = {e.word: e.freq for es in getattr(scorer, "words", {}).values() for e in es}
 
         def gain(a: str, b: str) -> float:
             f = freq.get(a + b)
-            if f is None and a + b in mine:
-                f = scorer.config.phrase_word_freq  # type: ignore[union-attr]
+            if f is None:
+                f = mine.get(a + b)
             if f is None or a not in freq or b not in freq:
                 return 0.0
             return max(0.0, self.dict.cost(freq[a]) + self.dict.cost(freq[b]) - self.dict.cost(f))
@@ -1029,6 +1099,7 @@ class Engine:
         en_edges = self.english_edges(keys)
         ab_edges = self.abbrev_edges(keys, extra=scorer)
         code_edges = self.code_edges(keys)
+        own_edges = self.own_edges(keys, scorer)
         beam = max(self.config.beam, n)
         size = len(keys)
 
@@ -1059,7 +1130,7 @@ class Engine:
                 continue
             if pos in forced:
                 c = forced[pos]
-                pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
+                pool = (*uncapped[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *own_edges[pos], *self._extra_edges(keys, pos))
                 out = [s for s in pool if s.end == c.end and (c.text is None or s.text == c.text)]
                 if not out or (c.text is not None and all(s.kind != "zh" for s in out)):
                     # Single-character corrections (only shown in the candidate list): if picked, or the segment is changed to just its length
@@ -1075,7 +1146,7 @@ class Engine:
                 if not out:  # no word at all for this span (should not happen): output the keys as typed so the whole sentence can still be converted
                     out = [Segment(c.start, c.end, keys[c.start : c.end], "raw", (), self.config.raw_cost)]
             else:
-                out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *self._extra_edges(keys, pos))
+                out = [s for s in (*edges[pos], *en_edges[pos], *ab_edges[pos], *code_edges[pos], *own_edges[pos], *self._extra_edges(keys, pos))
                        if not any(c.start < s.end < c.end for c in constraints)
                        and not any(s.start < c.start < s.end for c in constraints)
                        and not any(s.start < p < s.end for p in cuts)]

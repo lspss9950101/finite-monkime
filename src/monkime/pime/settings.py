@@ -24,7 +24,7 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | update_channel | "auto" | which releases count: "auto" includes pre-releases when this version is one, "stable" releases only, "prerelease" both |
 | default_mode | "zh" | programs with no remembered mode start in Chinese ("zh") or English ("en") |
 | complete_en | true | English mode, and English / file names / function names being typed while composing in Chinese mode: when the word being typed is very likely a longer word (the English word list, project words and your English words first; learned from what you type), a hint appears next to the cursor and Tab completes it (needs the finite-monkime DLL) |
-| complete_zh | true | a phrase you have typed yourself 3 or more times, and that almost always continues this way (天賦 → 天賦樹): hint next to the cursor, Tab completes it (needs the finite-monkime DLL) |
+| complete_zh | true | the word being typed, by the syllables typed (迫不及 → 迫不及待), from the dictionary and your own words: faint text after the cursor (or a small window when Tab would change what is shown), Tab completes it (needs the finite-monkime DLL) |
 | online_weights | false | adjust a few conversion weights to how you type, from each sentence you send (how much a missing tone costs, how much typo correction to trust, how much the language models count); only offsets from the defaults are kept, in the user model, and Ctrl+Backspace takes the last step back. Replaces the in-memory typo-rate adjustment |
 | learn_history | false | learning history: each thing learned on commit (characters you picked, things you changed, typing habits, new words; whole sentences are not stored) is recorded, and the settings window can undo them one by one; kept for 30 days |
 | explain_candidates | false | while picking, explain next to the candidate window why the highlighted candidate ranks here (how often you typed it, what usually follows the preceding word, typing habits) (needs the finite-monkime DLL) |
@@ -74,7 +74,7 @@ class Settings:
     spell_candidates: bool = True  # Bopomofo mode: misspelled English, the candidate list shows the correction
     spell_tab: bool = True  # a misspelled English word shows the correction, Tab replaces it (English mode, and while composing in Chinese mode)
     complete_en: bool = True  # English or identifiers typed partway: Tab completes (word list, project words, user English words; completion.py)
-    complete_zh: bool = True  # Chinese: phrases the user often continues this way; Tab completes
+    complete_zh: bool = True  # Chinese: the word being typed, by reading (completion.py); Tab completes
     learn_history: bool = False  # learning history (undo one by one; history.py)
     online_weights: bool = False  # per-user weights learned from each commit (online.py)
     explain_candidates: bool = False  # while picking, explain why the highlighted candidate ranks here

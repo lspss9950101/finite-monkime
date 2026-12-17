@@ -279,10 +279,10 @@ class Api:
         limit = max(1, min(int(limit), 5000))
 
         def source(w: str) -> str:
-            return "project" if w in u.term_owned else "auto" if w in u.auto_words else "en" if w.isascii() else "mine"
+            return "project" if w in u.term_owned else "auto" if w in u.grown else "en" if w.isascii() else "mine"
 
         user_words = [
-            {"word": e.word, "reading": list(bases), "auto": e.word in u.auto_words, "freq": e.freq, "source": source(e.word)}
+            {"word": e.word, "reading": list(bases), "auto": e.word in u.grown, "freq": e.freq, "source": source(e.word)}
             for bases, entries in u.words.items() for e in entries if query in e.word
         ]
         owned = {w.lower() for w in u.term_owned if w.isascii()}
@@ -327,7 +327,7 @@ class Api:
         if is_english_word(word):
             u.add_en_word(word)
         else:
-            u.add_word(word, tuple(reading), explicit=True)
+            u.add_own_word(word, tuple(reading))
         u.claim(word)  # a project word the user added themselves: valid everywhere
         if not u.has_word(word):
             raise ApiError("讀音無法解析")
@@ -546,7 +546,7 @@ class Api:
             new = load_file(p)
         except Exception as e:
             raise ApiError(f"讀不了 {p.name}：{e}") from None
-        if not all(isinstance(w, str) for w in (*new.en_words, *new.auto_words, *new.term_owned)):
+        if not all(isinstance(w, str) for w in (*new.en_words, *new.term_owned)):
             raise ApiError(f"{p.name} 的內容不對，沒有匯入")  # before anything is replaced
         snap = self._snapshot("import")
         self._replace_user(new)

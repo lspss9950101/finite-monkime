@@ -1,8 +1,9 @@
 """Chinese completion on the forum corpus (evaluation only): how often a hint is shown, how often it is right, and how many syllables
-accepting the right ones would save. Old (complete.py: collocations the user has typed) against new (completion.py: the word being
-typed, by reading) and both as the input method uses them (new first).
+accepting the right ones would save (completion.py: the word being typed, by reading, over the dictionary and the user's words).
+Until 2026-12-17 it also measured the old completion (collocations the user had typed, complete.py) next to it.
 
     uv run --extra rerank python scripts/eval_zh_completion.py --users 14 --per-user 300 --jobs 14
+    uv run --extra rerank python scripts/eval_zh_completion.py --wiki --users 28 --per-user 300 --jobs 14   (long windows)
 
 Each sentence is typed one syllable at a time; after each one the hints are looked at. A hint is right when the sentence goes on
 with it from where it starts. The simulated user accepts a right hint at once (Tab) and sees no more hints until the word is
@@ -22,19 +23,39 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from monkime import simulate  # noqa: E402
-from monkime.bopomofo import parse_syllable  # noqa: E402
-from monkime.completion import reading  # noqa: E402
+from monkime.completion import Lexicon, learn_chinese, zh_segments  # noqa: E402
 from monkime.learning import UserModel  # noqa: E402
-from monkime.reverse import ReverseLookupError, _TOKEN, sentence_to_units, sentence_to_words  # noqa: E402
+from monkime.reverse import ReverseLookupError, sentence_to_units  # noqa: E402
 from monkime.session import Session  # noqa: E402
 
-METHODS = ("old", "new", "both")
+METHODS = ("new",)  # (the old completion, collocations the user had typed, was folded into this one on 2026-12-17)
+
+
+OPTIONS = {"declined": True, "chewing_freq": False, "wiki": False, "chars": False}
+
+
+WIKI = ROOT / "user_data" / "eval" / "wiki_articles.tsv"  # scripts/build_wiki_articles.py
+
+
+def wiki_articles() -> dict[str, list[str]]:
+    """The long-window evaluation: each article is typed from start to end in one window (lines as the forum's: board, thread, text)."""
+    out: dict[str, list[str]] = {}
+    for line in WIKI.read_text(encoding="utf-8").splitlines():
+        title, text = line.split("\t", 1)
+        out.setdefault(title, []).append(f"wiki\t{title}\t{text}")
+    return out
 
 
 def run_user(args: tuple[str, int]) -> dict:
     user, per_user = args
     engine, d = simulate._WORKER
-    lines = (simulate.CORPUS / "users" / f"{user}.tsv").read_text(encoding="utf-8").splitlines()[:per_user]
+    if OPTIONS["chewing_freq"]:  # the word list as before: libchewing's frequencies
+        engine.zh_words = Lexicon.from_dictionary(d, counts={})
+    if OPTIONS["wiki"]:
+        lines = wiki_articles()[user][:per_user]
+    else:
+        lines = user_file(user).read_text(encoding="utf-8").splitlines()[:per_user]
+    first = sentences = 0  # conversion: right the first time
     model = UserModel()
     session = Session(engine, model)
     out = {m: {"shown": 0, "right": 0, "saved": 0} for m in METHODS}
@@ -57,6 +78,7 @@ def run_user(args: tuple[str, int]) -> dict:
             k += len(keys)
         target = [t for t, _ in units]
         skip = {m: -1 for m in METHODS}
+        left: dict[tuple[int, str], tuple[int, str, str]] = {}  # hints shown and not taken (wrong ones)
         for i, (t, keys) in enumerate(units):
             for ch in keys:
                 session.type(ch)
@@ -64,24 +86,26 @@ def run_user(args: tuple[str, int]) -> dict:
                 continue
             syllables += 1
             typed = i + 1
-            new = old = None
+            new = None
             h = session.chinese_hint()
             if h is not None:
                 start, _, word = h[:3]
                 u0 = unit_at.get(start)
                 right = u0 is not None and "".join(target[u0:]).startswith(word)
                 new = (right, len(word) - (typed - u0) if right else 0, (u0 + len(word)) if right else 0)
+                if not right:
+                    left[(start, h[3])] = (start, h[3], h[4])
                 p = h[5]
                 kind = "adds" if word.startswith(h[1]) else "changes"
-                for key in (kind, f"p>={min(int(p * 10), 9) / 10:.1f}", f"{kind} p>={min(int(p * 10), 9) / 10:.1f}"):
+                n_typed = h[3].count(" ")
+                n_rest = h[4].count(" ") - n_typed
+                for key in (kind, f"p>={min(int(p * 10), 9) / 10:.1f}", f"{kind} p>={min(int(p * 10), 9) / 10:.1f}",
+                            f"typed {min(n_typed, 5)}", f"typed {min(n_typed, 5)} rest {min(n_rest, 4)}",
+                            f"typed {min(n_typed, 5)} rest {min(n_rest, 4)} p>={min(int(p * 10), 9) / 10:.1f}"):
                     c = detail.setdefault(key, [0, 0])
                     c[0] += 1
                     c[1] += right
-            extra = session.completion(en=False, zh=True)
-            if extra:
-                right = "".join(target[typed:]).startswith(extra)
-                old = (right, len(extra) if right else 0, typed + len(extra))
-            for m, hint in (("old", old), ("new", new), ("both", new or old)):
+            for m, hint in (("new", new),):
                 if hint is None or i < skip[m]:
                     continue
                 out[m]["shown"] += 1
@@ -89,17 +113,34 @@ def run_user(args: tuple[str, int]) -> dict:
                     out[m]["right"] += 1
                     out[m]["saved"] += hint[1]
                     skip[m] = hint[2]
-        # typed again, fixed and committed as simulate.py does (the old completion learns from the commit) ...
+        # typed again, fixed and committed as simulate.py does ...
         session.reset()
-        simulate.simulate_sentence(session, text, units)
-        # ... and the words learned by reading, as pime/service.py does after a commit
-        for tok in _TOKEN.findall(text):
-            if tok == " " or tok.isascii():
-                continue
-            for word, syls in sentence_to_words(tok, d):
-                if len(syls) >= 2:
-                    model.completion.observe_word(engine.zh_words, reading(b for b, _ in syls))
-    return {"user": user, "syllables": syllables, "detail": detail, **out}
+        res = simulate.simulate_sentence(session, text, units, chars=OPTIONS["chars"])
+        sentences += 1
+        first += res.first_correct
+        # ... and the completion learns from what was committed, as pime/service.py does
+        if session.last_commit is not None:
+            learn_chinese(model.completion, engine.zh_words, zh_segments(session.last_commit.segments),
+                          left.values() if OPTIONS["declined"] else ())
+    return {"user": user, "syllables": syllables, "detail": detail, "first": first, "sentences": sentences, **out}
+
+
+def _init(options: dict) -> None:
+    OPTIONS.update(options)
+    simulate._worker_init()
+
+
+def user_file(user: str) -> Path:
+    """A user's sentences: an evaluation user's (users/) or another's (train_users/)."""
+    path = simulate.CORPUS / "users" / f"{user}.tsv"
+    return path if path.exists() else simulate.CORPUS / "train_users" / f"{user}.tsv"
+
+
+def train_users() -> list[str]:
+    """The forum's users that are not the evaluation's (for fitting parameters; scripts/build_bahamut_corpus.py --train),
+    most text first."""
+    files = list((simulate.CORPUS / "train_users").glob("*.tsv"))
+    return [f.stem for f in sorted(files, key=lambda f: -f.stat().st_size)]
 
 
 def main() -> None:
@@ -108,16 +149,30 @@ def main() -> None:
     ap.add_argument("--per-user", type=int, default=300)
     ap.add_argument("--jobs", type=int, default=14)
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--wiki", action="store_true", help="Wikipedia articles, each one long window (build_wiki_articles.py); "
+                    "--users is then the number of articles, --per-user the most sentences of each")
+    ap.add_argument("--no-declined", action="store_true", help="do not learn from hints left alone (as before)")
+    ap.add_argument("--chewing-freq", action="store_true", help="the word list with libchewing's frequencies (as before)")
+    ap.add_argument("--chars", action="store_true", help="the simulated user fixes one character at a time (simulate_sentence chars)")
+    ap.add_argument("--train", action="store_true", help="the forum's other users, not the evaluation's (for fitting)")
     args = ap.parse_args()
-    manifest = json.loads((simulate.CORPUS / "manifest.json").read_text(encoding="utf-8"))
-    users = [x["user"] for x in sorted(manifest["sim"], key=lambda x: -x["chunks"])][: args.users]
+    OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki, chars=args.chars)
+    if args.wiki:
+        users = list(wiki_articles())[: args.users]
+    elif args.train:
+        users = train_users()[: args.users]
+    else:
+        manifest = json.loads((simulate.CORPUS / "manifest.json").read_text(encoding="utf-8"))
+        users = [x["user"] for x in sorted(manifest["sim"], key=lambda x: -x["chunks"])][: args.users]
     total = {m: {"shown": 0, "right": 0, "saved": 0} for m in METHODS}
-    syllables = 0
+    syllables = first = sentences = 0
     detail: dict[str, list[int]] = {}
-    with ProcessPoolExecutor(args.jobs, initializer=simulate._worker_init) as ex:
+    with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(dict(OPTIONS),)) as ex:
         for fut in as_completed([ex.submit(run_user, (u, args.per_user)) for u in users]):
             r = fut.result()
             syllables += r["syllables"]
+            first += r["first"]
+            sentences += r["sentences"]
             for k, (a, b) in r["detail"].items():
                 c = detail.setdefault(k, [0, 0])
                 c[0] += a
@@ -125,7 +180,8 @@ def main() -> None:
             for m in METHODS:
                 for k in total[m]:
                     total[m][k] += r[m][k]
-    print(f"{len(users)} users, {syllables} syllables")
+    print(f"{len(users)} {'articles' if args.wiki else 'users'}, {sentences} sentences, {syllables} syllables; "
+          f"conversion right the first time {100 * first / max(sentences, 1):.1f}%")
     print(f"{'':6}{'shown':>8}{'right':>8}{'right%':>8}{'wrong/100':>11}{'saved/100':>11}")
     for m in METHODS:
         t = total[m]
@@ -137,7 +193,8 @@ def main() -> None:
         a, b = detail[k]
         print(f"  {k:16}{a:7}{100 * b / max(a, 1):7.1f}%")
     if args.json:
-        args.json.write_text(json.dumps({"syllables": syllables, **total}, ensure_ascii=False, indent=1), encoding="utf-8")
+        args.json.write_text(json.dumps({"syllables": syllables, "first": first, "sentences": sentences, **total},
+                                        ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

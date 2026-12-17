@@ -1,5 +1,5 @@
 from monkime import Dictionary, Engine, EnglishLexicon
-from monkime.complete import complete_en, complete_zh, edit_distance, en_prefix, prefer_completion
+from monkime.completion import en_prefix
 from monkime.learning import UserModel
 from monkime.pime.keys import VK_TAB
 from monkime.pime.service import MonkimeService
@@ -13,70 +13,17 @@ from test_pime import char_ev, ev, press, type_keys
 
 @pytest.fixture(scope="module")
 def engine() -> Engine:
-    return Engine(Dictionary.load(), EnglishLexicon.load())
+    # without the candidates grown from everyday text (corpus_words.tsv): these tests learn words the dictionary lacks (改完, 副本攻略)
+    # from the user's typing alone
+    e = Engine(Dictionary.load(corpus_words=None), EnglishLexicon.load())
+    e._candidates = {}
+    return e
 
 
 def test_en_prefix():
     assert en_prefix("src/monkime/eng") == "eng"  # path: take the last segment
     assert en_prefix("看 set_pro") == "set_pro"
     assert en_prefix("中文") == ""
-
-
-def test_complete_en_nearest():
-    words = {"set_project_words", "set_projects", "engine", "composing", "composer"}
-    assert complete_en("set_pro", words) == "set_projects"  # the shortest (completes the fewest characters)
-    assert complete_en("set_project_w", words) == "set_project_words"
-    assert complete_en("compos", words) == "composer"  # composer is shorter than composing
-    assert complete_en("compos", {"composer", "composed"}) is None  # two equally short ones
-    assert complete_en("eng", words) == "engine"
-    assert complete_en("eng", words | {"eng"}) is None  # typed exactly a remembered word
-    assert complete_en("en", words) is None  # too short
-    assert complete_en("engin", words) is None  # one letter more is not worth it
-    assert complete_en("Eng", {"engine", "Engine"}) == "Engine"  # the same word in different case counts as one
-
-
-def test_completion_vs_fix_nearest():
-    assert edit_distance("compos", "compose") == 1 and edit_distance("Teh", "the") == 2
-    assert not prefer_completion("compos", "composing", "compose")  # 3 > 1
-    assert prefer_completion("bop", "bopomofo", None)
-    assert prefer_completion("candidat", "candidate", "candidate")  # equally close: a remembered word
-    assert not prefer_completion("teh", None, "the")
-
-
-def test_complete_zh_thresholds():
-    nxt = {"天賦": [("樹", 5.0)], "樹": [("系統", 4.0), ("木", 0.5)], "系統": []}
-    assert complete_zh("天賦", lambda w: nxt.get(w, [])) == "樹系統"  # can continue several times in a row
-    assert complete_zh("天賦", lambda w: [("樹", 5.0)] if w == "天賦" else []) is None  # completing only one character is not worth it
-    assert complete_zh("吃", lambda w: [("舊的", 5.0)]) is None  # what follows a single character is too varied
-    assert complete_zh("天賦", lambda w: [("樹木", 2.0)]) is None  # not enough counts
-    assert complete_zh("天賦", lambda w: [("樹木", 5.0), ("點數", 3.0)]) is None  # not one-sided enough
-    assert complete_zh("hello", lambda w: [("樹木", 5.0)]) is None
-
-
-def test_session_zh_completion_types_keys(engine):
-    u = UserModel()
-    s = Session(engine, u)
-    for _ in range(3):
-        s.type(sentence_to_keys("天賦系統", engine.dict))
-        s.commit()
-    s.type(sentence_to_keys("天賦", engine.dict))
-    assert s.completion() == "系統"
-    assert s.completion(zh=False) is None
-    s.apply_completion("系統")
-    assert s.text == "天賦系統" and s.keys == sentence_to_keys("天賦系統", engine.dict)
-
-
-def test_session_en_completion(engine):
-    engine.set_project_words(["set_project_words"])
-    try:
-        s = Session(engine, UserModel())
-        s.type("set_pro")
-        assert s.completion() == "ject_words"
-        assert s.completion(en=False) is None
-        s.apply_completion("ject_words")
-        assert s.text == "set_project_words"
-    finally:
-        engine.set_project_words([])
 
 
 def test_service_tab_accepts_completion(engine):
@@ -95,22 +42,42 @@ def test_service_tab_accepts_completion(engine):
         engine.set_project_words([])
 
 
-def test_complete_zh_two_words_before():
-    two = {("我", "覺得"): [("應該", 4.0), ("", 0.5)], ("他", "覺得"): [("", 5.0)]}
-    one = {"覺得": [("很好", 5.0)]}
-    f = lambda before: complete_zh("覺得", lambda w: one.get(w, []), before, lambda a, b: two.get((a, b), []))  # noqa: E731
-    assert f("我") == "應該"
-    assert f("他") is None  # usually ends here
-    assert f("你") == "很好"  # nothing known after these two: the last word alone
+def test_user_words_are_completed(engine):
+    """One word list for completion as for conversion: a word the user added is in it, by its reading. (Its prior is what
+    composing it costs, so it is offered once the user types it: test_collocations_typed_are_completed.)"""
+    from monkime.bopomofo import parse_syllable
+
+    u = UserModel()
+    s = Session(engine, u)
+    word, rd = "猴子輸入法", ("ㄏㄡˊ", "ㄗ˙", "ㄕㄨ", "ㄖㄨˋ", "ㄈㄚˇ")
+    assert not any(e.word == word for es in engine.dict.by_bases.values() for e in es)
+    s.type(sentence_to_keys("猴子輸入", engine.dict))
+    h = s.chinese_hint()
+    assert h is None or h[2] != word
+    assert u.add_own_word(word, rd)
+    assert s.zh_lexicon() is s.zh_lexicon()  # built again only when the user's words change
+    bases = tuple(parse_syllable(r)[0] for r in rd)
+    assert s.zh_lexicon().p("".join(b + " " for b in bases)) > 0 and engine.zh_words.p("".join(b + " " for b in bases)) == 0
 
 
-def test_common_phrases_need_everyone_or_the_user():
-    from monkime.complete import Phrases
+def test_collocations_typed_are_completed(engine):
+    """What the user types together (副本 + 攻略, not a word of the dictionary) is completed, with the characters typed, once it
+    has come often enough: P = n / (n + K) above 1/2 after the fifth time (no corpus prior for it)."""
+    from monkime.completion import learn_chinese, zh_segments
 
-    p = Phrases([("冷卻", "時間", 0.9), ("想請問", "一下", 0.5)])
-    assert complete_zh("冷卻", lambda w: [], common=p) == "時間"
-    assert complete_zh("請問", lambda w: [], "想", common=p) is None
-    assert complete_zh("請問", lambda w: [("一下", 1.0)], "想", common=p) == "一下"
+    u = UserModel()
+    s = Session(engine, u)
+    for n in range(1, 6):
+        s.reset()
+        s.type(sentence_to_keys("副本攻略", engine.dict))
+        segs = list(s.segments())
+        assert "".join(g.text for g in segs) == "副本攻略" and len(segs) == 2
+        s.commit()
+        learn_chinese(u.completion, s.zh_lexicon(), zh_segments(segs))
+        s.reset()
+        s.type(sentence_to_keys("副本", engine.dict))
+        h = s.chinese_hint()
+        assert (h is not None and h[2] == "副本攻略") == (n >= 5)
 
 
 def test_phrase_table_learned_undone_and_forgotten(engine):
@@ -196,6 +163,38 @@ def test_completion_and_fix_at_the_same_time(engine):
 
 def test_a_failing_hint_does_not_touch_the_composition(engine, monkeypatch):
     svc = service(engine)
-    monkeypatch.setattr(svc.s, "completion", lambda **kw: 1 / 0)
+    monkeypatch.setattr(svc.s, "chinese_hint", lambda: 1 / 0)
     type_keys(svc, "su3cl3")
     assert svc.s.text == "你好" and svc.spell.shown == ""
+
+
+def test_what_came_after_a_run_is_chained(engine):
+    """A phrase typed often (感謝各位的協助, longer than MAX_RUN) is completed one run after another: once 感謝各位 is typed, what
+    came after it (的協助) is offered with nothing of it typed, from the fifth time (P = n / (n + K) above 1/2, the prior all on
+    STOP). It is taken back with the commit's undo."""
+    from monkime.completion import CHAIN, MAX_RUN, learn_chinese, reading
+
+    def seg(start, syls, text):
+        return (start, syls.split(), text)
+
+    phrase = [seg(0, "ㄍㄢ ㄒㄧㄝ", "感謝"), seg(4, "ㄍㄜ ㄨㄟ", "各位"), seg(8, "ㄉㄜ", "的"), seg(10, "ㄒㄧㄝ ㄓㄨ", "協助")]
+    assert sum(len(p[1]) for p in phrase) > MAX_RUN
+    u = UserModel()
+    s = Session(engine, u)
+    first, after = reading("ㄍㄢ ㄒㄧㄝ ㄍㄜ ㄨㄟ".split()), reading("ㄉㄜ ㄒㄧㄝ ㄓㄨ".split())
+    undos = []
+    for n in range(1, 6):
+        undos = learn_chinese(u.completion, s.zh_lexicon(), phrase)
+        g = u.completion.suggest_chain(first)
+        assert (g is not None and g.word == after) == (n >= 5)
+    assert u.completion.text_of(after) == "的協助"
+    s.reset()
+    s.type(sentence_to_keys("感謝各位", engine.dict))
+    h = s.chinese_hint()
+    assert h is not None and h[0] == len(s.keys) and h[1] == "" and h[2] == "的協助" and h[3] == ""
+    s.apply_zh_completion(h[0], h[2])  # Tab
+    assert s.text == "感謝各位的協助"
+    for undo in reversed(undos):
+        undo()
+    assert u.completion.mine(CHAIN + first)[after] == pytest.approx(4)
+    assert u.completion.suggest_chain(first) is None

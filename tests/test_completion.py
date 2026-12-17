@@ -174,5 +174,74 @@ def test_tones_typed_are_evidence():
     assert plain.word == bjdx
     wrong = m.guess(lex.toned((4, 3, 4)), typed)  # 背ˋ 景ˇ 大ˋ
     right = m.guess(lex.toned((3, None, 4)), typed)  # 北ˇ 京 大ˋ
-    assert wrong.p < 0.1 < plain.p and right.p >= plain.p * 0.9
+    assert wrong.p < plain.p / 4 and right.p >= plain.p * 0.9
     assert lex.toned((None, None, None)) is lex
+
+
+def test_word_list_frequencies_from_wikipedia():
+    """libchewing makes long words far too common next to their start (交通大學 66412, 交通 8992): the word list counts them from
+    Wikipedia instead, so 交通 is not completed to 交通大學."""
+    import pytest
+
+    from monkime.completion import DEFAULT_COUNTS, fallback_scale, word_counts
+    from monkime.dictionary import Dictionary
+
+    if not DEFAULT_COUNTS.exists():
+        pytest.skip("no data/chinese/bigram.tsv")
+    d = Dictionary.load()
+    counts = word_counts()
+    assert counts["交通"] > counts["交通大學"] and "<s>" not in counts
+    assert set(fallback_scale(d, counts)) >= {1, 2, 3, 4}
+    m = CompletionModel()
+    jt = reading(["ㄐㄧㄠ", "ㄊㄨㄥ"])
+    assert m.guess(Lexicon.from_dictionary(d, counts={}), jt).word == reading("ㄐㄧㄠ ㄊㄨㄥ ㄉㄚ ㄒㄩㄝ".split())  # as before
+    assert m.suggest_zh(Lexicon.from_dictionary(d, counts), jt) is None
+
+
+def test_a_wrong_hint_on_syllables_typed_as_single_characters_is_learned():
+    """亞特 typed as 亞 + 特: no finished word covers the key, so the hint 亞特蘭大 came back every time. learn_chinese learns at
+    the key what it turned out to be."""
+    from monkime.completion import learn_chinese
+
+    yt, ytld = reading(["ㄧㄚ", "ㄊㄜ"]), reading("ㄧㄚ ㄊㄜ ㄌㄢ ㄉㄚ".split())
+    lex = Lexicon("zh", [(ytld, 100), (reading(["ㄏㄣ"]), 50)])
+    m = CompletionModel()
+    assert m.suggest_zh(lex, yt).word == ytld
+    segs = [(0, ["ㄧㄚ"]), (3, ["ㄊㄜ"]), (6, None), (7, ["ㄏㄣ"])]  # 亞 特 (English) 很
+    for _ in range(3):
+        undo = learn_chinese(m, lex, segs, [(0, yt, ytld)])
+    assert m.suggest_zh(lex, yt) is None and m.counts["zh:" + yt][STOP] > 0
+    assert m.useful.counts[3] == 3  # ended before it (Usefulness)
+    for u in reversed(undo):
+        u()
+    # it ran into a longer segment: the syllables up to its end
+    m2 = CompletionModel()
+    learn_chinese(m2, lex, [(0, ["ㄧㄚ"]), (3, ["ㄊㄜ", "ㄏㄣ"])], [(0, yt, ytld)])
+    assert m2.counts["zh:" + yt] == {reading(["ㄧㄚ", "ㄊㄜ", "ㄏㄣ"]): 1.0}
+    # right (typed out by hand): what was typed on is learned at the key (observe_run); the syllables changed: nothing there
+    m3 = CompletionModel()
+    learn_chinese(m3, lex, [(0, ["ㄧㄚ"]), (3, ["ㄊㄜ"]), (6, ["ㄌㄢ"]), (9, ["ㄉㄚ"])], [(0, yt, ytld)])
+    learn_chinese(m3, lex, [(0, ["ㄧㄚ"]), (3, ["ㄉㄜ"])], [(0, yt, ytld)])
+    assert m3.counts["zh:" + yt] == {ytld: 1.0} and m3.useful.counts[1] == 1
+
+
+def test_collocations_are_learned_as_what_was_typed_on():
+    """林鄭 + 月娥 typed together: at 林鄭 the outcome is 林鄭月娥 (observe_run), suggested once it has come often enough, with
+    the characters typed (text_of). Something else after it once in a while does not stop it; STOP only where nothing followed."""
+    from monkime.completion import MAX_RUN, learn_chinese
+
+    lz, ye = ["ㄌㄧㄣ", "ㄓㄥ"], ["ㄩㄝ", "ㄜ"]
+    lex = Lexicon("zh", [(reading(lz), 50), (reading(ye), 50), (reading(["ㄕㄨㄛ"]), 500)])
+    m = CompletionModel()
+    whole = reading(lz + ye)
+    assert m.suggest_zh(lex, reading(lz)) is None
+    for _ in range(5):
+        learn_chinese(m, lex, [(0, lz, "林鄭"), (6, ye, "月娥"), (12, None, "，")])
+    learn_chinese(m, lex, [(0, lz, "林鄭"), (6, ["ㄕㄨㄛ"], "說")])
+    g = m.suggest_zh(lex, reading(lz))
+    assert g is not None and g.word == whole and m.text_of(whole) == "林鄭月娥"
+    assert m.counts["zh:" + whole] == {STOP: 5.0} and STOP not in m.counts["zh:" + reading(lz)]
+    # longer than MAX_RUN: only whole segments that fit
+    m2 = CompletionModel()
+    learn_chinese(m2, lex, [(0, lz, "林鄭"), (6, ye, "月娥"), (12, ["ㄕㄨㄛ"], "說")])
+    assert MAX_RUN == 4 and m2.counts["zh:" + reading(lz)] == {whole: 1.0} and "zh:" + whole not in m2.counts

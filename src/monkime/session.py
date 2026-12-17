@@ -136,8 +136,6 @@ class Session:
     _resize_span: tuple[int, int] | None = None
     _n_reverted: int = 0  # corrections in this sentence that were replaced (for engine.typo_rate)
     _sel: _Selection | None = None  # Shift+arrow selection (see _select_move)
-    # ranges wrapped with Shift that contain hand-picked characters, or picked as a whole: (start, end, text); learned as words on commit
-    wrapped: list[tuple[int, int, str]] = field(default_factory=list)
     _pick_explicit: bool = False  # while holding to pick: a number key was pressed (so item 1 is also a pick, not a cancel)
     _phrase_parts: dict[str, list[Segment]] = field(default_factory=dict)  # segments of a whole-range candidate (whole-range conversion)
     # number of this session (for the session layer of punctuation habits in the user model)
@@ -146,6 +144,9 @@ class Session:
     def __post_init__(self) -> None:
         if self.user is not None and self.user.general is None:
             self.user.general = self.engine.general_cost
+        if self.user is not None:
+            self.user.set_composer(self.engine.composed_freq, self.engine.prior_cost, self.engine.has_word, self.engine.follow_ratio)
+            self.user.candidates = self.engine.candidates()
 
     # ---- Queries ----
 
@@ -295,7 +296,6 @@ class Session:
         ]
         self.manual = {move(a, b) for a, b in self.manual if keep(a, b)}
         self.looked = {move(a, b) for a, b in self.looked if keep(a, b)}
-        self.wrapped = [(*move(a, b), t) for a, b, t in self.wrapped if keep(a, b)]
 
     def backspace(self) -> None:
         """At the end: delete the previous character. A syllable whose tone has been typed is deleted whole (like ordinary Bopomofo); a syllable still being typed (no tone key yet) is deleted keystroke by keystroke.
@@ -469,8 +469,15 @@ class Session:
                 continue
             typed = "".join(KEY_TO_SYMBOL.get(k, "") for k in self.keys[seg.start : seg.end])
             if seg.typo or typed != seg.reading[0].rstrip("ˉˊˇˋ˙"):  # corrected, or the keys were typed in a different order
-                bounds.update(e for e in self._boundaries_after(seg.start, natural_only=False) if seg.start < e < seg.end)
+                bounds.update(e for e in self._boundaries_after(seg.start, natural_only=False)
+                              if seg.start < e < seg.end and self._syllable(seg.start, e) and self._syllable(e, seg.end))
         return sorted(bounds)
+
+    def _syllable(self, a: int, b: int) -> bool:
+        """Keys [a, b) read as one syllable as typed (no correction, not an abbreviation): ㄨㄟ|ㄓ can be split there; ㄧ|ㄐㄝ
+        (ㄐㄝ is a syllable only when corrected) and ㄧㄐ|ㄝ (ㄧㄐ only as an abbreviation) cannot."""
+        return any(c.end == b and c.kind == "zh" and not c.typo and len(c.reading) == 1
+                   for c in self.engine.span_candidates(self.keys, a, scorer=self.user))
 
     def _select_move(self, d: int) -> None:
         sel = self._active_selection()
@@ -588,8 +595,8 @@ class Session:
         return fixed
 
     def _keep_wrapped(self, lo: int, hi: int) -> bool:
-        """The range contains characters the user picked: keep the text exactly as it is (only the selection changes), and remember
-        the range as a word the user confirmed. Returns False when nothing was picked inside (_apply_selection decides)."""
+        """The range contains characters the user picked: keep the text exactly as it is (only the selection changes).
+        Returns False when nothing was picked inside (_apply_selection decides)."""
         if not any(a >= lo and b <= hi for a, b in self.manual):
             return False
         text = self.text
@@ -604,25 +611,7 @@ class Session:
             self.constraints = before
             self._changed()
             return False
-        self._add_wrapped(lo, hi, "".join(s.text for s in self.segments() if s.start >= lo and s.end <= hi))
         return True
-
-    def _add_wrapped(self, lo: int, hi: int, text: str) -> None:
-        self.wrapped = [w for w in self.wrapped if w[1] <= lo or w[0] >= hi] + [(lo, hi, text)]
-
-    def _confirmed_words(self, segs: list[Segment]) -> list[tuple[str, tuple[str, ...]]]:
-        """Wrapped ranges that are still unchanged at commit, 2 to 4 Chinese characters, and not yet a word: (word, reading)."""
-        out = []
-        for lo, hi, text in self.wrapped:
-            inside = [s for s in segs if s.end > lo and s.start < hi]
-            if len(inside) < 2 or inside[0].start != lo or inside[-1].end != hi or any(s.kind != "zh" for s in inside):
-                continue
-            reading = tuple(r for s in inside for r in (self.engine.true_reading(s) if s.typo else s.reading))
-            if "".join(s.text for s in inside) != text or not 2 <= len(text) <= 4 or len(reading) != len(text):
-                continue
-            if text not in self.engine.dict.word_freq:
-                out.append((text, reading))
-        return out
 
     def _end_selection(self) -> None:
         self._sel = None
@@ -813,14 +802,12 @@ class Session:
 
     def _add_composed(self, cands: list[Segment], seg: Segment) -> None:
         """A word that is not in the dictionary (改完) cannot appear among the words covering the segment: also list the best
-        conversions made of shorter words (kind="phrase"; when picked, it is learned as a word), after the first words and on the first page."""
+        conversions made of shorter words (kind="phrase"; when picked, its parts are learned as picked), after the first words and on the first page."""
         have = {c.text for c in cands}
         n_words = sum(1 for c in cands if c.kind == "zh")
         limit = self.COMPOSED if n_words < 4 else self.COMPOSED - 1
         found = []
         results = self.engine.convert(self.keys[seg.start : seg.end], n=12, scorer=self.user, prev=self._prev_of(seg))
-        guesses = self.user.fragments.suggestions(seg.reading, self.user.clock) if self.user is not None else []
-        results.sort(key=lambda r: guesses.index(r.text) if r.text in guesses else len(guesses))  # stable: the rest keep their order
         for r in results:
             if len(found) >= limit:
                 break
@@ -850,7 +837,7 @@ class Session:
         """What the English word at the end will be (completion.py: completion and correction in one model):
         (the word typed, the segment text with it replaced, whether it is a correction), or None.
         In a code snippet only its last identifier is completed (corrections there: spelling_fix)."""
-        from .complete import en_prefix
+        from .completion import en_prefix
 
         if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
             return None
@@ -882,35 +869,6 @@ class Session:
                 return word, (fix if m is None else seg.text[: m.start()] + fix + seg.text[m.end() :])
         return None
 
-    def completion(self, en: bool = True, zh: bool = True) -> str | None:
-        """Completion (see complete.py): when the insertion point is at the end and the last segment is English or Chinese, the text to append; None when not confident."""
-        from . import complete
-
-        if self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
-            return None
-        segs = self.segments()
-        if not segs:
-            return None
-        seg = segs[-1]
-        if en and seg.kind in ("en", "code"):
-            prefix = complete.en_prefix(seg.text)
-            words = set(self.engine.project_words)
-            if self.user is not None:
-                words |= self.user.active_en_words()
-            word = complete.complete_en(prefix, words)
-            return word[len(prefix):] if word else None
-        if zh and seg.kind == "zh" and self.user is not None:
-            # Learning counts are weighted (an accept counts accept_weight once; in the same context it counts ctx_weight times more): changed back to "typed N times"
-            cfg = self.user.config
-            once = cfg.accept_weight * (1.0 + cfg.ctx_weight)
-            user, before = self.user, segs[-2].text if len(segs) > 1 and segs[-2].kind == "zh" else ""
-            extra = complete.complete_zh(
-                seg.text, lambda w: [(x, c / once) for x, c in user.next_words(w, n=1000)], before,
-                lambda a, b: [(x, c / once) for x, c in user.next_after_two(a, b)], self.engine.phrases,
-            )
-            return extra if extra and self._keys_of(extra) else None
-        return None
-
     ZH_MAX_TYPED = 6  # Chinese completion: the word being typed starts at most this many syllables back
 
     def chinese_hint(self) -> tuple[int, str, str, str, str, float] | None:
@@ -919,7 +877,7 @@ class Session:
         Chinese segments; of those starts the one saving most is taken. The text now may differ from the word (迫不 shown as 破布):
         then Tab changes it (the small window), otherwise it only adds (faint text)."""
         from .bopomofo import TONE_MARKS, parse_syllable
-        from .completion import reading
+        from .completion import MAX_RUN, reading
 
         TONE_MARK_CHARS = "".join(TONE_MARKS)
         if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
@@ -932,7 +890,7 @@ class Session:
             tail.append(seg)
             n += len(seg.reading)
         tail.reverse()
-        lex, model = self.engine.zh_words, self.user.completion
+        lex, model = self.zh_lexicon(), self.user.completion
         best = None
         for i in range(len(tail)):
             part = tail[i:]
@@ -946,18 +904,44 @@ class Session:
             g = model.suggest_zh(lex, typed, tones)
             if g is not None and (best is None or g.score > best[0].score):
                 best = (g, part, typed)
+        # nothing typed of the next word: what the user typed after the run just finished (completion.suggest_chain)
+        chain = None
+        for i in range(len(tail)):
+            bases = [parse_syllable(r) for s in tail[i:] for r in s.reading]
+            if any(b is None for b in bases) or not 2 <= len(bases) <= MAX_RUN:
+                continue
+            g = model.suggest_chain(reading(b[0] for b in bases))  # type: ignore[index]
+            if g is not None and (chain is None or g.score > chain.score):
+                chain = g
+        if chain is not None and (best is None or chain.score > best[0].score):
+            word = model.text_of(chain.word) or self._zh_word(tuple(chain.word.split()), "") or lex.text_of(chain.word)
+            return None if word is None else (len(self.keys), "", word, "", chain.word, chain.p)
         if best is None:
             return None
         g, part, typed = best
         shown = "".join(s.text for s in part)
-        word = self._zh_word(tuple(g.word.split()), shown)
+        word = self._zh_word(tuple(g.word.split()), shown) or model.text_of(g.word) or lex.text_of(g.word)
         if word is None:
             return None
         return part[0].start, shown, word, typed, g.word, g.p
 
+    def zh_lexicon(self):
+        """The Chinese completion's word list: the dictionary's (Engine.zh_words) and the user's words (Lexicon.with_words), one
+        list for completion as for conversion. Built again only when the user's words change."""
+        lex = self.engine.zh_words
+        if self.user is None:
+            return lex
+        rows = tuple(sorted((bases, e.word, e.tones, float(e.freq)) for bases, es in self.user.words.items() for e in es))
+        if not rows:
+            return lex
+        cached = getattr(self, "_zh_lex", None)
+        if cached is None or cached[0] is not lex or cached[1] != rows:
+            self._zh_lex = (lex, rows, lex.with_words(rows))
+        return self._zh_lex[2]
+
     def _zh_word(self, bases: tuple[str, ...], shown: str) -> str | None:
         """The characters for a completed reading: a word that keeps what is shown first, then the user's words, then the most frequent."""
-        entries = self.engine.dict.by_bases.get(bases)
+        entries = [*self.engine.dict.by_bases.get(bases, ()), *(self.user.words.get(bases, ()) if self.user is not None else ())]
         if not entries:
             return None
         uni = self.user.uni.data if self.user is not None else {}
@@ -1029,20 +1013,10 @@ class Session:
         self._fix_span(lo, hi, text)
 
     def apply_completion(self, extra: str) -> None:
-        """Accept the completion with Tab: English is appended after the current segment; Chinese is reverse-looked-up to Bopomofo keystrokes and typed in, fixed to the completed characters (they can still be changed afterwards as usual)."""
+        """Accept an English completion with Tab: appended after the current segment (Chinese: apply_zh_completion)."""
         seg = self.segments()[-1]
         if seg.kind in ("en", "code"):
             self.apply_fix(seg.text + extra)
-            return
-        keys = self._keys_of(extra)
-        if keys is None:
-            return
-        start = len(self.keys)
-        self.type(keys)
-        end = len(self.keys)
-        self.constraints = [c for c in self.constraints if c.end <= start] + [Constraint(start, end, extra)]
-        self.manual.add((start, end))
-        self._changed()
 
     def apply_fix(self, text: str) -> bool:
         """Replace the current segment with text (Tab on the spelling hint): same as picking from the candidate list: fixed and learned as usual."""
@@ -1208,7 +1182,6 @@ class Session:
             None if outside is None else [c for c in outside if c.end <= lo or c.start >= hi] + pick,
         )
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(p.start, p.end) for p in parts}
-        self._add_wrapped(lo, hi, chosen.text)
         self.cursor = lo
         if self.caret is not None:
             self._set_caret(hi)
@@ -1347,9 +1320,8 @@ class Session:
 
     # ---- Commit, cancel, forget, undo ----
 
-    def commit(self, learn_phrase: bool = False) -> str:
-        """Commit (Enter); with learn_phrase=True, store the whole segment as a user word (Ctrl+Enter).
-        When not learning (the tutorial), only the text goes out."""
+    def commit(self) -> str:
+        """Commit (Enter). When not learning (the tutorial), only the text goes out."""
         best = self.best
         segs = best.segments
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
@@ -1369,14 +1341,9 @@ class Session:
         online = self._learn_weights(record.text) if self.learning else None
         if self.learning and self.user is not None:
             self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
-            phrase = None
-            if learn_phrase:
-                zh = [s for s in segs if s.kind == "zh"]
-                if zh and len(zh) == len([s for s in segs if s.kind not in ("space",)]):
-                    phrase = ("".join(s.text for s in zh), tuple(r for s in zh for r in s.reading))
             self.user.observe_commit(
                 fix.segments, fix.manual, [*record.rejected, *fix.rejected], prev=fix.prev, keys=self.keys,
-                retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs), phrase=phrase,
+                retyped=self._retyped_typos(segs),
                 take_back=fix.take_back, following=fix.following,
                 wrong_last=any(r.clock == self.user.clock for r in fix.records),
             )
@@ -1614,7 +1581,6 @@ class Session:
         self.manual = set()
         self.looked = set()
         self.dropped = []
-        self.wrapped = []
         self.rejected = []
         self.cursor = 0
         self.caret = None

@@ -165,7 +165,7 @@ flowchart TD
     OK -- "Enter" --> OUT(["✅ 送出<br/>中英之間的空格照你的習慣"])
     OK -- "Ctrl＋Enter<br/>整段記成一個詞" --> OUT
     TAB --> OUT
-    OUT --> LEARN["<b>⑥ 學習（只存在本機）</b><br/>用過的詞與搭配<br/>改掉的字扣分<br/>常改的片段變成新詞<br/>常打的英文單字、打錯習慣<br/>Ctrl＋Backspace 撤銷"]
+    OUT --> LEARN["<b>⑥ 學習（只存在本機）</b><br/>用過的詞與搭配<br/>改掉的字扣分<br/>常打的組合<br/>常打的英文單字、打錯習慣<br/>Ctrl＋Backspace 撤銷"]
     OUT -- "刪掉重打" --> REDO["<b>送出後才改</b><br/>比對刪掉的和重打的讀音<br/>同音：剛才選錯了"]
     REDO -- "剛刪掉的往後排" --> SCORE
     REDO --> LEARN
@@ -238,7 +238,7 @@ uv run pytest                                        # 單元測試
 | 符號表 `src/monkime/symbols_unicode.txt` | Unicode License v3、gemoji MIT | 見 [symbols_unicode.LICENSE](src/monkime/symbols_unicode.LICENSE) |
 | 重排模型 `train/out_pt_s13/` | CC BY-SA 4.0 | 以中文維基百科訓練，見 [train/out_pt_s13/LICENSE.md](train/out_pt_s13/LICENSE.md) |
 | 詞頻、bigram、新詞表（不在版控，自行產生） | CC BY-SA 4.0 | 由 wordfreq、中文維基百科產生，見 `data/english/`、`data/chinese/` 的 README |
-| 口語詞與短結構 `data/chinese/forum_words.tsv`、`phrases.tsv` | GPL-3.0-or-later | 從論壇文字統計的詞與次數，不含原文，見 [data/chinese/README.md](data/chinese/README.md) |
+| 口語詞 `data/chinese/forum_words.tsv` | GPL-3.0-or-later | 從論壇文字統計的詞與次數，不含原文，見 [data/chinese/README.md](data/chinese/README.md) |
 
 CC BY-SA 4.0 單向相容於 GPLv3，可以與程式一起散布；這些資料都是可選用的，沒有時輸入法照常運作。
 

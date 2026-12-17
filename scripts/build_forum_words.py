@@ -1,4 +1,4 @@
-"""Everyday words and short phrases from forum posts (the dictionary and Wikipedia lack spoken and gaming language).
+"""Everyday words from forum posts (the dictionary and Wikipedia lack spoken and gaming language).
 
 Usage: uv run python scripts/build_forum_words.py
 
@@ -8,8 +8,8 @@ so the simulated-user evaluations stay valid. Only aggregated words and counts a
 Output (in version control, so the installer can be built without the posts):
 - data/chinese/forum_words.tsv: word, reading, frequency, count. Same conditions as build_new_words.py (count, cohesion, freedom),
   plus at least MIN_AUTHORS different authors
-- data/chinese/phrases.tsv: what was typed, the rest, share, count. Short phrases of 2-4 words (4-8 characters) used by many authors whose both
-  ends combine freely, stored once per point where the rest is predictable (share >= MIN_SHARE); used for completion (complete.py)
+(The short phrases it also wrote for the old completion, data/chinese/phrases.tsv, were dropped on 2026-12-17: Chinese completion
+is one model over the dictionary and the user's words now.)
 
 Repeated lines count once, the same sentence at most MAX_REPEATS times (signatures, recruiting templates).
 """
@@ -28,15 +28,11 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
 import build_new_words as bnw  # noqa: E402
 
 from monkime.dictionary import Dictionary  # noqa: E402
-from monkime.reverse import ReverseLookupError, sentence_to_words  # noqa: E402
 
 CORPUS = ROOT / "user_data" / "corpus" / "bahamut"
 OUT_WORDS = ROOT / "data" / "chinese" / "forum_words.tsv"
-OUT_PHRASES = ROOT / "data" / "chinese" / "phrases.tsv"
 MIN_COUNT, MIN_AUTHORS = 8, 4
 MIN_PMI, MIN_ENTROPY, MAX_NEIGHBOUR = 4.0, 1.3, 0.6
-PHRASE_COUNT, PHRASE_AUTHORS, PHRASE_ENTROPY, PHRASE_NEIGHBOUR = 10, 6, 1.8, 0.4
-MIN_SHARE = 0.4
 MAX_REPEATS = 5  # the same sentence (a template) counts at most this many times
 
 
@@ -106,57 +102,13 @@ def find_words(runs: list[tuple[str, str]], d: Dictionary) -> list[tuple[str, st
     return sorted(rows, key=lambda r: (-r[3], r[0]))
 
 
-def find_phrases(runs: list[tuple[str, str]], d: Dictionary) -> list[tuple[str, str, float, int]]:
-    count: Counter = Counter()  # any run of words
-    authors: dict[str, set[str]] = defaultdict(set)
-    left: dict[str, Counter] = defaultdict(Counter)
-    right: dict[str, Counter] = defaultdict(Counter)
-    cuts: dict[str, set[int]] = defaultdict(set)
-    for k, (user, text) in enumerate(runs):
-        try:
-            words = [w for w, _ in sentence_to_words(text, d)]
-        except ReverseLookupError:
-            continue
-        for i in range(len(words)):
-            for n in range(1, 5):
-                if i + n > len(words):
-                    break
-                t = "".join(words[i : i + n])
-                if len(t) > 8:
-                    break
-                count[t] += 1
-                if n == 1 or len(t) < 4:
-                    continue
-                authors[t].add(user)
-                left[t][words[i - 1] if i else f"^{k}"] += 1
-                right[t][words[i + n] if i + n < len(words) else f"${k}"] += 1
-                cuts[t].update(sum(map(len, words[i : i + j])) for j in range(1, n))
-    phrases = {}
-    for t, ends in cuts.items():
-        c = count[t]
-        if c < PHRASE_COUNT or len(authors[t]) < PHRASE_AUTHORS or t in d.word_freq:
-            continue
-        if all(bnw.entropy(x, 0)[0] >= PHRASE_ENTROPY and max(x.values()) <= PHRASE_NEIGHBOUR * c for x in (left[t], right[t])):
-            phrases[t] = ends
-    rows = []
-    for t, ends in phrases.items():
-        for cut in ends:
-            head, rest = t[:cut], t[cut:]
-            if len(head) >= 2 and len(rest) >= 2 and count[t] >= MIN_SHARE * count[head]:
-                rows.append((head, rest, round(count[t] / count[head], 2), count[t]))
-    return sorted(rows, key=lambda r: (-r[3], r[0], r[1]))
-
-
 def main() -> None:
     runs = read_runs()
     d = Dictionary.load(forum_words=None)
     words = find_words(runs, d)
     note = "# 由 scripts/build_forum_words.py 從論壇文字統計；只有詞與次數，沒有原文\n"
     OUT_WORDS.write_text(note + "".join(f"{w}\t{r}\t{f}\t{c}\n" for w, r, f, c in words), encoding="utf-8")
-    phrases = find_phrases(runs, Dictionary.load(forum_words=OUT_WORDS))
-    OUT_PHRASES.write_text(note + "".join(f"{h}\t{r}\t{s}\t{c}\n" for h, r, s, c in phrases), encoding="utf-8")
-    print(f"{len(runs)} runs; {len(words)} words; {len(phrases)} completions")
-    print("、".join(f"{h}｜{r}" for h, r, _, _ in phrases[:80]))
+    print(f"{len(runs)} runs; {len(words)} words")
 
 
 if __name__ == "__main__":

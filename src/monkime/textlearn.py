@@ -19,7 +19,9 @@ from collections import Counter, defaultdict
 from .bopomofo import format_syllable
 from .dictionary import Dictionary
 from .reverse import ReverseLookupError, sentence_to_words
-from .wordscore import FUNCTION_CHARS
+
+# function words and pronouns: next to anything they form a phrase, not a word
+FUNCTION_CHARS = frozenset("的了我你您他她它是在也都就不很太更最還又再嗎吧呢啊喔哦和與跟或把被給讓要會能可有沒這那哪個一")
 
 MAX_CHARS = 5_000_000
 MIN_WORD = 3  # a new word must appear this many times
@@ -225,7 +227,7 @@ def apply(m, result: dict, unknown_english=lambda word: True, skip=frozenset()) 
     scope = ("", "")
     words = english = 0
     for w, reading, _ in result["words"]:
-        if w not in skip and m.add_word(w, tuple(reading), explicit=False):
+        if w not in skip and m.add_word(w, tuple(reading)):
             words += 1
     for name, size in (("uni", 1), ("bi", 2), ("tri", 3)):
         table = getattr(m, name)

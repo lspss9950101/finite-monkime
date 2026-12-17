@@ -103,8 +103,8 @@ def explain(m: UserModel, text: str, prev: str | None = None, typo=()) -> str | 
             return f"接在「{prev}」後 {n:.0f} 次"
     if text in m.term_sources:
         return "專案用詞"
-    if m._has_word(text):
-        return "學到的新詞" if text in m.auto_words else "你加的詞"
+    if m.has_word(text):
+        return "你加的詞"
     n = _times(m, m.uni, text, once)
     if n >= 1:
         return f"打過 {n:.0f} 次"

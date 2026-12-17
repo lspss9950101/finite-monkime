@@ -62,7 +62,7 @@ def test_apply_does_not_advance_the_clock_and_respects_skip(d):
     assert u.knows("編輯器")
     u2 = UserModel()
     T.apply(u2, r)
-    assert u2.has_word("納迦許") and "納迦許" in u2.auto_words and "zorbex" in u2.en_words
+    assert u2.has_word("納迦許") and u2.knows("納迦許") and "zorbex" in u2.en_words
 
 
 def test_api_learns_with_backup_and_rejects_bad_data(api, d):  # noqa: F811

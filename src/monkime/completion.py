@@ -6,7 +6,9 @@ Chinese is keyed by the syllables typed (without tones), each followed by a spac
 the string, the conversion does not matter (迫不 shown as 破布 still completes to 迫不及待), and lengths count syllables (units()).
 Each key is a Dirichlet distribution over its outcomes:
 - prior: the word list's frequencies under the key (Lexicon.prior), times the strength K: P0(w | key)
-- counts: n(key, w) = how often the user's word at this key turned out to be w (observe_word, called with every finished word)
+- counts: n(key, w) = how often the user's word at this key turned out to be w (observe_word, called with every finished word);
+  Chinese: what was typed on from there, whole segments up to MAX_RUN syllables (observe_run: after 林鄭 came 月娥, so the
+  outcome at 林鄭 is 林鄭月娥; a collocation is learned as a word is, and how sure it is grows with how often it came)
 - posterior: P(w | key) = (n(key, w) + K * P0(w | key)) / (N(key) + K)
 
 A suggestion is right when the word typed starts with it: after addi, "addition" is right for addition, additional, additions
@@ -38,6 +40,7 @@ from __future__ import annotations
 import bisect
 import math
 import re
+from itertools import accumulate
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -45,6 +48,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LISTS = {"en": ROOT / "data" / "english" / "completion.tsv"}  # scripts/build_completion.py, for comparison
+DEFAULT_COUNTS = ROOT / "data" / "chinese" / "bigram.tsv"  # Chinese word counts (word_counts)
+DEFAULT_PAIRS = ROOT / "data" / "chinese" / "pairs.tsv"  # word pairs, the prior of what is typed on (scripts/build_zh_pairs.py)
 # (the input method uses Lexicon.from_english and, for Chinese, Lexicon.from_dictionary)
 
 STOP = ""
@@ -66,6 +71,68 @@ OWN_COST = 6.0  # -log P of a project word or the user's English word (about a t
 SHOW_P = 0.5  # show a suggestion when P(right) is at least this and above STOP (placeholder until the threshold is trained, step 4)
 WRONG = 1.0  # Guess.score: a wrong suggestion costs about one key (placeholder until the cost is learned)
 MAX_KEYS = 50000  # keys kept when saving (the least used go first)
+MAX_RUN = 4  # Chinese: syllables of what was typed on from a start that are learned as one outcome (a computation cap)
+CHAIN = "→"  # Chinese: key prefix of what came after a run (CompletionModel.suggest_chain), in the same counts
+
+
+_TOKEN = re.compile(r"[A-Za-z0-9_.\-]+$")  # the last part of a code snippet (eng in src/monkime/eng)
+
+
+def en_prefix(text: str) -> str:
+    """The word being typed at the end of a segment's text (for a path, its last part)."""
+    m = _TOKEN.search(text)
+    return m.group() if m else ""
+
+
+def word_counts(path: Path | None = None) -> dict[str, float]:
+    """How often each Chinese word is used: the unigram rows of data/chinese/bigram.tsv (Wikipedia, segmented with this
+    dictionary: scripts/build_bigram.py). They come first in the file, so reading stops at the first bigram. {} without the file."""
+    path = path or DEFAULT_COUNTS
+    out: dict[str, float] = {}
+    if not path.exists():
+        return out
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#"):
+                continue
+            w, b, c = line.rstrip("\n").split("\t")
+            if b:
+                break
+            out[w] = float(c)
+    return out
+
+
+def word_pairs(path: Path | None = None) -> list[tuple[str, str, float]]:
+    """(word 1, word 2, how often word 2 came right after word 1) from data/chinese/pairs.tsv; [] without the file."""
+    path = path or DEFAULT_PAIRS
+    if not path.exists():
+        return []
+    out = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#"):
+                continue
+            a, b, c = line.rstrip("\n").split("\t")
+            out.append((a, b, float(c)))
+    return out
+
+
+def fallback_scale(dictionary, counts: dict[str, float]) -> dict[int, float]:
+    """For each word length: the median of count / libchewing frequency over the words both have (the scale a word Wikipedia does
+    not count is put on). Measured on the data, so libchewing's leaning towards long words is taken out per length too."""
+    ratios: dict[int, list[float]] = {}
+    for entries in dictionary.by_bases.values():
+        for e in entries:
+            c = counts.get(e.word)
+            if c and e.freq > 0:
+                ratios.setdefault(len(e.word), []).append(c / e.freq)
+    out = {n: sorted(r)[len(r) // 2] for n, r in ratios.items()}
+    if not out:  # no counts: libchewing's frequencies as they are
+        return dict.fromkeys(range(1, 16), 1.0)
+    longest = max(out)
+    for n in range(longest + 1, 16):  # longer than any word both have: as the longest
+        out[n] = out[longest]
+    return out
 
 
 def key_of(lang: str, typed: str) -> str:
@@ -115,6 +182,7 @@ class Lexicon:
             self.cum.append(self.cum[-1] + best[w])
         self.total = self.cum[-1]
         self.prior = lru_cache(maxsize=65536)(self._prior)
+        self._multi = lru_cache(maxsize=65536)(self._multi_raw)  # (per list: a class-level cache would keep every list alive)
 
     @classmethod
     def load(cls, lang: str, path: Path | None = None) -> Lexicon:
@@ -125,22 +193,106 @@ class Lexicon:
         return cls(lang, ((r[0], float(r[1])) for r in rows))
 
     @classmethod
-    def from_dictionary(cls, dictionary) -> Lexicon:
+    def from_dictionary(cls, dictionary, counts: dict[str, float] | None = None,
+                        pairs: list[tuple[str, str, float]] | None = None) -> Lexicon:
         """Chinese: the input method's own dictionary (libchewing and the official words), by reading: what the user can type.
         Homophones add up (which characters are shown is the dictionary's business). Single syllables are kept too: they are not
-        suggested (MIN_EXTRA), but they weigh in on whether the syllables typed are several words (multi)."""
+        suggested (MIN_EXTRA), but they weigh in on whether the syllables typed are several words (multi).
+
+        How often each word is used comes from counts (word_counts: Wikipedia), not from libchewing's frequencies: those rank
+        homophones and make long words far too common next to their start (交通大學 66412, 交通 8992; Wikipedia 3830 and
+        44692), so 交通 was completed to 交通大學 seven times in ten. A word Wikipedia does not count gets libchewing's
+        frequency times the ratio of the two for words of its length (fallback_scale).
+
+        What is typed on after a word is learned as one outcome (observe_run: 林鄭月娥 at 林鄭), so the list holds what Wikipedia
+        typed on as well: each pair (word_pairs: 林鄭 then 月娥) is an entry of its own with the pair's count, taken out of its
+        first word's (the times 林鄭 was followed by 月娥 are not times it ended there). texts: the characters of each pair."""
+        if counts is None:
+            counts = word_counts()
+        if pairs is None:
+            pairs = word_pairs()
+        scale = fallback_scale(dictionary, counts)
+
+        def freq(e) -> float:
+            c = counts.get(e.word)
+            if c:
+                return c
+            return e.freq * scale.get(len(e.word), 0.0)
+
         rows: dict[str, float] = {}
         tones: dict[str, list[tuple[tuple[int, ...], float]]] = {}
         for bases, entries in dictionary.by_bases.items():
             r = reading(bases)
-            rows[r] = float(sum(e.freq for e in entries))
+            rows[r] = float(sum(freq(e) for e in entries))
             by: dict[tuple[int, ...], float] = {}
             for e in entries:
-                by[e.tones] = by.get(e.tones, 0.0) + e.freq
+                by[e.tones] = by.get(e.tones, 0.0) + freq(e)
             tones[r] = list(by.items())
-        lex = cls("zh", rows.items())
+        texts: dict[str, str] = {}
+        best: dict[str, float] = {}
+        taken: dict[str, float] = {}  # first word's reading -> its count followed by a pair's second word
+        shared: dict[tuple[int, ...], tuple[int, ...]] = {}  # one tuple per tone pattern (memory)
+        readings = dictionary.readings
+        for a, b, c in pairs:
+            ra, rb = readings.get(a), readings.get(b)
+            if not ra or not rb:
+                continue
+            (ba, ta, _), (bb, tb, _) = ra[0], rb[0]  # (the most frequent reading of each)
+            first, r = reading(ba), reading(ba + bb)
+            if first not in rows:
+                continue
+            taken[first] = taken.get(first, 0.0) + c
+            rows[r] = rows.get(r, 0.0) + c
+            t = tuple(ta) + tuple(tb)
+            tones.setdefault(r, []).append((shared.setdefault(t, t), c))
+            if c > best.get(r, 0.0):
+                best[r] = c
+                texts[r] = a + b
+        for first, c in taken.items():
+            keep = max(0.0, 1.0 - c / rows[first]) if rows[first] > 0 else 0.0
+            rows[first] *= keep
+            tones[first] = [(t, f * keep) for t, f in tones[first]]
+        lex = cls("zh", ((r, f) for r, f in rows.items() if f > 0))
         lex.tones = tones
+        lex.scale = scale
+        lex.texts = texts
         return lex
+
+    def with_words(self, words: Iterable[tuple[tuple[str, ...], str, tuple[int, ...], float]]) -> Lexicon:
+        """Chinese: this list and the user's words (UserModel.words: (syllables, word, tones, frequency on libchewing's scale)),
+        one word list for completion as for conversion. Their frequencies are put on this list's scale as a word Wikipedia does not
+        count is (fallback_scale). Tone 0 (the user's words allow any tone) is no evidence against the tones typed (_Toned).
+        A new list: the engine's is shared by every user."""
+        scale = getattr(self, "scale", None) or {}
+        freq = dict(self.freq)
+        tones = dict(getattr(self, "tones", {}))
+        added: list[str] = []
+        for bases, word, t, f in words:
+            r = reading(bases)
+            f = f * scale.get(len(word), 1.0)
+            if f <= 0:
+                continue
+            if r not in freq:
+                added.append(r)
+                freq[r] = 0.0
+            freq[r] += f
+            tones[r] = [*tones.get(r, ()), (tuple(t), f)]
+        lex = object.__new__(Lexicon)
+        lex.lang, lex.freq, lex.tones, lex.scale = self.lang, freq, tones, scale
+        lex.texts = getattr(self, "texts", {})
+        words_sorted = list(self.words)
+        for r in sorted(added):
+            bisect.insort(words_sorted, r)
+        lex.words = words_sorted
+        lex.cum = [0.0, *accumulate(freq[w] for w in words_sorted)]
+        lex.total = lex.cum[-1]
+        lex.prior = lru_cache(maxsize=65536)(lex._prior)
+        lex._multi = lru_cache(maxsize=65536)(lex._multi_raw)
+        return lex
+
+    def text_of(self, r: str) -> str | None:
+        """Chinese: the characters of a pair of words (from_dictionary), or None."""
+        return getattr(self, "texts", {}).get(r)
 
     def toned(self, tones: tuple[int | None, ...]) -> Lexicon:
         """Chinese: this list as seen through the tones typed (None: no tone typed, no evidence): a word whose tones differ is
@@ -157,8 +309,7 @@ class Lexicon:
             return 0.0
         return self._multi(typed)
 
-    @lru_cache(maxsize=65536)
-    def _multi(self, typed: str) -> float:
+    def _multi_raw(self, typed: str) -> float:
         syl = [s + " " for s in typed.split()]
         n = len(syl)
         # going on from syllable i: a word starts with the rest, or a whole word, then going on
@@ -244,7 +395,7 @@ class _Toned(Lexicon):
             w = 0.0
             for tones, f in self.base.tones.get(r, ()):
                 for a, b in zip(typed, tones):
-                    if a is not None and a != b:
+                    if a is not None and b and a != b:  # (tone 0: a user word, any tone)
                         f *= slip
                 w += f
             self._weights[key] = w
@@ -367,6 +518,8 @@ class CompletionModel:
     def __init__(self):
         self.counts: dict[str, dict[str, float]] = {}
         self.useful = Usefulness()
+        # Chinese outcomes of several segments (not one word of the lists): the characters typed, reading -> {text: count}
+        self.texts: dict[str, dict[str, float]] = {}
 
     # ---- Guessing ----
 
@@ -428,7 +581,7 @@ class CompletionModel:
         z = ch.total(lex)
         if z <= 0:
             return Guess("", 0.0, 1.0, 0.0)
-        mine = self.counts.get(key_of(lang, typed), {})
+        mine = self.mine(key_of(lang, typed))
         n = sum(mine.values())
         # STOP: typed is meant as it is (the route u = typed covers it as a finished word, or the list does not have it)
         stop = (mine.get(STOP, 0.0) + K * (ch.own + ch.unknown) / z) / (n + K)
@@ -469,7 +622,7 @@ class CompletionModel:
         for u, w in ch.words:
             weights[u] = weights.get(u, 0.0) + w
         z = as_is + sum(weights.values())
-        mine = {o: c for o, c in self.counts.get(key_of(lang, typed), {}).items() if o == STOP or not o.startswith(typed)}
+        mine = {o: c for o, c in self.mine(key_of(lang, typed)).items() if o == STOP or not o.startswith(typed)}
         n = sum(mine.values())
         stop = (mine.get(STOP, 0.0) + K * as_is / z) / (n + K)
         best = Guess("", 0.0, stop, n, float("-inf"), True)
@@ -518,31 +671,66 @@ class CompletionModel:
             return None
         return g
 
+    def suggest_chain(self, run: str) -> Guess | None:
+        """Chinese, nothing of the next word typed yet: what the user typed after the run just finished (a reading), from their
+        own counts only: P(next) = n(next) / (n + K), the prior all on STOP (no corpus prior, as collocations). Long phrases
+        the user types often come one run after another (感謝各位 → 的協助), whatever their length. Same rule to show."""
+        mine = self.mine(CHAIN + run)
+        n = sum(mine.values())
+        if n <= 0:
+            return None
+        stop = (mine.get(STOP, 0.0) + K) / (n + K)
+        best = None
+        for c, x in mine.items():
+            if c == STOP:
+                continue
+            p = x / (n + K)
+            score = p * units("zh", c) - (1.0 - p) * WRONG
+            if best is None or score > best.score:
+                best = Guess(c, p, stop, n, score)
+        if best is None or best.p < SHOW_P or best.p <= best.stop or best.score <= 0:
+            return None
+        return best
+
     # ---- Learning ----
+
+    def observe_chain(self, run: str, after: str) -> Callable[[], None]:
+        """Chinese: after the run (a reading), the user typed the run after (STOP: nothing Chinese)."""
+        return self._learn([(CHAIN + run, after, 1.0)])
 
     def observe_word(self, lex: Lexicon, word: str) -> Callable[[], None]:
         """A finished word: at each of its starts, the outcome was this word (STOP at the word itself).
         Returns a function that takes it back (undo of the commit)."""
         lang = lex.lang
         word = word.lower() if lang == "en" else word
-        undo: list[tuple[str, dict[str, float]]] = []
-        for start in starts(lang, word):
-            outcome = word if start != word else STOP
-            key = key_of(lang, start)
-            old = self.counts.get(key)
-            undo.append((key, dict(old) if old is not None else None))
-            self._add(key, outcome)
-        if not undo:
-            return lambda: None
+        return self._learn([(key_of(lang, start), word if start != word else STOP, 1.0) for start in starts(lang, word)])
 
-        def take_back() -> None:
-            for key, old in reversed(undo):
-                if old is None:
-                    self.counts.pop(key, None)
-                else:
-                    self.counts[key] = old
+    def observe_run(self, lex: Lexicon, run: str, stop: bool, text: str | None = None) -> Callable[[], None]:
+        """Chinese: what was typed on from a segment start (run, a reading): the outcome at each of its starts. STOP at run itself
+        when nothing Chinese came after it (stop). text: the characters, when run is several segments (texts)."""
+        steps = [(key_of("zh", start), run, 1.0) for start in starts("zh", run) if start != run]
+        if stop:
+            steps.append((key_of("zh", run), STOP, 1.0))
+        take_back = self._learn(steps)
+        if text is None:
+            return take_back
+        c = self.texts.setdefault(run, {})
+        c[text] = c.get(text, 0.0) + 1.0
 
-        return take_back
+        def undo() -> None:
+            take_back()
+            c[text] -= 1.0
+            if c[text] <= 0:
+                del c[text]
+                if not c:
+                    self.texts.pop(run, None)
+
+        return undo
+
+    def text_of(self, run: str) -> str | None:
+        """The characters most often typed for a reading of several segments, or None."""
+        c = self.texts.get(run)
+        return max(c, key=c.__getitem__) if c else None
 
     def observe_typed(self, lex: Lexicon, typed: str, final: str) -> Callable[[], None]:
         """What was typed turned into another word (a correction was accepted or picked: tomor -> tumor). Learned at every start of
@@ -550,17 +738,39 @@ class CompletionModel:
         learned by observe_word."""
         lang = lex.lang
         typed, final = (typed.lower(), final.lower()) if lang == "en" else (typed, final)
-        undo: list[tuple[str, dict[str, float] | None]] = []
-        for start in starts(lang, typed):
-            if final.startswith(start) and start != typed:
-                continue
-            key = key_of(lang, start)
+        return self._learn([(key_of(lang, start), STOP if final == start else final, 1.0) for start in starts(lang, typed)
+                            if not (final.startswith(start) and start != typed)])
+
+    def observe_declined(self, lex: Lexicon, typed: str) -> Callable[[], None]:
+        """A hint was shown for typed and the word was kept as typed: extra evidence for STOP there (on top of observe_word)."""
+        return self._learn([(key_of(lex.lang, typed.lower() if lex.lang == "en" else typed), STOP, DECLINED)])
+
+    def observe_outcome(self, lex: Lexicon, typed: str, outcome: str) -> Callable[[], None]:
+        """At the key typed, the word turned out to be outcome (STOP: it ended there). For a key no finished word covers:
+        Chinese typed as several segments (亞特 as 亞 + 特), which observe_word does not see."""
+        return self._learn([(key_of(lex.lang, typed), outcome, 1.0)])
+
+    # ---- The counts (one layer for now) ----
+    # Every read goes through mine() and every write through _learn() / _add(), with the scope (the program, later the
+    # typing session) they are in: per-program and per-session layers (a hierarchical Dirichlet, roadmap) plug in here
+    # without the rest changing. Until then there is one global layer and the scope is not used.
+
+    def mine(self, key: str, scope: str = "") -> dict[str, float]:
+        """The user's counts at a key (as seen from scope)."""
+        return self.counts.get(key, {})
+
+    def _learn(self, steps: list[tuple[str, str, float]], scope: str = "") -> Callable[[], None]:
+        """Add each (key, outcome, amount); returns a function that takes them all back."""
+        if not steps:
+            return lambda: None
+        before: list[tuple[str, dict[str, float] | None]] = []
+        for key, outcome, amount in steps:
             old = self.counts.get(key)
-            undo.append((key, dict(old) if old is not None else None))
-            self._add(key, STOP if final == start else final)
+            before.append((key, dict(old) if old is not None else None))
+            self._add(key, outcome, amount, scope)
 
         def take_back() -> None:
-            for key, old in reversed(undo):
+            for key, old in reversed(before):
                 if old is None:
                     self.counts.pop(key, None)
                 else:
@@ -568,22 +778,7 @@ class CompletionModel:
 
         return take_back
 
-    def observe_declined(self, lex: Lexicon, typed: str) -> Callable[[], None]:
-        """A hint was shown for typed and the word was kept as typed: extra evidence for STOP there (on top of observe_word)."""
-        key = key_of(lex.lang, typed.lower() if lex.lang == "en" else typed)
-        old = self.counts.get(key)
-        old = dict(old) if old is not None else None
-        self._add(key, STOP, DECLINED)
-
-        def take_back() -> None:
-            if old is None:
-                self.counts.pop(key, None)
-            else:
-                self.counts[key] = old
-
-        return take_back
-
-    def _add(self, key: str, outcome: str, amount: float = 1.0) -> None:
+    def _add(self, key: str, outcome: str, amount: float = 1.0, scope: str = "") -> None:
         c = self.counts.setdefault(key, {})
         if outcome != STOP and STOP in c:
             c[STOP] *= REENABLE
@@ -615,7 +810,10 @@ class CompletionModel:
         if len(keys) > MAX_KEYS:
             keep = sorted(keys, key=lambda k: -sum(keys[k].values()))[:MAX_KEYS]
             keys = {k: keys[k] for k in keep}
-        return {"counts": {k: {w: round(v, 3) for w, v in c.items()} for k, c in keys.items()}, "useful": self.useful.counts}
+        outcomes = {w for c in keys.values() for w in c}
+        texts = {r: c for r, c in self.texts.items() if r in outcomes}  # characters of outcomes still kept
+        return {"counts": {k: {w: round(v, 3) for w, v in c.items()} for k, c in keys.items()}, "useful": self.useful.counts,
+                "texts": texts}
 
     @classmethod
     def from_dump(cls, data: dict | None) -> CompletionModel:
@@ -623,4 +821,80 @@ class CompletionModel:
         if data:
             m.counts = {k: dict(c) for k, c in data.get("counts", {}).items()}
             m.useful = Usefulness(data.get("useful"))
+            m.texts = {r: dict(c) for r, c in data.get("texts", {}).items()}
         return m
+
+
+def zh_segments(segments) -> list[tuple[int, list[str] | None, str]]:
+    """learn_chinese's segments from a session's (Session.segments()): the syllables without tones of each Chinese one, and its text."""
+    from .bopomofo import parse_syllable
+
+    out: list[tuple[int, list[str] | None, str]] = []
+    for seg in segments:
+        b = [parse_syllable(r) for r in seg.reading] if seg.kind == "zh" and seg.reading else None
+        ok = b is not None and len(b) == len(seg.text) and all(x is not None for x in b)
+        out.append((seg.start, [x[0] for x in b] if ok else None, seg.text))  # type: ignore[index,union-attr]
+    return out
+
+
+def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], hints: Iterable[tuple[int, str, str]] = ()
+                  ) -> list[Callable[[], None]]:
+    """After a commit (pime/service.py, and the evaluation the same way): what the Chinese completion learns. Returns the undos.
+
+    segments: every segment committed, in order: (its first keystroke, its syllables without tones (None for one that is not
+    Chinese), its text (optional)). hints: the completions shown and not taken, (first keystroke of the word, reading typed,
+    reading completed).
+    - from each Chinese segment: what was typed on from there, whole segments up to MAX_RUN syllables (or the one segment when it
+      is longer): observe_run. STOP at its end when nothing Chinese came after it, or when it is one segment (a word ended)
+    - after each such run: the run learned from where it ended (observe_chain), or STOP when nothing Chinese came after it
+    - a hint: counted as right or wrong (shown). Wrong and kept as typed (STOP there): also declined, as English. A key the runs
+      do not reach (typed longer than MAX_RUN) learns what it turned out to be (observe_outcome). Without this a wrong hint came
+      back every time (亞特 → 亞特蘭大 five times in a row)."""
+    undo: list[Callable[[], None]] = []
+    segs = [(s[0], s[1], s[2] if len(s) > 2 else None) for s in segments]
+    runs: dict[int, str] = {}  # segment index -> the run learned from there
+    ends: dict[int, int] = {}  # segment index -> where its run ended
+    for i, (_, b, _) in enumerate(segs):
+        if b is None:
+            continue
+        run, text, j = list(b), [segs[i][2]], i + 1
+        while j < len(segs) and segs[j][1] is not None and len(run) + len(segs[j][1]) <= MAX_RUN:  # type: ignore[arg-type]
+            run += segs[j][1]  # type: ignore[operator]
+            text.append(segs[j][2])
+            j += 1
+        if len(run) < 2:
+            continue
+        ended = j == len(segs) or segs[j][1] is None
+        several = j - i > 1 and None not in text
+        runs[i] = reading(run)
+        ends[i] = j
+        undo.append(model.observe_run(lex, runs[i], ended or j - i == 1, "".join(text) if several else None))  # type: ignore[arg-type]
+    for i, j in ends.items():
+        if j == len(segs) or segs[j][1] is None:
+            undo.append(model.observe_chain(runs[i], STOP))
+        elif j in runs:
+            undo.append(model.observe_chain(runs[i], runs[j]))
+    for start, typed, completed in hints:
+        if not typed:
+            continue  # a chain (nothing typed of it): learned by observe_chain above
+        i = next((k for k, s in enumerate(segs) if s[0] == start), None)
+        if i is None:
+            continue  # what was typed from there was deleted
+        n = units("zh", typed)
+        after: list[str] = []  # the Chinese typed from there on
+        outcome = None
+        for _, b, _ in segs[i:]:
+            if b is None:
+                break
+            if outcome is None and len(after) + len(b) >= n:
+                outcome = STOP if len(after) + len(b) == n else reading(after + b)
+            after += b
+        right = reading(after).startswith(completed)
+        undo.append(model.shown(completed, False, reading(after)))
+        if right or outcome is None or reading(after[:n]) != typed:
+            continue  # right (typed out by hand), or what was typed there changed
+        if not runs.get(i, "").startswith(typed):  # no run covers this key
+            undo.append(model.observe_outcome(lex, typed, outcome))
+        if outcome == STOP:
+            undo.append(model.observe_declined(lex, typed))
+    return undo

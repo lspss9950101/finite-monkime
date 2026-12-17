@@ -7,6 +7,8 @@ Output (all in user_data/corpus/bahamut/, not in version control):
 - users/<code>.tsv: the input segments of that user in time order, one segment per line: `board<TAB>thread<TAB>segment`
   (in simulation, the board stands for the "program" and the thread for the "context")
 - manifest.json: the list and statistics of simulated users (learning and test) and held-out users (test only, no learning)
+- with --train: train_users/<code>.tsv instead, the same for every other user with enough snippets (not the evaluation's,
+  read from manifest.json, which is left as it is): for fitting parameters (eval_zh_completion.train_users)
 
 Segmenting: split at punctuation, digits, emoticons and any character other than "Chinese characters / English letters / spaces" — this is the unit
 a user types in full before converting. Keep only segments with at least --min-han Chinese characters where every Chinese character can be looked up in the dictionary.
@@ -53,6 +55,7 @@ def main() -> None:
     ap.add_argument("--min-chunks", type=int, default=200, help="minimum number of usable snippets for a user to be included")
     ap.add_argument("--min-han", type=int, default=2)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--train", action="store_true", help="write the other users to train_users/ (users/ and manifest.json stay)")
     args = ap.parse_args()
 
     d = Dictionary.load()
@@ -90,6 +93,17 @@ def main() -> None:
             user_boards[user] = {p[1] for p in posts}
 
     eligible = sorted(user_chunks, key=lambda u: -len(user_chunks[u]))
+    if args.train:
+        manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
+        evaluation = {x["user"] for split in ("sim", "holdout") for x in manifest[split]}
+        train_dir = CORPUS / "train_users"
+        train_dir.mkdir(parents=True, exist_ok=True)
+        others = [u for u in eligible if u not in evaluation]
+        for u in others:
+            rows = (f"{b}\t{t}\t{c}" for b, t, c in user_chunks[u])
+            (train_dir / f"{u}.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        print(f"wrote {len(others)} other users to {train_dir.relative_to(ROOT)}")
+        return
     rng = random.Random(args.seed)
     pool = eligible[: args.sim_users + args.holdout_users]
     rng.shuffle(pool)

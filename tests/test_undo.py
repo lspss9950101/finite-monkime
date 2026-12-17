@@ -40,33 +40,6 @@ def pair(engine):  # noqa: F811
     return Session(engine, u), u
 
 
-def test_ctrl_enter_word_is_undone(pair):
-    s, u = pair
-    before = state(u)
-    type_(s, "su3cl3").commit(learn_phrase=True)
-    assert u.has_word("你好")
-    assert s.undo_commit() == "你好"
-    assert not u.has_word("你好") and state(u) == before
-
-
-def test_undo_returns_an_automatic_word_to_automatic(pair):
-    s, u = pair
-    u.add_word("你好", ("ㄋㄧˇ", "ㄏㄠˇ"), explicit=False)
-    before = state(u)
-    type_(s, "su3cl3").commit(learn_phrase=True)
-    assert "你好" not in u.auto_words
-    s.undo_commit()
-    assert "你好" in u.auto_words and state(u) == before
-
-
-def test_a_word_the_user_already_had_stays(pair):
-    s, u = pair
-    u.add_word("你好", ("ㄋㄧˇ", "ㄏㄠˇ"))
-    type_(s, "su3cl3").commit(learn_phrase=True)
-    s.undo_commit()
-    assert u.has_word("你好")
-
-
 def test_undone_text_is_still_in_the_document(pair):
     s, u = pair
     before = state(u)
@@ -91,16 +64,6 @@ def test_symbol_pick_is_undone():
     u.observe_commit([sym], {0})
     u.undo_last_commit()
     assert u.symbol_picks == {"→": 1} and u.symbol_stats["symbol"] == [0, 1]
-
-
-def test_fragment_scores_are_restored_exactly():
-    u = UserModel()
-    u.observe_commit(*wan("完", 0, 1))
-    before = state(u)["fragments"]
-    u.observe_commit(*wan("玩", 1))  # the same sounds, other characters: counts against 改完
-    assert state(u)["fragments"] != before
-    u.undo_last_commit()
-    assert state(u)["fragments"] == before
 
 
 def test_forget_also_clears_penalties():
@@ -144,11 +107,11 @@ def test_undo_also_marks_the_history(tmp_path):
     assert [e["undone"] for e in store.history()] == [True] and not u.history_undone
 
 
-def test_ctrl_enter_word_in_history():
+def test_word_added_by_an_earlier_version_can_still_be_undone_from_history():
+    """Ctrl+Enter used to add a word ("phrase" items in the history): such an entry can still be undone."""
     u = UserModel()
-    u.history_on = True
-    u.observe_commit([seg(0, "改", "ㄍㄞˇ")], phrase=("改完", ("ㄍㄞˇ", "ㄨㄢˊ")))
-    (e,) = u.history_new
+    u.add_word("改完", ("ㄍㄞˇ", "ㄨㄢˊ"))
+    e = {"time": 0.0, "app": "", "items": [["phrase", "改完", "", "", 0.0, 0.0]], "words": []}
     assert "加入詞「改完」" in describe(e)
     u.undo_items(e["items"], e["words"])
     assert not u.has_word("改完")

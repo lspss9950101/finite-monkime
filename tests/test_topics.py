@@ -145,7 +145,9 @@ def test_user_model_boosts_and_saves(tmp_path):
 def test_typing_a_project_word_makes_it_the_users():
     u = UserModel()
     u.add_term("P", "組字區", ("ㄗㄨˇ", "ㄗˋ", "ㄑㄩ"))
-    u.observe_commit([Segment(0, 3, "組字區", "zh", (), 0.0)], confirmed=[("組字區", ("ㄗㄨˇ", "ㄗˋ", "ㄑㄩ"))])
+    u.observe_commit([Segment(0, 3, "組字區", "zh", (), 0.0)])  # accepted as it came: still the project's
+    assert "組字區" in u.term_owned
+    u.observe_commit([Segment(0, 3, "組字區", "zh", (), 0.0)], manual={0})  # picked by hand
     assert "組字區" not in u.term_owned
     u.undo_last_commit()
     assert "組字區" in u.term_owned

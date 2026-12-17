@@ -153,9 +153,9 @@ def test_runtime_data_is_packaged():
     sys.path.insert(0, str(ROOT / "scripts"))
     from build_installer import DATA_FILES
 
-    from monkime import complete, dictionary
+    from monkime import completion, dictionary
 
-    for p in (complete.DEFAULT_PHRASES, dictionary.DEFAULT_FORUM_WORDS):
+    for p in (completion.DEFAULT_COUNTS, completion.DEFAULT_PAIRS, dictionary.DEFAULT_FORUM_WORDS, dictionary.DEFAULT_OFFICIAL_WORDS):
         assert p.relative_to(ROOT).as_posix() in DATA_FILES
 
 
