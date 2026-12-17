@@ -155,7 +155,7 @@ def test_runtime_data_is_packaged():
 
     from monkime import completion, dictionary
 
-    for p in (completion.DEFAULT_COUNTS, dictionary.DEFAULT_FORUM_WORDS, dictionary.DEFAULT_OFFICIAL_WORDS):
+    for p in (completion.DEFAULT_COUNTS, completion.DEFAULT_PAIRS, dictionary.DEFAULT_FORUM_WORDS, dictionary.DEFAULT_OFFICIAL_WORDS):
         assert p.relative_to(ROOT).as_posix() in DATA_FILES
 
 

@@ -174,7 +174,7 @@ def test_tones_typed_are_evidence():
     assert plain.word == bjdx
     wrong = m.guess(lex.toned((4, 3, 4)), typed)  # 背ˋ 景ˇ 大ˋ
     right = m.guess(lex.toned((3, None, 4)), typed)  # 北ˇ 京 大ˋ
-    assert wrong.p < 0.1 < plain.p and right.p >= plain.p * 0.9
+    assert wrong.p < plain.p / 4 and right.p >= plain.p * 0.9
     assert lex.toned((None, None, None)) is lex
 
 
@@ -218,8 +218,30 @@ def test_a_wrong_hint_on_syllables_typed_as_single_characters_is_learned():
     m2 = CompletionModel()
     learn_chinese(m2, lex, [(0, ["ㄧㄚ"]), (3, ["ㄊㄜ", "ㄏㄣ"])], [(0, yt, ytld)])
     assert m2.counts["zh:" + yt] == {reading(["ㄧㄚ", "ㄊㄜ", "ㄏㄣ"]): 1.0}
-    # right (typed out by hand) or the syllables changed: nothing at the key
+    # right (typed out by hand): what was typed on is learned at the key (observe_run); the syllables changed: nothing there
     m3 = CompletionModel()
     learn_chinese(m3, lex, [(0, ["ㄧㄚ"]), (3, ["ㄊㄜ"]), (6, ["ㄌㄢ"]), (9, ["ㄉㄚ"])], [(0, yt, ytld)])
     learn_chinese(m3, lex, [(0, ["ㄧㄚ"]), (3, ["ㄉㄜ"])], [(0, yt, ytld)])
-    assert "zh:" + yt not in m3.counts and m3.useful.counts[1] == 1
+    assert m3.counts["zh:" + yt] == {ytld: 1.0} and m3.useful.counts[1] == 1
+
+
+def test_collocations_are_learned_as_what_was_typed_on():
+    """林鄭 + 月娥 typed together: at 林鄭 the outcome is 林鄭月娥 (observe_run), suggested once it has come often enough, with
+    the characters typed (text_of). Something else after it once in a while does not stop it; STOP only where nothing followed."""
+    from monkime.completion import MAX_RUN, learn_chinese
+
+    lz, ye = ["ㄌㄧㄣ", "ㄓㄥ"], ["ㄩㄝ", "ㄜ"]
+    lex = Lexicon("zh", [(reading(lz), 50), (reading(ye), 50), (reading(["ㄕㄨㄛ"]), 500)])
+    m = CompletionModel()
+    whole = reading(lz + ye)
+    assert m.suggest_zh(lex, reading(lz)) is None
+    for _ in range(5):
+        learn_chinese(m, lex, [(0, lz, "林鄭"), (6, ye, "月娥"), (12, None, "，")])
+    learn_chinese(m, lex, [(0, lz, "林鄭"), (6, ["ㄕㄨㄛ"], "說")])
+    g = m.suggest_zh(lex, reading(lz))
+    assert g is not None and g.word == whole and m.text_of(whole) == "林鄭月娥"
+    assert m.counts["zh:" + whole] == {STOP: 5.0} and STOP not in m.counts["zh:" + reading(lz)]
+    # longer than MAX_RUN: only whole segments that fit
+    m2 = CompletionModel()
+    learn_chinese(m2, lex, [(0, lz, "林鄭"), (6, ye, "月娥"), (12, ["ㄕㄨㄛ"], "說")])
+    assert MAX_RUN == 4 and m2.counts["zh:" + reading(lz)] == {whole: 1.0} and "zh:" + whole not in m2.counts

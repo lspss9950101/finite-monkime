@@ -130,6 +130,14 @@ def _init(options: dict) -> None:
     simulate._worker_init()
 
 
+def train_users() -> list[str]:
+    """The forum's users that are not the evaluation's (for fitting parameters), most text first."""
+    manifest = json.loads((simulate.CORPUS / "manifest.json").read_text(encoding="utf-8"))
+    evaluation = {x["user"] for split in ("sim", "holdout") for x in manifest[split]}
+    files = [f for f in (simulate.CORPUS / "users").glob("*.tsv") if f.stem not in evaluation]
+    return [f.stem for f in sorted(files, key=lambda f: -f.stat().st_size)]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--users", type=int, default=14)
@@ -140,10 +148,13 @@ def main() -> None:
                     "--users is then the number of articles, --per-user the most sentences of each")
     ap.add_argument("--no-declined", action="store_true", help="do not learn from hints left alone (as before)")
     ap.add_argument("--chewing-freq", action="store_true", help="the word list with libchewing's frequencies (as before)")
+    ap.add_argument("--train", action="store_true", help="the forum's other users, not the evaluation's (for fitting)")
     args = ap.parse_args()
     OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki)
     if args.wiki:
         users = list(wiki_articles())[: args.users]
+    elif args.train:
+        users = train_users()[: args.users]
     else:
         manifest = json.loads((simulate.CORPUS / "manifest.json").read_text(encoding="utf-8"))
         users = [x["user"] for x in sorted(manifest["sim"], key=lambda x: -x["chunks"])][: args.users]
@@ -176,7 +187,8 @@ def main() -> None:
         a, b = detail[k]
         print(f"  {k:16}{a:7}{100 * b / max(a, 1):7.1f}%")
     if args.json:
-        args.json.write_text(json.dumps({"syllables": syllables, **total}, ensure_ascii=False, indent=1), encoding="utf-8")
+        args.json.write_text(json.dumps({"syllables": syllables, "first": first, "sentences": sentences, **total},
+                                        ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

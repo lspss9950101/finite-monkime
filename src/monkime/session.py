@@ -928,7 +928,7 @@ class Session:
             return None
         g, part, typed = best
         shown = "".join(s.text for s in part)
-        word = self._zh_word(tuple(g.word.split()), shown)
+        word = self._zh_word(tuple(g.word.split()), shown) or model.text_of(g.word) or lex.text_of(g.word)
         if word is None:
             return None
         return part[0].start, shown, word, typed, g.word, g.p

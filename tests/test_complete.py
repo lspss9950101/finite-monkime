@@ -57,6 +57,26 @@ def test_user_words_are_completed(engine):
     assert s.zh_lexicon().p("".join(b + " " for b in bases)) > 0 and engine.zh_words.p("".join(b + " " for b in bases)) == 0
 
 
+def test_collocations_typed_are_completed(engine):
+    """What the user types together (副本 + 攻略, not a word of the dictionary) is completed, with the characters typed, once it
+    has come often enough: P = n / (n + K) above 1/2 after the fifth time (no corpus prior for it)."""
+    from monkime.completion import learn_chinese, zh_segments
+
+    u = UserModel()
+    s = Session(engine, u)
+    for n in range(1, 6):
+        s.reset()
+        s.type(sentence_to_keys("副本攻略", engine.dict))
+        segs = list(s.segments())
+        assert "".join(g.text for g in segs) == "副本攻略" and len(segs) == 2
+        s.commit()
+        learn_chinese(u.completion, s.zh_lexicon(), zh_segments(segs))
+        s.reset()
+        s.type(sentence_to_keys("副本", engine.dict))
+        h = s.chinese_hint()
+        assert (h is not None and h[2] == "副本攻略") == (n >= 5)
+
+
 def test_phrase_table_learned_undone_and_forgotten(engine):
     from monkime.engine import Segment
 
