@@ -773,6 +773,7 @@ function bind() {
   $("#spell-tab").addEventListener("change", e => setValue("spell_tab", e.target.checked));
   $("#complete-en").addEventListener("change", e => setValue("complete_en", e.target.checked));
   $("#complete-zh").addEventListener("change", e => setValue("complete_zh", e.target.checked));
+  $("#hint-keys").addEventListener("input", e => { $("#hint-keys-out").textContent = e.target.value; setValue("hint_keys", +e.target.value); });
   $("#explain-candidates").addEventListener("change", e => setValue("explain_candidates", e.target.checked));
   $("#learn-history").addEventListener("change", async e => { await setValue("learn_history", e.target.checked); loadHistory(); });
   $("#history").addEventListener("click", async e => {
@@ -1050,6 +1051,7 @@ function fillForm() {
   $("#spell-tab").checked = v.spell_tab;
   $("#complete-en").checked = v.complete_en;
   $("#complete-zh").checked = v.complete_zh;
+  $("#hint-keys").value = v.hint_keys; $("#hint-keys-out").textContent = v.hint_keys;
   $("#explain-candidates").checked = v.explain_candidates;
   $("#learn-history").checked = v.learn_history;
   $("#learn-en-words").checked = v.learn_en_words;

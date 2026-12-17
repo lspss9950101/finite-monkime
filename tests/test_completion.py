@@ -10,7 +10,7 @@ ZH = Lexicon("zh", [(PBJD, 78), (PBDY, 22), (reading(["ㄗ", "ㄒㄩㄣ"]), 500)
 def test_prior_from_the_word_list():
     g = CompletionModel().guess(EN, "addi")
     assert g.word.startswith("addition") and g.seen == 0
-    assert CompletionModel().guess(EN, "Addi").word == "additional"  # case does not matter
+    assert CompletionModel().guess(EN, "Addi").word == g.word  # case does not matter
     assert CompletionModel().guess(EN, "ad").word == ""  # too short
     assert CompletionModel().guess(ZH, reading(["ㄆㄛ", "ㄅㄨ"])).word == PBJD  # 迫不 (or 破布: the reading is what counts)
     assert CompletionModel().guess(ZH, reading(["ㄆㄛ"])).word == ""  # one syllable is too short
@@ -25,11 +25,10 @@ def test_nothing_longer_is_stop():
 def test_one_letter_is_enough_and_more_typed_is_surer():
     m = CompletionModel()
     assert m.guess(EN, "emai").word == "email"
-    assert m.guess(EN, "addit").p > m.guess(EN, "addi").p
     # a suggestion is right for every word under it: addition covers additional too
     g = m.guess(EN, "addi")
     assert g.word.startswith("addition") and g.p > 0.55
-    assert m.guess(EN, "additio").p > g.p
+    assert m.guess(EN, "additio").p > m.guess(EN, "addit").p  # (both additional: addition would save no key after the Tab)
 
 
 def test_typed_words_take_over():
@@ -87,14 +86,14 @@ def test_usefulness_and_saving():
     m.shown("additional", False, "additional")
     m.shown("additional", False, "addict")
     undo = m.shown("additional", False, "addi")
-    assert m.useful.counts == [1, 1, 1, 1]
+    assert m.useful["en"].counts[:4] == [1, 1, 1, 1]
     undo()
-    assert m.useful.counts == [1, 1, 1, 0]
+    assert m.useful["en"].counts[:4] == [1, 1, 1, 0]
     m.observe_word(ZH, PBJD)
     u = UserModel()
     u.completion = m
     back = UserModel.from_json(u.to_json())
-    assert back.completion.counts == m.counts and back.completion.useful.counts == m.useful.counts
+    assert back.completion.counts == m.counts and all(back.completion.useful[k].counts == m.useful[k].counts for k in m.useful)
     assert back.completion.counts["zh:ㄆㄛ ㄅㄨ "] == {PBJD: 1.0}  # every start of two syllables or more
     assert back.completion.counts["zh:ㄆㄛ ㄅㄨ ㄐㄧ "] == {PBJD: 1.0}
     assert STOP in back.completion.counts["zh:" + PBJD] and "zh:ㄆㄛ " not in back.completion.counts
@@ -103,7 +102,7 @@ def test_usefulness_and_saving():
 def test_chinese_lengths_count_syllables():
     from monkime.completion import saved, starts, units
 
-    assert units("zh", PBJD) == 4 and saved(reading(["ㄆㄛ", "ㄅㄨ"]), PBJD, "zh") == 2
+    assert units("zh", PBJD) == 4 and saved(reading(["ㄆㄛ", "ㄅㄨ"]), PBJD, "zh") == 6  # keys: ㄐㄧ + tone, ㄉㄞ + tone
     assert starts("zh", PBJD) == ["ㄆㄛ ㄅㄨ ", "ㄆㄛ ㄅㄨ ㄐㄧ ", PBJD]
 
 
@@ -212,7 +211,7 @@ def test_a_wrong_hint_on_syllables_typed_as_single_characters_is_learned():
     for _ in range(3):
         undo = learn_chinese(m, lex, segs, [(0, yt, ytld)])
     assert m.suggest_zh(lex, yt) is None and m.counts["zh:" + yt][STOP] > 0
-    assert m.useful.counts[3] == 3  # ended before it (Usefulness)
+    assert m.useful["zh"].counts[3] == 3  # ended before it (Usefulness)
     for u in reversed(undo):
         u()
     # it ran into a longer segment: the syllables up to its end
@@ -223,7 +222,7 @@ def test_a_wrong_hint_on_syllables_typed_as_single_characters_is_learned():
     m3 = CompletionModel()
     learn_chinese(m3, lex, [(0, ["ㄧㄚ"]), (3, ["ㄊㄜ"]), (6, ["ㄌㄢ"]), (9, ["ㄉㄚ"])], [(0, yt, ytld)])
     learn_chinese(m3, lex, [(0, ["ㄧㄚ"]), (3, ["ㄉㄜ"])], [(0, yt, ytld)])
-    assert m3.counts["zh:" + yt] == {ytld: 1.0} and m3.useful.counts[1] == 1
+    assert m3.counts["zh:" + yt] == {ytld: 1.0} and m3.useful["zh"].counts[1] == 1
 
 
 def test_collocations_are_learned_as_what_was_typed_on():
@@ -246,3 +245,27 @@ def test_collocations_are_learned_as_what_was_typed_on():
     m2 = CompletionModel()
     learn_chinese(m2, lex, [(0, lz, "林鄭"), (6, ye, "月娥"), (12, ["ㄕㄨㄛ"], "說")])
     assert MAX_RUN == 4 and m2.counts["zh:" + reading(lz)] == {whole: 1.0} and "zh:" + whole not in m2.counts
+
+
+def test_threshold_is_learned_from_how_hints_turn_out():
+    """When a hint is shown (CompletionModel.worth): P(right) calibrated per kind, length and bin of p (the pretrained share,
+    then the user's own hints), P(Tab | right) from how often the user took right ones (one taken to start with), against what
+    a wrong one costs (hint_cost, the setting)."""
+    m = CompletionModel()
+    assert m.useful["zh"].take() == 1.0  # a hint is there to be taken until the user shows otherwise
+    m.shown("x", False, "x")  # (not a hint the model gave: no calibration)
+    g = m.suggest_zh(ZH, reading(["ㄆㄛ", "ㄅㄨ"]))
+    assert g is not None and g.word == PBJD
+    row = m.kind_of("zh", PBJD)
+    before = m.calibrated(row, g.p)
+    undo = m.shown(PBJD, False, PBDY)  # wrong
+    assert m.calibrated(row, g.p) < before
+    undo()
+    assert m.calibrated(row, g.p) == before and not any(v[0] for v in m.calib.values())
+    for _ in range(3):
+        m.suggest_zh(ZH, reading(["ㄆㄛ", "ㄅㄨ"]))
+        m.shown(PBJD, False, PBJD)  # right, typed by hand
+    assert m.useful["zh"].take() == 0.25 and m.calibrated(row, g.p) > before
+    lo, hi = CompletionModel(), CompletionModel()
+    hi.hint_cost = 8.0
+    assert hi.worth("zh", PBJD, 0.5, 6) < lo.worth("zh", PBJD, 0.5, 6)

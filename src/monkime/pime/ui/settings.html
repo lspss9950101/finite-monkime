@@ -164,6 +164,10 @@
           <label class="switch"><input type="checkbox" id="complete-zh"><i></i></label>
         </div>
         <div class="row">
+          <div><b>提示多寡</b><span>猜錯一次的提示讓你多費幾個鍵的工夫。補完與拼字提示只在平均省下的鍵（猜對的機率 × 你採用的比例 × 省幾鍵）多過「猜錯的機率 × 這個數」時出現；猜對的機率照你自己的提示有多常對來調整。數字越大，提示越少、越有把握</span></div>
+          <div class="range"><input type="range" id="hint-keys" min="0.5" max="8" step="0.5"><output id="hint-keys-out"></output></div>
+        </div>
+        <div class="row">
           <div><b>說明候選為什麼排在這裡</b><span>選字時在候選視窗旁的小視窗說明反白的候選：你打過幾次、前面的詞後面常接、多半在哪個程式打、你常犯的打錯。只用你的學習資料，沒學過的候選不說明。需要 finite-monkime 版 DLL</span></div>
           <label class="switch"><input type="checkbox" id="explain-candidates"><i></i></label>
         </div>

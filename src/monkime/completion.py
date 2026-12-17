@@ -13,7 +13,11 @@ Each key is a Dirichlet distribution over its outcomes:
 
 A suggestion is right when the word typed starts with it: after addi, "addition" is right for addition, additional, additions
 (accepting it and typing on still saves keys). So its probability is the mass of every word under it, which grows the more is typed
-(addi -> additi). Of the candidates, the one with the most keys saved on average is suggested (Guess.score).
+(addi -> additi). Of the candidates, the one with the most keys saved on average is suggested (Guess.score), and only when that
+is worth it: shown when P(right) x P(Tab is pressed when right) x (keys it saves - the Tab) is more than P(wrong) x what a wrong
+hint costs (hint_cost, in keys: the setting hint_keys, the user's choice). P(right) is the model's p calibrated: how often hints
+of that kind with about that p came true (CALIBRATION, pretrained on the forum's other users, then each user's own: Beta per
+bin); P(Tab | right) is how often this user took a right hint (Usefulness, per language, Bayes).
 
 Spelling correction is the same question (what word is being typed?) and the same model: for English the prior P0 is a noisy
 channel over what was meant so far. Routes from what was typed (t) to what was meant (u), each weighted by how likely the slip is:
@@ -28,8 +32,9 @@ The three signals all come down to which word was finally typed at that key:
 - Tab accepted the suggestion: that word +1
 - kept typing into another word: the word typed +1, the suggestion gets nothing
 - ended right away (Enter, space, punctuation): STOP +1
-Whether a suggestion was useful (accepted, ignored but right, wrong) is counted apart (Usefulness): the threshold of when to show one
-is learned from it later. Seeing the suggestion and typing it out by hand counts as right, not as useful.
+Whether a suggestion was useful (accepted, ignored but right, wrong) is counted apart (Usefulness): how often the user takes a right
+one and how often they come true, which decide when one is shown (Guess.score). Seeing the suggestion and typing it out by hand
+counts as right, not as accepted.
 
 Learning to suggest again must be quicker than learning to stop (docs: adaptive features): positive evidence for a word at a key
 first shrinks that key's STOP count by REENABLE.
@@ -75,8 +80,32 @@ TOTAL_UNKNOWN = 17.0  # -log P of a word in neither list (spell.py: UNKNOWN_COST
 TOTAL_KNOWN = 13.0  # at most this likely: a word in the frequency list that is not spelled right (spell.py: WORD_COST)
 ROUTE_TOP = 3  # words looked at under each slip
 OWN_COST = 6.0  # -log P of a project word or the user's English word (about a top-500 word): the user's own vocabulary comes first
-SHOW_P = 0.5  # show a suggestion when P(right) is at least this and above STOP (placeholder until the threshold is trained, step 4)
-WRONG = 1.0  # Guess.score: a wrong suggestion costs about one key (placeholder until the cost is learned)
+# Calibration of P(right): kinds of hint (Chinese, by reading / a chain, nothing typed / English completion / English spelling fix;
+# _own: the user has typed at that start, otherwise the word list's prior alone, which is far surer than it should be) and their
+# length (Chinese: syllables of the completion, 2 to 5 or more: long ones come true far less often at the same p), BINS bins of p
+# each. English completions are calibrated on WikiText-2 (the forum's English is mostly names and IDs); spelling fixes on nothing
+# yet (text to fit on has no typos, so every fix in it is wrong): the model's p, then the user's own counts.
+# CALIBRATION["kind length"][bin]: the share of such hints that came true for the forum's other users
+# (scripts/fit_hint_calibration.py; a row it has no data for: the model's p); CALIBRATION_N: how many hints that prior weighs
+# against a user's own in a bin (empirical Bayes, the same script)
+KINDS = ("zh", "zh_own", "chain", "en", "en_own", "en_fix")
+BINS = 10
+CALIBRATION: dict[str, tuple[float, ...]] = {
+    "chain 2": (0.050, 0.004, 0.129, 0.335, 0.475, 0.525, 0.650, 0.750, 0.850, 0.950),
+    "chain 3": (0.002, 0.010, 0.041, 0.157, 0.150, 0.550, 0.650, 0.750, 0.850, 0.950),
+    "chain 4": (0.002, 0.004, 0.036, 0.219, 0.317, 0.367, 0.650, 0.750, 0.850, 0.950),
+    "chain 5": (0.050, 0.020, 0.024, 0.350, 0.450, 0.550, 0.650, 0.750, 0.850, 0.950),
+    "en 0": (0.025, 0.162, 0.220, 0.310, 0.322, 0.455, 0.551, 0.697, 0.801, 0.601),
+    "en_own 0": (0.003, 0.090, 0.166, 0.233, 0.299, 0.393, 0.426, 0.569, 0.699, 0.883),
+    "zh 3": (0.032, 0.121, 0.183, 0.252, 0.333, 0.407, 0.553, 0.565, 0.841, 0.950),
+    "zh 4": (0.009, 0.077, 0.116, 0.152, 0.246, 0.333, 0.428, 0.497, 0.677, 0.950),
+    "zh 5": (0.001, 0.004, 0.016, 0.029, 0.016, 0.074, 0.039, 0.100, 0.092, 0.153),
+    "zh_own 3": (0.016, 0.106, 0.338, 0.481, 0.612, 0.693, 0.847, 0.903, 0.965, 0.976),
+    "zh_own 4": (0.005, 0.056, 0.279, 0.467, 0.605, 0.675, 0.614, 0.898, 0.853, 0.790),
+    "zh_own 5": (0.001, 0.012, 0.056, 0.047, 0.091, 0.052, 0.209, 0.214, 0.850, 0.380),
+}
+CALIBRATION_N = 100.0
+HINT_COST = 2.0  # default of the setting hint_keys: what a wrong hint costs, in keys (the user's choice: higher, fewer and surer hints)
 MAX_KEYS = 50000  # keys kept when saving (the least used go first)
 MAX_RUN = 4  # Chinese: syllables of what was typed on from a start that are learned as one outcome (a computation cap)
 CHAIN = "→"  # Chinese: key prefix of what came after a run (CompletionModel.suggest_chain), in the same counts
@@ -457,7 +486,7 @@ class Guess:
     p: float  # posterior probability that the word typed starts with it
     stop: float  # posterior probability of STOP
     seen: float  # N(key): how much the user's own typing weighs here
-    score: float = 0.0  # keys saved on average: p * keys saved - (1 - p) * WRONG
+    score: float = 0.0  # keys saved on average, wrong hints' cost taken off (CompletionModel.worth): shown when > 0
     fix: bool = False  # the suggestion changes what was typed (not only adds to it)
 
 
@@ -480,11 +509,12 @@ def _shared(a: str, b: str) -> int:
 
 
 def saved(typed: str, word: str, lang: str = "en") -> int:
-    """Keys a suggestion saves: deleting the wrong letters and typing the rest (Chinese: syllables)."""
+    """Keys a suggestion saves: deleting the wrong letters and typing the rest. Chinese: a syllable is its Bopomofo symbols and
+    the tone key (or the space of the first tone), as many Backspaces to delete."""
     n = _shared(typed, word)
     if lang == "zh":
         n = typed[:n].count(" ")
-        return (units(lang, typed) - n) + (units(lang, word) - n)
+        return sum(len(b) + 1 for b in typed.split()[n:]) + sum(len(b) + 1 for b in word.split()[n:])
     return (len(typed) - n) + (len(word) - n)
 
 
@@ -510,13 +540,24 @@ class Channel:
 
 
 class Usefulness:
-    """How suggestions shown were received: [accepted, right but typed by hand (or typed on past it), wrong, ended before it]."""
+    """How suggestions shown were received: [accepted, right but typed by hand (or typed on past it), wrong, ended before it,
+    the sum of their predicted P(right)]."""
 
     def __init__(self, counts: list[float] | None = None):
-        self.counts = list(counts) if counts else [0.0, 0.0, 0.0, 0.0]
+        self.counts = (list(counts) + [0.0] * 5)[:5] if counts else [0.0] * 5
 
-    def add(self, i: int, amount: float = 1.0) -> None:
+    def add(self, i: int, amount: float = 1.0, p: float = 0.0) -> None:
         self.counts[i] += amount
+        self.counts[4] += amount * p
+
+    def take(self) -> float:
+        """P(Tab is pressed | the hint is right), accepted against typed by hand. Prior: one hint taken (Beta(1, 0)): a hint is
+        there to be taken until the user shows otherwise (with an even prior a new user would hardly see any, and could never
+        show they want them); the first right one typed by hand brings it to 1/2."""
+        a, r = self.counts[0], self.counts[1]
+        return (a + 1.0) / (a + r + 1.0)
+
+
 
 
 class CompletionModel:
@@ -524,7 +565,10 @@ class CompletionModel:
 
     def __init__(self):
         self.counts: dict[str, dict[str, float]] = {}
-        self.useful = Usefulness()
+        self.useful = {"en": Usefulness(), "zh": Usefulness()}  # per language (English: completions and spelling fixes)
+        self.hint_cost = HINT_COST  # the setting hint_keys
+        self._predicted: dict[str, tuple[str, float]] = {}  # suggestions shown lately -> (kind, P(right)), for shown()
+        self.calib: dict[str, list[float]] = {}  # "kind bin" -> [shown, came true]: this user's calibration (calibrated)
         # Chinese outcomes of several segments (not one word of the lists): the characters typed, reading -> {text: count}
         self.texts: dict[str, dict[str, float]] = {}
         # the session layer: session -> key -> outcome -> count (memory only); session_of: the session now (the user model's)
@@ -535,6 +579,34 @@ class CompletionModel:
         self._weight: float | None = None
 
     # ---- Guessing ----
+
+    @staticmethod
+    def kind_of(kind: str, word: str) -> str:
+        """The calibration row of a hint: its kind and length (Chinese: syllables, 2 to 5 or more; English: one row)."""
+        return f"{kind} 0" if kind.startswith("en") else f"{kind} {min(5, max(2, units('zh', word)))}"
+
+    def calibrated(self, row: str, p: float) -> float:
+        """P(right) of a hint of this row (kind_of) the model gives p: the bin's Beta posterior, CALIBRATION_N hints of the prior
+        (CALIBRATION; the model's p where it has none) and this user's own."""
+        b = min(BINS - 1, max(0, int(p * BINS)))
+        prior = CALIBRATION.get(row)
+        q = prior[b] if prior is not None else (b + 0.5) / BINS
+        shown, right = self.calib.get(f"{row} {b}", (0.0, 0.0))
+        return (right + CALIBRATION_N * q) / (shown + CALIBRATION_N)
+
+    def worth(self, kind: str, word: str, p: float, keys: float) -> float:
+        """Keys a hint saves on average: P(right) calibrated x P(Tab | right) x (keys - the Tab) - P(wrong) x hint_cost."""
+        p = self.calibrated(self.kind_of(kind, word), p)
+        return p * self.useful["en" if kind.startswith("en") else "zh"].take() * (keys - 1.0) - (1.0 - p) * self.hint_cost
+
+    def _remember(self, g: Guess | None, kind: str) -> Guess | None:
+        if g is not None:
+            if len(self._predicted) > 256:
+                self._predicted.clear()
+            self._predicted[g.word.lower()] = (self.kind_of(kind, g.word), g.p)
+        return g
+
+
 
     def channel(self, lex: Lexicon, typed: str, speller=None, own: Iterable[str] = ()) -> Channel:
         """P0 over what is being typed (see the module's docstring); without a speller only the route u = typed."""
@@ -618,7 +690,8 @@ class CompletionModel:
             p = (sum(x for o, x in mine.items() if o.startswith(c)) + K * mass / z) / (n + K)
             if s_n:
                 p = (w * sum(x for o, x in here.items() if o.startswith(c)) + p) / (s_n + 1.0)
-            score = p * saved(typed, c, lang) - (1.0 - p) * WRONG
+            kind = "en_fix" if lang == "en" and not c.startswith(typed) else lang + "_own" if n > 0 else lang
+            score = self.worth(kind, c, p, saved(typed, c, lang))
             if score > best.score:
                 best = Guess(c, p, stop, n, score, not c.startswith(typed))
         return best
@@ -646,7 +719,7 @@ class CompletionModel:
         best = Guess("", 0.0, stop, n, float("-inf"), True)
         for c in sorted(set(weights) | {o for o in mine if o != STOP}):
             p = (mine.get(c, 0.0) + K * weights.get(c, 0.0) / z) / (n + K)
-            score = p * saved(typed, c) - (1.0 - p) * WRONG
+            score = self.worth("en_fix", c, p, saved(typed, c))
             if score > best.score:
                 best = Guess(c, p, stop, n, score, True)
         return best
@@ -672,22 +745,22 @@ class CompletionModel:
             g = self.guess(Lexicon(lex.lang, ()), typed, None, [w for w in own if w.startswith(typed.lower())])
         else:
             g = self.guess(lex, typed, speller, own)
-        if not g.word or g.p < SHOW_P or g.p <= g.stop or g.score <= 0 or not (fix if g.fix else complete):
+        if not g.word or g.score <= 0 or not (fix if g.fix else complete):
             return None
         word = spelled.get(g.word, g.word)
         if g.fix:
             g.word = word if word != g.word else _match_case(typed, g.word)
         else:
             g.word = typed + word[len(typed):]
-        return g
+        return self._remember(g, "en_fix" if g.fix else "en_own" if g.seen > 0 else "en")
 
     def suggest_zh(self, lex: Lexicon, typed: str, tones: tuple[int | None, ...] = ()) -> Guess | None:
         """Chinese: the reading the word being typed will most likely have (typed: reading(); tones: those typed, None where
         none was, see Lexicon.toned), or None."""
         g = self.guess(lex.toned(tones) if tones else lex, typed)
-        if not g.word or g.p < SHOW_P or g.p <= g.stop or g.score <= 0:
+        if not g.word or g.score <= 0:
             return None
-        return g
+        return self._remember(g, "zh_own" if g.seen > 0 else "zh")
 
     def suggest_chain(self, run: str) -> Guess | None:
         """Chinese, nothing of the next word typed yet: what the user typed after the run just finished (a reading), from their
@@ -705,12 +778,12 @@ class CompletionModel:
             if c == STOP:
                 continue
             p = (x / (n + K) + w * here.get(c, 0.0)) / (s_n + 1.0)
-            score = p * units("zh", c) - (1.0 - p) * WRONG
+            score = self.worth("chain", c, p, saved("", c, "zh"))
             if best is None or score > best.score:
                 best = Guess(c, p, stop, n, score)
-        if best is None or best.p < SHOW_P or best.p <= best.stop or best.score <= 0:
+        if best is None or best.score <= 0:
             return None
-        return best
+        return self._remember(best, "chain")
 
     # ---- Learning ----
 
@@ -873,7 +946,10 @@ class CompletionModel:
                     del c[w]
 
     def shown(self, suggestion: str, accepted: bool, final: str) -> Callable[[], None]:
-        """A suggestion was shown and the word is finished: how it was received (Usefulness). final is the word typed in the end."""
+        """A suggestion was shown and the word is finished: how it was received (Usefulness, with the P(right) it was shown with).
+        final is the word typed in the end."""
+        lang = "en" if suggestion.isascii() else "zh"
+        kind, p = self._predicted.get(suggestion.lower(), (None, 0.0))
         if accepted:
             i = 0
         elif final.lower().startswith(suggestion.lower()):
@@ -882,8 +958,20 @@ class CompletionModel:
             i = 3
         else:
             i = 2
-        self.useful.add(i)
-        return lambda: self.useful.add(i, -1.0)
+        self.useful[lang].add(i, 1.0, p)
+        cell = None
+        if kind is not None:  # this user's calibration of hints of this kind and p
+            cell = self.calib.setdefault(f"{kind} {min(BINS - 1, max(0, int(p * BINS)))}", [0.0, 0.0])
+            cell[0] += 1.0
+            cell[1] += i < 2
+
+        def undo() -> None:
+            self.useful[lang].add(i, -1.0, p)
+            if cell is not None:
+                cell[0] -= 1.0
+                cell[1] -= i < 2
+
+        return undo
 
     # ---- Saving ----
 
@@ -894,7 +982,8 @@ class CompletionModel:
             keys = {k: keys[k] for k in keep}
         outcomes = {w for c in keys.values() for w in c}
         texts = {r: c for r, c in self.texts.items() if r in outcomes}  # characters of outcomes still kept
-        return {"counts": {k: {w: round(v, 3) for w, v in c.items()} for k, c in keys.items()}, "useful": self.useful.counts,
+        return {"counts": {k: {w: round(v, 3) for w, v in c.items()} for k, c in keys.items()}, "useful": {k: u.counts for k, u in self.useful.items()},
+                "calib": self.calib,
                 "texts": texts, "session_ll": list(self.session_ll)}
 
     @classmethod
@@ -902,7 +991,10 @@ class CompletionModel:
         m = cls()
         if data:
             m.counts = {k: dict(c) for k, c in data.get("counts", {}).items()}
-            m.useful = Usefulness(data.get("useful"))
+            useful = data.get("useful")
+            if isinstance(useful, dict):
+                m.useful = {k: Usefulness(useful.get(k)) for k in ("en", "zh")}
+            m.calib = {k: list(v) for k, v in data.get("calib", {}).items()}
             m.texts = {r: dict(c) for r, c in data.get("texts", {}).items()}
             ll = data.get("session_ll")
             if ll and len(ll) == len(SESSION_WEIGHTS):
@@ -960,9 +1052,15 @@ def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], h
         elif j in runs:
             undo.append(model.observe_chain(runs[i], runs[j]))
     for start, typed, completed in hints:
-        if not typed:
-            continue  # a chain (nothing typed of it): learned by observe_chain above
         i = next((k for k, s in enumerate(segs) if s[0] == start), None)
+        if not typed:  # a chain (nothing typed of it): what came after is learned by observe_chain above; how it was received here
+            after = []
+            for _, b, _ in segs[i:] if i is not None else ():
+                if b is None:
+                    break
+                after += b
+            undo.append(model.shown(completed, False, reading(after)))
+            continue
         if i is None:
             continue  # what was typed from there was deleted
         n = units("zh", typed)
