@@ -70,8 +70,10 @@
 
 **小問題**
 21. ~~「標註」轉成「標着」~~（12/17：wordfreq 把 Big5 外的異體字對到常用字，着、爲、説、眞等 962 字拿到常用字的頻率；
-    Big5 外的字不用外部頻率，dictionary.taiwan_char）。剩下：詞庫沒有「標註」，「標注」頻率 0，現在轉成「標住」
-22. 安裝檔清單有 data/chinese/wiki_words.tsv，開發機上沒有這個檔（Windows 上確認）
+    Big5 外的字不用外部頻率，dictionary.taiwan_char）。~~詞庫沒有「標註」~~（12/17：官方辭典以「注」為正字，標註、加註、附註都不收；
+    改從日常文字長候選詞，data/chinese/corpus_words.tsv，見 learning.md「日常文字的候選詞」）。之後：蒐集更多台灣日常語料（論壇以外），
+    官方以外的來源要確認沒有大量大陸用法（排除名單照用）
+22. ~~安裝檔清單有 data/chinese/wiki_words.tsv~~（12/18 從清單拿掉：維基有大量大陸用法，詞只收台灣來源；日常寫法改由 corpus_words.tsv 補）
 23. ~~一直失敗的測試~~（12/17）：設定檔在同一個時間刻度內寫兩次時 refresh(force=True) 沒重讀（7 個）；1qa 現在是數字＋英文（測試換輸入）；
     test_support 兩個是 Windows 才有的東西（cmd、pipe.py 的 if _IS_WIN）
     中英相接的邊界（12/17 記下）：沒打空格時，接在網址、英文後面的注音按鍵可能被併進前面（…/PIME + cl3 → PIMEcl3嗎，

@@ -25,6 +25,10 @@ OFFICIAL_WORD_SCALE = 0.5
 # (applied by scripts/build_official_words.py)
 OFFICIAL_VARIANT_CAP = 0.5
 FORUM_WORD_SCALE = 0.5
+# Candidate words grown from everyday text (scripts/build_corpus_words.py): a weak prior, the user's typing decides (uni / bi).
+# Their frequency times this (fitted by simulation on users the candidates were not grown from); 0: not added
+DEFAULT_CORPUS_WORDS = Path(__file__).resolve().parents[2] / "data" / "chinese" / "corpus_words.tsv"
+CORPUS_WORD_SCALE = 1.0  # fitted: 8 fitting users x 200, s = 0 / 0.03 / 0.1 / 0.3 / 1 / 3 / 10, best at 1 (docs/learning.md)
 WIKI_WORD_SCALE = 0.25  # factor that new-word frequencies are multiplied by (Wikipedia over-weights proper nouns)
 CHAR_FREQ_WEIGHT = 0.3  # weight of the external frequency when redistributing frequencies among characters with the same sound and tone (tuned on forum text)
 
@@ -108,6 +112,8 @@ class Dictionary:
         forum_words: str | Path | None = DEFAULT_FORUM_WORDS,
         official_words: str | Path | None = DEFAULT_OFFICIAL_WORDS,
         official_scale: float = OFFICIAL_WORD_SCALE,
+        corpus_words: str | Path | None = DEFAULT_CORPUS_WORDS,
+        corpus_scale: float | None = None,
     ) -> Dictionary:
         entries: list[tuple[str, Bases, Tones, int]] = []
         with open(path, encoding="utf-8") as f:
@@ -135,6 +141,9 @@ class Dictionary:
             entries.extend(_load_wiki_words(forum_words, {e[0] for e in entries}, 0, FORUM_WORD_SCALE))
         if official_words is not None and Path(official_words).exists() and official_scale > 0:
             entries.extend(_load_wiki_words(official_words, {e[0] for e in entries}, 0, official_scale))
+        corpus_scale = CORPUS_WORD_SCALE if corpus_scale is None else corpus_scale
+        if corpus_words is not None and Path(corpus_words).exists() and corpus_scale > 0:
+            entries.extend(_load_wiki_words(corpus_words, {e[0] for e in entries}, 0, corpus_scale))
         if char_freq is not None and Path(char_freq).exists() and char_weight > 0:
             entries = _reweight_chars(entries, _load_char_freq(char_freq), char_weight)
         return cls(entries, norm_words=n_base)

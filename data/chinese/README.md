@@ -8,6 +8,7 @@
 | `wiki_words.tsv` | 詞庫沒有的新詞（賽季、聲優…） | 由 `scripts/build_new_words.py` 從中文維基百科發現；CC-BY-SA 4.0（維基百科貢獻者） |
 | `forum_words.tsv` | 口語與遊戲用詞（詞庫與維基沒有的） | 由 `scripts/build_forum_words.py` 從論壇文字統計；只有詞、讀音與次數，沒有原文與作者。**在版控內** |
 | `official_words.tsv` | 台灣官方詞表中 libchewing 沒有、wordfreq 有頻率的詞（約 2.9 萬詞，含醫學、資訊等學科詞） | 由 `scripts/build_official_words.py` 產生。**在版控內**。來源見下 |
+| `corpus_words.tsv` | 從日常文字長出的候選詞（標註、召喚物…，也有「的時候」這類搭配），進詞庫當先驗，使用者的打字決定用不用 | 由 `scripts/build_corpus_words.py` 從論壇文字長出（不含評測與擬合用的作者）；只有詞、讀音與次數，沒有原文與作者。**在版控內** |
 | `excluded_words.txt` | 不能加進詞庫或補完的詞：大陸用語與粗話（約 6.5 萬詞） | 同上。**在版控內** |
 
 `official_words.tsv` 的來源與授權：
