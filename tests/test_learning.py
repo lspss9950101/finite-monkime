@@ -33,16 +33,10 @@ def test_settings_of_another_version_load():
     assert UserModel.from_json(data).config.accept_weight == 0.4
 
 
-def _stm_model(**cfg):
+def _model(**cfg):
     from monkime.learning import LearnConfig
 
-    u = UserModel(LearnConfig(stm=True, **cfg))
-    u.general = lambda w: 12.0
-    return u
-
-
-def _plain_model():
-    u = UserModel()
+    u = UserModel(LearnConfig(**cfg))
     u.general = lambda w: 12.0
     return u
 
@@ -54,33 +48,53 @@ def _commits(u, scopes):
         u.observe_commit(words[: 1 + i % 2], manual={0} if i % 3 == 0 else set())
 
 
-def test_short_term_memory_moved_at_once_is_the_same_as_without():
-    scopes = [("a", "t1")] * 3 + [("b", "t2")] * 2 + [("a", "t1")]
-    plain, stm = _plain_model(), _stm_model(stm_half_life=0, stm_boost=1.0, stm_keep=1.0)
-    _commits(plain, scopes)
-    _commits(stm, scopes)
-    for scope in (("a", "t1"), ("b", "t2"), ("c", "")):
-        plain.set_scope(*scope)
-        stm.set_scope(*scope)
-        for prev, seg in ((None, Segment(0, 2, "猴子", "zh", (), 9.0)), ("猴子", Segment(2, 4, "香蕉", "zh", (), 9.0))):
-            assert math.isclose(plain.adjust(prev, seg), stm.adjust(prev, seg), rel_tol=1e-9)
-
-
-def test_short_term_memory_counts_more_now_and_moves_to_long_term():
+def test_session_layer_counts_in_its_session_and_is_undone():
     seg = Segment(0, 2, "猴子", "zh", (), 9.0)
-    u = _stm_model(stm_half_life=5, stm_boost=3.0, stm_keep=1.0)
+    u = _model(session_gamma_uni=3000.0)
+    plain = _model(session_layer=False)
+    for m in (u, plain):
+        m.set_scope("a", "t1")
+        m.observe_commit([seg])
+    assert u.adjust(None, seg) < plain.adjust(None, seg)  # likelier in the session it was typed in
+    u.set_scope("b", "t2")  # another session: only the user's own counts
+    plain.set_scope("b", "t2")
+    assert math.isclose(u.adjust(None, seg), plain.adjust(None, seg), rel_tol=1e-9)
     u.set_scope("a", "t1")
-    u.observe_commit([seg], manual={0})
-    fresh = u.adjust(None, seg)
-    plain = _plain_model()
-    plain.set_scope("a", "t1")
-    plain.observe_commit([seg], manual={0})
-    assert fresh < plain.adjust(None, seg)  # counts more while in short-term memory
-    u.set_scope("b", "t2")  # another session: only what has been consolidated
-    assert u.adjust(None, seg) > fresh
-    for _ in range(100):
-        u.observe_commit([Segment(0, 2, "香蕉", "zh", (), 9.0)])
-    assert not u.stm.has(u._stm_session(), "uni", "猴子")
-    now = sum(v * u.decay ** (u.clock - t) for v, t in u.uni.data["猴子"].values())
-    # stm_keep 1: everything ends up in long-term memory (what moved later has decayed less there)
-    assert 3.0 * u.decay ** (u.clock - 1) <= now <= 3.0
+    u.observe_commit([Segment(0, 2, "香蕉", "zh", (), 9.0)])
+    u.undo_last_commit()
+    assert u.session_counts.get(u._session_key(), "uni", "香蕉") == 0
+    assert u.session_counts.get(u._session_key(), "uni", "猴子") == 1
+
+
+def test_session_layer_weight_is_learned_from_the_choices():
+    """The N-best of each sentence and what was sent: a user whose choices follow what this session typed moves the weight up,
+    one whose choices go against it moves it down; undo takes the evidence back."""
+    from monkime.learning import SESSION_WEIGHTS
+
+    monkey, throat = Segment(0, 2, "猴子", "zh", (), 9.0), Segment(0, 2, "喉子", "zh", (), 9.0)
+
+    def choice(label):  # both 9.0 without the user model; the costs given are with it, as it is now
+        def cost(u, seg):
+            return 9.0 + u.adjust(None, seg)
+        return lambda u: (None, [([monkey], cost(u, monkey)), ([throat], cost(u, throat))], label)
+
+    def run(follows: bool):
+        u = _model()
+        u.set_scope("a", "t1")
+        start = u.session_weights()[0]
+        for _ in range(6):
+            u.observe_commit([monkey])  # typed in this session
+            u.observe_commit([monkey if follows else throat], choice=choice(0 if follows else 1)(u))
+        return u, start
+
+    up, start = run(True)
+    down, _ = run(False)
+    assert up.session_weights()[0] > start > down.session_weights()[0]
+    assert down.session_weights()[0] < 0.2 * SESSION_WEIGHTS[-1]
+    ll = list(up.session_ll)
+    up.observe_commit([monkey], choice=choice(0)(up))
+    assert up.session_ll != ll
+    up.undo_last_commit()
+    assert up.session_ll == ll
+    back = UserModel.from_json(up.to_json())
+    assert back.session_ll == up.session_ll

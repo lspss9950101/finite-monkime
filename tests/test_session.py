@@ -214,6 +214,7 @@ def test_user_model_roundtrip(tmp_path):
     back = UserModel.load(f)
     back.set_scope("app", "ctx")
     seg = Segment(0, 1, "店", "zh")
+    user.set_session("after reload")  # what was typed in a session stays in memory (the session layer): compare in a new one
     assert back.adjust("家", seg) == pytest.approx(user.adjust("家", seg))
     assert back.words.keys() == user.words.keys()
 
@@ -337,6 +338,7 @@ def test_typo_habit_roundtrip(engine, tmp_path):
     user.observe_commit([seg])
     user.save(tmp_path / "u.json")
     loaded = UserModel.load(tmp_path / "u.json")
+    user.set_session("after reload")  # (the session layer stays in memory)
     assert loaded.adjust(None, seg) == pytest.approx(user.adjust(None, seg))
 
 

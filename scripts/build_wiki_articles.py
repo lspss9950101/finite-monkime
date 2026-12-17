@@ -14,6 +14,9 @@ converted as scripts/build_wiki_corpus.py does; articles with --min to --max sen
 Each sentence is then cut at punctuation and digits into what is typed in one go, as the forum corpus is
 (scripts/build_bahamut_corpus.py: chunks).
 
+With --fit: articles from train-00004 instead (not the evaluation's), into user_data/eval/wiki_articles_fit.tsv, for fitting
+(scripts/fit_session_layer.py).
+
 Output user_data/eval/wiki_articles.tsv (not in version control; Wikipedia, CC-BY-SA 4.0): title<TAB>piece, in order.
 """
 
@@ -41,9 +44,13 @@ def main() -> None:
     ap.add_argument("--articles", type=int, default=28)
     ap.add_argument("--min", type=int, default=80, help="fewest sentences in an article")
     ap.add_argument("--max", type=int, default=300, help="most sentences in an article")
+    ap.add_argument("--fit", action="store_true", help="fitting articles from train-00004 (wiki_articles_fit.tsv)")
     args = ap.parse_args()
+    source, out = SOURCE, OUT
+    if args.fit:
+        source, out = W.HF_DIR / "train-00004-of-00006.parquet", OUT.with_name("wiki_articles_fit.tsv")
     W._init()
-    pf = pq.ParquetFile(SOURCE)
+    pf = pq.ParquetFile(source)
     step = 10  # every 10th article is looked at (the cleaning is slow); of those that fit, --articles evenly spread are kept
     fit: list[tuple[str, list[str]]] = []
     seen = 0
@@ -56,14 +63,14 @@ def main() -> None:
             if args.min <= len(sents) <= args.max:
                 fit.append((title, sents))
     kept = [fit[i * len(fit) // args.articles] for i in range(min(args.articles, len(fit)))]
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    with OUT.open("w", encoding="utf-8", newline="\n") as f:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8", newline="\n") as f:
         for title, sents in kept:
             for s in sents:
                 for piece in chunks(s, MIN_HAN):
                     f.write(f"{title}\t{piece}\n")
     n = sum(len(s) for _, s in kept)
-    print(f"wrote {OUT.relative_to(ROOT)}: {len(kept)} articles, {n} sentences ({len(fit)} fit, of {seen // step} looked at)")
+    print(f"wrote {out.relative_to(ROOT)}: {len(kept)} articles, {n} sentences ({len(fit)} fit, of {seen // step} looked at)")
 
 
 if __name__ == "__main__":

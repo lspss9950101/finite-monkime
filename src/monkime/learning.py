@@ -44,6 +44,24 @@ def is_punct(seg: Segment) -> bool:
 # Full-width / half-width punctuation habits (smart punctuation, engine.FULL_PUNCT): two forms of the same key
 PUNCT_FORMS = {"[": "「", "]": "」", "'": "、", ",": "，", ".": "。", ";": "；", "...": "……", "--": "——"}
 _FULL_TO_KEY = {v: k for k, v in PUNCT_FORMS.items()}
+# The session layer's weights 1 / gamma_u and 1 / gamma_b: the values their posterior is kept over (a computation grid, every pair),
+# and P(pair) before the user's evidence, row by uni weight (pretrained: scripts/fit_session_layer.py --prior)
+SESSION_WEIGHTS = (0.0, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3)
+SESSION_BI_WEIGHTS = (0.0, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1)
+SESSION_PRIOR = (
+    (0.002, 0.002, 0.002, 0.002, 0.002, 0.002),
+    (0.002, 0.002, 0.002, 0.002, 0.002, 0.002),
+    (0.002, 0.002, 0.002, 0.002, 0.002, 0.002),
+    (0.002, 0.002, 0.440, 0.002, 0.002, 0.002),
+    (0.002, 0.002, 0.416, 0.011, 0.002, 0.002),
+    (0.051, 0.021, 0.002, 0.002, 0.002, 0.002),
+)
+def session_pairs() -> list[tuple[float, float]]:
+    """(uni, bi) weights of the session layer, in the order of UserModel.session_ll."""
+    return [(u, b) for u in SESSION_WEIGHTS for b in SESSION_BI_WEIGHTS]
+
+
+SESSION_NBEST = 8  # computation cap: the sentence candidates the user's choice is compared with
 SESSION_LIMIT = 64  # how many sessions' punctuation habits to remember (memory only)
 
 
@@ -108,13 +126,13 @@ class LearnConfig:
     punct_scale: float = 2.0
     punct_session_weight: float = 2.0
     term_prior: float = 0.01  # where a project is relevant, this share of the words is expected to come from its terms (topics.py)
-    # Short-term memory (experiment, off by default): words and collocations go first into a per-session table; each commit moves a share of it
-    # into the long-term tables (an exponential moving average). While in short-term memory they count stm_boost times; what leaves it counts stm_keep.
-    # stm_half_life 0 = moved at once, which with stm_boost 1 and stm_keep 1 is exactly the behaviour without it
-    stm: bool = False
-    stm_half_life: float = 20.0  # in commits (of any session)
-    stm_boost: float = 3.0
-    stm_keep: float = 1.0
+    # The session layer (a hierarchical Dirichlet over the user's): in a typing session P(w) = (n_s(w) + gamma_u P_user(w)) / (N_s + gamma_u)
+    # and P(b | a) = (n_s(a, b) + gamma_b P_user(b | a)) / (n_s(a) + gamma_b), n_s what was typed in this session (counted in the user's
+    # tables too, at once). gamma: how many tokens the user's own distribution weighs against the session's. Its weight 1 / gamma_u is
+    # learned per user (SESSION_WEIGHTS, UserModel._observe_session): how much a word typed in this session says depends on what the
+    # user writes (a long document: much; short posts on changing topics: little). session_gamma_uni > 0 fixes it instead (experiments)
+    session_layer: bool = True
+    session_gamma_uni: float = 0.0
 
     @classmethod
     def from_saved(cls, data: dict) -> LearnConfig:
@@ -214,56 +232,23 @@ def symbol_class(sym: str) -> str:
     return "emoji" if "\ufe0f" in sym or any(ord(c) >= 0x1F000 for c in sym) else "symbol"
 
 
-class ShortTerm:
-    """Short-term memory of words and collocations (LearnConfig.stm): session -> {(table name, key): [count, scope]}, memory only.
-
-    Every commit, a share of every session's counts leaves short-term memory and is added to the long-term table (scaled by stm_keep), in the
-    scope it was observed in: long-term memory is an exponential moving average of what passed through short-term memory."""
+class SessionCounts:
+    """What was typed in each typing session (the session layer, LearnConfig.session_gamma_*): session -> {(table name, key): count}.
+    Memory only; the oldest sessions go beyond SESSION_LIMIT."""
 
     def __init__(self) -> None:
-        self.sessions: dict[object, dict[tuple[str, object], list]] = {}
+        self.sessions: dict[object, dict[tuple[str, object], float]] = {}
 
-    def add(self, session: object, name: str, key: object, scope: Scope, amount: float) -> None:
+    def mine(self, session: object) -> dict[tuple[str, object], float]:
         mine = self.sessions.pop(session, None) or {}
         self.sessions[session] = mine  # most recently used goes last
-        cell = mine.get((name, key))
-        if cell is None:
-            mine[(name, key)] = [amount, scope]
-        else:
-            cell[0] += amount
-            cell[1] = scope
+        while len(self.sessions) > SESSION_LIMIT:
+            del self.sessions[next(iter(self.sessions))]
+        return mine
 
     def get(self, session: object, name: str, key: object) -> float:
         mine = self.sessions.get(session)
-        cell = mine.get((name, key)) if mine else None
-        return cell[0] if cell is not None else 0.0
-
-    def has(self, session: object, name: str, key: object) -> bool:
-        mine = self.sessions.get(session)
-        return bool(mine) and (name, key) in mine
-
-    def consolidate(self, share: float, keep: float, store) -> None:
-        """Move this share of everything into long-term memory: store(name, key, scope, amount)."""
-        for session in list(self.sessions):
-            mine = self.sessions[session]
-            for k, cell in list(mine.items()):
-                moved = cell[0] * share
-                cell[0] -= moved
-                if keep > 0 and moved > 0:
-                    store(k[0], k[1], cell[1], moved * keep)
-                if cell[0] < 1e-3:
-                    if keep > 0 and cell[0] > 0:
-                        store(k[0], k[1], cell[1], cell[0] * keep)
-                    del mine[k]
-            if not mine:
-                del self.sessions[session]
-        while len(self.sessions) > SESSION_LIMIT:  # the oldest session leaves short-term memory altogether
-            self.consolidate_session(next(iter(self.sessions)), keep, store)
-
-    def consolidate_session(self, session: object, keep: float, store) -> None:
-        for (name, key), (v, scope) in self.sessions.pop(session, {}).items():
-            if keep > 0:
-                store(name, key, scope, v * keep)
+        return mine.get((name, key), 0.0) if mine else 0.0
 
 
 def _log_betainc(a: float, b: float, x: float) -> float:
@@ -318,8 +303,12 @@ class UserModel:
         self.session: object | None = None
         self.session_punct: dict[object, dict[tuple, float]] = {}
         self._session_journal: list[tuple[dict, tuple, float]] = []  # what the last commit added (for undo)
-        self.stm = ShortTerm()  # LearnConfig.stm (experiment)
-        self.stm_session: object | None = None  # the simulation's sessions (sittings); None = this typing session and scope
+        self.session_counts = SessionCounts()  # the session layer (LearnConfig.session_gamma_*)
+        self.sitting: object | None = None  # the simulation's sessions (sittings); None = this typing session and scope
+        # log likelihood of the user's choices under each of SESSION_WEIGHTS (_observe_session); the weight used is the posterior mean
+        self.session_ll: list[float] = [0.0] * (len(SESSION_WEIGHTS) * len(SESSION_BI_WEIGHTS))  # by (uni, bi), row by uni
+        self._session_w: tuple[float, float] | None = None  # (uni, bi) weight in use; None: to compute
+        self._session_w_fixed: tuple[float, float] | None = None  # (_observe_session: each weight in turn)
         # words the dictionary lacks (project words, words added in the settings): bases -> [Entry]; prefixes are for engine pruning.
         # Their frequency is the prior of composing them from dictionary words (Engine.composed_freq, set_composer), not a constant
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
@@ -371,6 +360,7 @@ class UserModel:
         # a few engine weights learned from each commit (online.py; used when attached to the engine, setting online_weights)
         self.online = OnlineWeights()
         self.completion = CompletionModel()  # completion.py: which word each start of a word turned out to be
+        self.completion.session_of = self._session_key
 
     # ---- Context ----
 
@@ -486,8 +476,7 @@ class UserModel:
         if (
             not term and not self.uni.data.get(t) and not self.neg_uni.data.get(t)
             and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t)) and (prev, t) not in self.floors))
-            and not (self.config.stm and (self.stm.has(self._stm_session(), "uni", t)
-                                          or (prev is not None and self.stm.has(self._stm_session(), "bi", (prev, t)))))
+            and not self._in_session(prev, t)
         ):
             return -typo
         cfg = self.config
@@ -524,8 +513,7 @@ class UserModel:
         if (
             not term and not self.uni.data.get(t) and not self.neg_uni.data.get(t)
             and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t)) and (prev, t) not in self.floors))
-            and not (cfg.stm and (self.stm.has(self._stm_session(), "uni", t)
-                                  or (prev is not None and self.stm.has(self._stm_session(), "bi", (prev, t)))))
+            and not self._in_session(prev, t)
         ):
             return out
         out["user_gain"] = -self._gain(prev, seg, term)
@@ -534,9 +522,72 @@ class UserModel:
         out["user_neg_uni"] = math.log1p(self._effective(self.neg_uni, seg.text))
         return out
 
-    def _stm_session(self) -> object:
-        """Short-term memory is per session and scope, unless the simulation gives its own sessions (stm_session)."""
-        return self.stm_session if self.stm_session is not None else (self.session, self.scope)
+    def _session_key(self) -> object:
+        """The session layer is per typing session and scope, unless the simulation gives its own sessions (sitting)."""
+        return self.sitting if self.sitting is not None else (self.session, self.scope)
+
+    def session_weights(self) -> tuple[float, float]:
+        """(uni, bi) weight of the session layer's counts: 1 / gamma_u and 1 / gamma_b. The posterior mean over SESSION_WEIGHTS."""
+        if self._session_w_fixed is not None:
+            return self._session_w_fixed
+        if self._session_w is None:
+            cfg = self.config
+            if not cfg.session_layer:
+                self._session_w = (0.0, 0.0)
+            elif cfg.session_gamma_uni > 0:
+                self._session_w = (1.0 / cfg.session_gamma_uni, 100.0 / cfg.session_gamma_uni)
+            else:
+                prior = [p for row in SESSION_PRIOR for p in row]
+                logs = [math.log(p) + ll if p > 0 else -math.inf for p, ll in zip(prior, self.session_ll)]
+                top = max(logs)
+                post = [math.exp(x - top) for x in logs]
+                z = sum(post)
+                pairs = session_pairs()
+                self._session_w = (sum(p * u for p, (u, _) in zip(post, pairs)) / z, sum(p * b for p, (_, b) in zip(post, pairs)) / z)
+        return self._session_w
+
+    def _path_adjust(self, prev: str | None, segments: list[Segment]) -> float:
+        out = 0.0
+        for seg in segments:
+            if seg.kind == "space":
+                continue
+            out += self.adjust(prev, seg)
+            prev = seg.text
+        return out
+
+    def _observe_session(self, choice: tuple[str | None, list[tuple[list[Segment], float]], int]) -> None:
+        """The user's evidence on the session layer's weight. choice: (the word before, the N-best of the sentence's keys as
+        (segments, cost) with the user model as it is, which of them was sent). Under each of SESSION_WEIGHTS the costs are taken
+        again (the user model's part with that weight instead) and the log likelihood of what was sent, a softmax over the N-best,
+        is added (as online.py learns the engine's weights). Only sentences where a word was typed in this session can tell the
+        weights apart. Before this commit's counts are added."""
+        mine = self.session_counts.sessions.get(self._session_key())
+        if not mine:
+            return
+        prev, cands, label = choice
+        if not any(("uni", seg.text) in mine for segs, _ in cands for seg in segs):
+            return
+        now = [self._path_adjust(prev, segs) for segs, _ in cands]
+        before = list(self.session_ll)
+        for k, pair in enumerate(session_pairs()):
+            self._session_w_fixed = pair
+            cost = [c - a + self._path_adjust(prev, segs) for (segs, c), a in zip(cands, now)]
+            lo = min(cost)
+            self.session_ll[k] += lo - cost[label] - math.log(sum(math.exp(lo - c) for c in cost))
+        self._session_w_fixed = None
+        self._session_w = None
+
+        def undo() -> None:
+            self.session_ll = before
+            self._session_w = None
+
+        self._undo.append(undo)
+
+    def _in_session(self, prev: str | None, t: str) -> bool:
+        if self.session_weights()[0] <= 0:
+            return False
+        sess = self._session_key()
+        return bool(self.session_counts.get(sess, "uni", t) or (prev is not None and self.session_counts.get(sess, "bi", (prev, t))))
 
     def _gain(self, prev: str | None, seg: Segment, term: float = 0.0) -> float:
         """How much likelier the word is for this user than in general: log P(word | prev, what the user typed) - log P(word).
@@ -545,22 +596,26 @@ class UserModel:
         So typing a rare word once says a lot about the user, typing a common one hardly anything. The totals are left out: they are the same for
         every word at a place, and including them made no difference.
         term: probability that it is typed as a term of a project; added to the general probability (two sources of words)."""
+        cfg = self.config
         n = self._effective(self.uni, seg.text)
         after = self._effective(self.bi, (prev, seg.text)) if prev is not None else 0.0
-        if self.config.stm:
-            boost, sess = self.config.stm_boost, self._stm_session()
-            n += boost * self.stm.get(sess, "uni", seg.text)
+        # the session layer: P_s(w) is proportional to P(w) + n_s(w) / gamma_u, P_s(b | a) to P(b | a) + n_s(a, b) / gamma_b
+        n_s = after_s = 0.0
+        w_uni, w_bi = self.session_weights()
+        if w_uni > 0:
+            sess = self._session_key()
+            n_s = self.session_counts.get(sess, "uni", seg.text) * w_uni
             if prev is not None:
-                after += boost * self.stm.get(sess, "bi", (prev, seg.text))
+                after_s = self.session_counts.get(sess, "bi", (prev, seg.text)) * w_bi
         floor = self.floors.get((prev, seg.text)) if prev is not None else None
-        if n <= 0 and after <= 0 and not term and not floor:
+        if n <= 0 and after <= 0 and not term and not floor and not n_s and not after_s:
             return 0.0
         cost = self.general(seg.text) if self.general is not None else None
         general = math.exp(-(cost if cost is not None else max(0.5, seg.cost - seg.typo_cost)))
-        own = general + term + n / self.config.prior_words
+        own = general + term + n / cfg.prior_words + n_s
         if floor:  # a candidate word once grown: b after a stays at least as likely as the candidate's prior says
-            after = max(after, self.config.prior_after * own * (floor - 1.0))
-        return math.log(own / general) + math.log1p(after / (self.config.prior_after * own))
+            after = max(after, cfg.prior_after * own * (floor - 1.0))
+        return math.log(own / general) + math.log1p((after / cfg.prior_after + after_s) / own)
 
     def _punct_count(self, key: tuple) -> float:
         n = self._effective(self.punct, key)
@@ -666,6 +721,7 @@ class UserModel:
         take_back: list[tuple] = (),  # type: ignore[assignment]
         following: str | None = None,
         wrong_last: bool = False,
+        choice: tuple | None = None,
     ) -> None:
         """One commit. manual: indices of the segments the user picked themselves; rejected: the (preceding text, automatic segmentation) pairs that were changed.
 
@@ -673,6 +729,7 @@ class UserModel:
         retyped: segments typed wrongly before a backspace-and-retype (text is the word finally committed, typo is the error made), used to learn typo habits.
         take_back: journal items of earlier commits that this one corrects (aftercommit.py); following: the word after the corrected place.
         wrong_last: a word of the last commit turned out to be wrong.
+        choice: the N-best of the sentence and which was sent, for the session layer's weight (_observe_session).
         """
         cfg = self.config
         self.clock += 1
@@ -684,6 +741,8 @@ class UserModel:
         self._moves = []
         for item in take_back:
             self._take_back(*item)
+        if choice is not None:
+            self._observe_session(choice)
         self._learn_punct(segments, manual, prev)
         undo_hit = self.topics.hit("".join(s.text for s in segments), self.window, self.clock)
         if undo_hit is not None:
@@ -735,8 +794,6 @@ class UserModel:
                 self._add(self.neg_bi, (p, seg.text), cfg.reject_weight)
         self._add(self.volume, "", float(max(chars, 1)))
         self._grow(segments)
-        if cfg.stm:
-            self._consolidate()
         if keys is not None:
             for b in find_boundaries(segments, keys):
                 if not b.required:
@@ -754,20 +811,12 @@ class UserModel:
         self._last_journal, self._journal = self._journal, None
 
     def _add_word(self, table: Decayed, key: object, amount: float) -> None:
-        """Words and collocations: into short-term memory when it is on (experiment; not undoable there), else straight into the table."""
-        if not self.config.stm:
-            self._add(table, key, amount)
-            return
-        self.stm.add(self._stm_session(), "uni" if table is self.uni else "bi", key, self.scope, amount)
-
-    def _consolidate(self) -> None:
-        cfg = self.config
-        share = 1.0 if cfg.stm_half_life <= 0 else 1.0 - 0.5 ** (1.0 / cfg.stm_half_life)
-
-        def store(name: str, key: object, scope: Scope, amount: float) -> None:
-            getattr(self, name).add(key, scope, amount, self.clock, self.decay)
-
-        self.stm.consolidate(share, cfg.stm_keep, store)
+        """Words and collocations: into the table, and into this session's counts for the session layer (undone with the commit)."""
+        self._add(table, key, amount)
+        mine = self.session_counts.mine(self._session_key())  # (counted even while the weight is 0: it is learned from them)
+        k = ("uni" if table is self.uni else "bi", key)
+        mine[k] = mine.get(k, 0.0) + 1.0  # a word typed counts once, picked or not (as fitted: fit_session_layer.py)
+        self._session_journal.append((mine, k, 1.0))
 
     def _take_back(self, table: Decayed, key: object, scope: Scope, amount: float, clock: float) -> None:
         gone = table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
@@ -1299,6 +1348,7 @@ class UserModel:
             "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in self.grown.items()],
             "floors": [[a, b, r] for (a, b), r in self.floors.items()],
             "dissolved": sorted(self.dissolved),
+            "session_ll": list(self.session_ll),
             "topics": self.topics.dump(),
             "en_words": sorted(self.en_words),
             "symbol_picks": self.symbol_picks,
@@ -1333,6 +1383,9 @@ class UserModel:
         m.grown = {w: (tuple(ps), tuple(bs)) for w, ps, bs in data.get("grown", [])}
         m.floors = {(a, b): r for a, b, r in data.get("floors", [])}
         m.dissolved = set(data.get("dissolved", []))
+        ll = data.get("session_ll")
+        if ll and len(ll) == len(m.session_ll):
+            m.session_ll = list(ll)
         m.drop_learned_words(data.get("auto_words", ()))
         m.topics.load(data.get("topics", {}))
         m.en_words = set(data.get("en_words", []))
@@ -1342,6 +1395,7 @@ class UserModel:
         m.word_ask = dict(data.get("word_ask", {}))
         m.online = OnlineWeights.from_dump(data.get("online"))
         m.completion = CompletionModel.from_dump(data.get("completion"))
+        m.completion.session_of = m._session_key
         return m
 
     def save(self, path: str | Path) -> None:

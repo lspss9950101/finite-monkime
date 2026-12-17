@@ -67,7 +67,19 @@ def run_user(user: str, settings: tuple | None = None) -> dict:
     words = OPTIONS["words"]
     from eval_zh_completion import user_file
 
-    lines = user_file(user).read_text(encoding="utf-8").splitlines()[: OPTIONS["per_user"]]
+    if OPTIONS.get("mix"):  # articles in turns (eval_zh_completion.mixed_articles)
+        from eval_zh_completion import mixed_articles
+
+        lines = mixed_articles(OPTIONS["mix"] == "fit")[user][: OPTIONS["per_user"]]
+    elif OPTIONS.get("wiki"):  # an article is a user and one session (board wiki, thread its title)
+        from eval_zh_completion import wiki_articles
+
+        lines = wiki_articles(OPTIONS["wiki"] == "fit")[user][: OPTIONS["per_user"]]
+    else:
+        lines = user_file(user).read_text(encoding="utf-8").splitlines()[: OPTIONS["per_user"]]
+    sittings = None
+    if OPTIONS.get("sittings") and not OPTIONS.get("wiki"):  # sessions of the session layer: sittings (scripts/build_bahamut_sessions.py)
+        sittings = user_file(user).with_suffix(".sessions").read_text(encoding="utf-8").split()
     model = UserModel() if OPTIONS["learn"] else None
     if model is not None:
         for name, value in (settings if settings is not None else OPTIONS["set"]):
@@ -77,8 +89,12 @@ def run_user(user: str, settings: tuple | None = None) -> dict:
     drop = random.Random(f"{user}-tone-drop")
     seen: dict[str, int] = {}
     out = {"sentences": 0, "first": 0, "actions": 0, "words": {b: [0, 0] for b in BUCKETS}}
-    for line in lines:
+    for n_line, line in enumerate(lines):
         board, thread, text = line.split("\t", 2)
+        if model is not None and sittings is not None:
+            model.sitting = ("sitting", sittings[n_line])
+        if model is not None and OPTIONS.get("mix"):  # a session per article, one scope for all
+            model.sitting, thread = ("article", "" if OPTIONS.get("one_session") else thread), ""
         try:
             units = sentence_to_units(text, d, typist=typist)
         except ReverseLookupError:
@@ -112,6 +128,10 @@ def run_user(user: str, settings: tuple | None = None) -> dict:
         out["sentences"] += 1
         out["first"] += r.first_correct
         out["actions"] += r.actions
+    if model is not None:
+        out["session_ll"] = list(model.session_ll)  # (fit_session_layer.py --prior)
+        out["session_w"] = model.session_weights()[0]
+    out["user"] = user
     return out
 
 
@@ -144,26 +164,44 @@ def main() -> None:
     ap.add_argument("--grid", nargs="+", metavar="FIELD=VALUE[,FIELD=VALUE]",
                     help="several LearnConfig settings at once in one pool (base = as configured), one line each")
     ap.add_argument("--chars", action="store_true", help="the simulated user fixes one character at a time (simulate_sentence chars)")
+    ap.add_argument("--wiki", choices=["eval", "fit"], help="Wikipedia articles, each one user and one session: the evaluation's "
+                    "(build_wiki_articles.py) or the ones for fitting (--fit)")
+    ap.add_argument("--one-session", action="store_true", help="with --mix: one session for all the articles (a control)")
+    ap.add_argument("--mix", choices=["eval", "fit"], help="Wikipedia articles typed in turns, a session per article "
+                    "(eval_zh_completion.mixed_articles)")
+    ap.add_argument("--sittings", action="store_true", help="sessions of the session layer are sittings (build_bahamut_sessions.py), "
+                    "not the thread and board")
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--session-ll", type=Path, help="write each user's session_ll (base setting) here, for fit_session_layer.py --prior")
     args = ap.parse_args()
     options = {"per_user": args.per_user, "tone_drop": args.tone_drop, "noise": args.noise, "full": args.full,
-               "learn": not args.no_learn, "set": parse_set(args.set), "chars": args.chars}
+               "learn": not args.no_learn, "set": parse_set(args.set), "chars": args.chars,
+               "sittings": args.sittings, "wiki": args.wiki, "mix": args.mix, "one_session": args.one_session}
     if args.train:
         from eval_zh_completion import train_users
 
         users = train_users()[: args.users]
+    elif args.mix:
+        from eval_zh_completion import mixed_articles
+
+        users = list(mixed_articles(args.mix == "fit"))[: args.users]
+    elif args.wiki:
+        from eval_zh_completion import wiki_articles
+
+        users = list(wiki_articles(args.wiki == "fit"))[: args.users]
     else:
         manifest = json.loads((simulate.CORPUS / "manifest.json").read_text(encoding="utf-8"))
         users = [x["user"] for x in sorted(manifest["sim"], key=lambda x: -x["chunks"])][: args.users]
     if args.grid:
         settings = {g: () if g == "base" else parse_set(g.split(",")) for g in args.grid}
-        totals = {g: {"sentences": 0, "first": 0, "actions": 0, "later": [0, 0]} for g in settings}
+        totals = {g: {"sentences": 0, "first": 0, "actions": 0, "later": [0, 0], "w": []} for g in settings}
         with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(options,)) as ex:
             futs = {ex.submit(run_user, u, sp): g for u in users for g, sp in settings.items()}
             for fut in as_completed(futs):
                 r, t = fut.result(), totals[futs[fut]]
                 for k in ("sentences", "first", "actions"):
                     t[k] += r[k]
+                t["w"].append(r.get("session_w", 0.0))
                 for b, (c, ok) in r["words"].items():
                     if b != "1st":
                         t["later"][0] += c
@@ -171,12 +209,16 @@ def main() -> None:
         for g, t in totals.items():
             n = max(t["sentences"], 1)
             print(f"{g:10} first {100 * t['first'] / n:6.2f}%  actions {t['actions'] / n:6.3f}  "
-                  f"later {100 * t['later'][1] / max(t['later'][0], 1):5.1f}% of {t['later'][0]}", flush=True)
+                  f"later {100 * t['later'][1] / max(t['later'][0], 1):5.1f}% of {t['later'][0]}  "
+                  f"session weight median {sorted(t['w'])[len(t['w']) // 2]:.2g}", flush=True)
         return
     total = {"sentences": 0, "first": 0, "actions": 0, "words": {b: [0, 0] for b in BUCKETS}}
+    lls = {}
     with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(options,)) as ex:
         for fut in as_completed([ex.submit(run_user, u) for u in users]):
             r = fut.result()
+            if "session_ll" in r:
+                lls[r["user"]] = r["session_ll"]
             for k in ("sentences", "first", "actions"):
                 total[k] += r[k]
             for b, (n, ok) in r["words"].items():
@@ -194,6 +236,8 @@ def main() -> None:
             later[1] += ok
         print(f"  {b:7}{c:7}{100 * ok / max(c, 1):7.1f}%")
     print(f"  {'later':7}{later[0]:7}{100 * later[1] / max(later[0], 1):7.1f}%")
+    if args.session_ll:
+        args.session_ll.write_text(json.dumps(lls, indent=1), encoding="utf-8")
     if args.json:
         args.json.write_text(json.dumps(total, ensure_ascii=False, indent=1), encoding="utf-8")
 

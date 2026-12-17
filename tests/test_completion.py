@@ -43,6 +43,7 @@ def test_typed_words_take_over():
 
 def test_ending_right_away_turns_it_off_and_back_on_faster():
     m = CompletionModel()
+    m.session_layer = False  # (the user's counts alone)
     for _ in range(4):
         m.observe_word(EN, "addi")  # the user meant just "addi"
     g = m.guess(EN, "addi")

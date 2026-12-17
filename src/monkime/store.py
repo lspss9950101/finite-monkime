@@ -112,6 +112,9 @@ class UserStore:
         m.grown = {w: (tuple(ps), tuple(bs)) for w, ps, bs in meta.get("grown", [])}
         m.floors = {(a, b): r for a, b, r in meta.get("floors", [])}
         m.dissolved = set(meta.get("dissolved", []))
+        ll = meta.get("session_ll")
+        if ll and len(ll) == len(m.session_ll):
+            m.session_ll = list(ll)
         m.drop_learned_words(meta.get("auto_words", ()))
         m.topics.load(meta.get("topics", {}))
         m.en_words = set(meta.get("en_words", []))
@@ -121,6 +124,7 @@ class UserStore:
         m.word_ask = dict(meta.get("word_ask", {}))
         m.online = OnlineWeights.from_dump(meta.get("online"))
         m.completion = CompletionModel.from_dump(meta.get("completion"))
+        m.completion.session_of = m._session_key
         for name in TABLE_NAMES:
             getattr(m, name).dirty.clear()
         return m
@@ -158,6 +162,7 @@ class UserStore:
                 "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in m.grown.items()],
                 "floors": [[a, b, r] for (a, b), r in m.floors.items()],
                 "dissolved": sorted(m.dissolved),
+                "session_ll": list(m.session_ll),
                 "topics": m.topics.dump(),
                 "en_words": sorted(m.en_words),
                 "symbol_picks": m.symbol_picks,

@@ -66,6 +66,7 @@ def test_collocations_typed_are_completed(engine):
     from monkime.completion import learn_chinese, zh_segments
 
     u = UserModel()
+    u.completion.session_layer = False  # (the session layer: below)
     s = Session(engine, u)
     for n in range(1, 6):
         s.reset()
@@ -78,6 +79,52 @@ def test_collocations_typed_are_completed(engine):
         s.type(sentence_to_keys("副本", engine.dict))
         h = s.chinese_hint()
         assert (h is not None and h[2] == "副本攻略") == (n >= 5)
+
+
+def test_session_layer_of_completion(engine):
+    """What this session turned out to type at a key counts more in it (session layer, weight learned): 副本攻略 typed three times
+    in one session is completed there; in a new session only the user's counts are left, and they are not enough yet. Undo takes
+    the session's count back too."""
+    from monkime.completion import SESSION_WEIGHTS, learn_chinese, zh_segments
+
+    u = UserModel()
+    u.completion.session_ll = [0.0] * (len(SESSION_WEIGHTS) - 1) + [5.0]  # (as if the user's evidence said: a strong layer)
+    s = Session(engine, u)
+
+    def hint() -> str | None:
+        s.reset()
+        s.type(sentence_to_keys("副本", engine.dict))
+        h = s.chinese_hint()
+        return h[2] if h is not None else None
+
+    undo = []
+    for _ in range(3):
+        s.reset()
+        s.type(sentence_to_keys("副本攻略", engine.dict))
+        segs = list(s.segments())
+        s.commit()
+        undo = learn_chinese(u.completion, s.zh_lexicon(), zh_segments(segs))
+    assert hint() == "副本攻略"
+    for f in reversed(undo):
+        f()
+    key = "zh:ㄈㄨ ㄅㄣ "
+    assert u.completion.sessions[u._session_key()][key]["ㄈㄨ ㄅㄣ ㄍㄨㄥ ㄌㄩㄝ "] == 2.0
+    u.set_session("another")
+    assert hint() != "副本攻略"
+
+
+def test_completion_session_weight_is_learned():
+    """Outcomes that repeat in a session raise the weight; outcomes that differ from what the session typed lower it."""
+    from monkime.completion import CompletionModel
+
+    def run(same: bool) -> float:
+        m = CompletionModel()
+        start = m.weight()
+        for i in range(8):
+            m.observe_chain("ㄈㄨ ㄅㄣ ", "ㄍㄨㄥ ㄌㄩㄝ " if same else f"ㄒ{i} ")
+        return m.weight() - start
+
+    assert run(True) > 0 > run(False)
 
 
 def test_phrase_table_learned_undone_and_forgotten(engine):
@@ -180,6 +227,7 @@ def test_what_came_after_a_run_is_chained(engine):
     phrase = [seg(0, "ㄍㄢ ㄒㄧㄝ", "感謝"), seg(4, "ㄍㄜ ㄨㄟ", "各位"), seg(8, "ㄉㄜ", "的"), seg(10, "ㄒㄧㄝ ㄓㄨ", "協助")]
     assert sum(len(p[1]) for p in phrase) > MAX_RUN
     u = UserModel()
+    u.completion.session_layer = False  # (the user's counts alone)
     s = Session(engine, u)
     first, after = reading("ㄍㄢ ㄒㄧㄝ ㄍㄜ ㄨㄟ".split()), reading("ㄉㄜ ㄒㄧㄝ ㄓㄨ".split())
     undos = []
