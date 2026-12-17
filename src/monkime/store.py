@@ -110,6 +110,8 @@ class UserStore:
         m.term_sources = {w: set(p) for w, p in meta.get("term_sources", {}).items()}
         m.term_owned = set(meta.get("term_owned", []))
         m.grown = {w: (tuple(ps), tuple(bs)) for w, ps, bs in meta.get("grown", [])}
+        m.floors = {(a, b): r for a, b, r in meta.get("floors", [])}
+        m.dissolved = set(meta.get("dissolved", []))
         m.drop_learned_words(meta.get("auto_words", ()))
         m.topics.load(meta.get("topics", {}))
         m.en_words = set(meta.get("en_words", []))
@@ -154,6 +156,8 @@ class UserStore:
                 "term_sources": {w: sorted(p) for w, p in m.term_sources.items()},
                 "term_owned": sorted(m.term_owned),
                 "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in m.grown.items()],
+                "floors": [[a, b, r] for (a, b), r in m.floors.items()],
+                "dissolved": sorted(m.dissolved),
                 "topics": m.topics.dump(),
                 "en_words": sorted(m.en_words),
                 "symbol_picks": m.symbol_picks,

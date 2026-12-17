@@ -9,7 +9,10 @@ from monkime.session import PAGE_SIZE, Session
 @pytest.fixture(scope="module")
 def engine() -> Engine:
     # without the candidates grown from everyday text (corpus_words.tsv): these tests learn words the dictionary lacks (改完, 副本攻略)
-    return Engine(Dictionary.load(corpus_words=None), EnglishLexicon.load())
+    # from the user's typing alone
+    e = Engine(Dictionary.load(corpus_words=None), EnglishLexicon.load())
+    e._candidates = {}
+    return e
 
 
 def typed(engine, keys, user=None) -> Session:

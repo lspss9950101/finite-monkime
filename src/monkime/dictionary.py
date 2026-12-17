@@ -28,7 +28,10 @@ FORUM_WORD_SCALE = 0.5
 # Candidate words grown from everyday text (scripts/build_corpus_words.py): a weak prior, the user's typing decides (uni / bi).
 # Their frequency times this (fitted by simulation on users the candidates were not grown from); 0: not added
 DEFAULT_CORPUS_WORDS = Path(__file__).resolve().parents[2] / "data" / "chinese" / "corpus_words.tsv"
-CORPUS_WORD_SCALE = 1.0  # fitted: 8 fitting users x 200, s = 0 / 0.03 / 0.1 / 0.3 / 1 / 3 / 10, best at 1 (docs/learning.md)
+# Words from the start (fitted: 8 fitting users x 200, s = 0 / 0.03 / 0.1 / 0.3 / 1 / 3 / 10, best at 1, docs/learning.md); unlike the
+# other lists they go for a user whose typing says otherwise (UserModel.candidates, LearnConfig.candidate_prior). 0: not words
+# until the user types them
+CORPUS_WORD_SCALE = 1.0
 WIKI_WORD_SCALE = 0.25  # factor that new-word frequencies are multiplied by (Wikipedia over-weights proper nouns)
 CHAR_FREQ_WEIGHT = 0.3  # weight of the external frequency when redistributing frequencies among characters with the same sound and tone (tuned on forum text)
 
@@ -147,6 +150,22 @@ class Dictionary:
         if char_freq is not None and Path(char_freq).exists() and char_weight > 0:
             entries = _reweight_chars(entries, _load_char_freq(char_freq), char_weight)
         return cls(entries, norm_words=n_base)
+
+
+def load_candidates(path: str | Path | None = DEFAULT_CORPUS_WORDS) -> dict[tuple[str, Bases], tuple[int, float, str]]:
+    """The candidate words (corpus_words.tsv): (word, sounds) -> (frequency on libchewing's scale, log odds it was grown with,
+    its first unit)."""
+    out: dict[tuple[str, Bases], tuple[int, float, str]] = {}
+    if path is None or not Path(path).exists():
+        return out
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            continue
+        word, reading, freq, _, odds, first = line.split("\t")[:6]
+        syls = [parse_syllable(r) for r in reading.split(" ")]
+        if len(syls) == len(word) and all(x is not None for x in syls):
+            out[(word, tuple(x[0] for x in syls))] = (int(freq), float(odds), first)  # type: ignore[index]
+    return out
 
 
 def _load_wiki_words(

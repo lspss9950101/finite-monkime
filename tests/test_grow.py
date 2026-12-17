@@ -17,7 +17,10 @@ KEYS_GAIWAN = "e93j06"  # ㄍㄞˇㄨㄢˊ: the dictionary has no 改完
 @pytest.fixture(scope="module")
 def engine() -> Engine:
     # without the candidates grown from everyday text (corpus_words.tsv): these tests learn words the dictionary lacks (改完, 副本攻略)
-    return Engine(Dictionary.load(corpus_words=None), EnglishLexicon.load())
+    # from the user's typing alone
+    e = Engine(Dictionary.load(corpus_words=None), EnglishLexicon.load())
+    e._candidates = {}
+    return e
 
 
 def user(engine) -> UserModel:
@@ -144,8 +147,76 @@ def test_what_general_text_expects_is_no_evidence(engine):
         pytest.skip("data/chinese/bigram.tsv not built")
     e = Engine(engine.dict, engine.english)
     e.lm = lm
+    e._candidates = {}  # (就可以 is a candidate from everyday text: test_candidate_grows_when_typed)
     u = UserModel()
     Session(e, u)
     jiu = [Segment(0, 3, "就", "zh", ("ㄐㄧㄡˋ",)), Segment(3, 7, "可以", "zh", ("ㄎㄜˇ", "ㄧˇ"))]
     u.observe_commit(jiu, manual={0, 1})
     assert not u.grown
+
+
+def test_candidate_below_the_line_grows_when_typed(engine):
+    """With the candidates out of the dictionary (CORPUS_WORD_SCALE 0) and their prior just below the line: not a word until the
+    user types it, then the first time grows it, by the same rule as any pair (here even an accepted result). It goes the same
+    way, and then the link keeps the candidate's prior (floors)."""
+    e = Engine(engine.dict, engine.english)
+    e._candidates = {("改完", ("ㄍㄞ", "ㄨㄢ")): (8.0, "改")}  # -log P as a dictionary word: far likelier than 改 then 完
+    u = user(e)
+    u.config.candidate_prior = -1e-6
+
+    def typed() -> str:
+        s = Session(e, u)
+        for k in KEYS_GAIWAN:
+            s.type(k)
+        return s.text
+
+    assert typed() != "改完"  # not a word yet
+    u.observe_commit(gai())  # accepted as it was, nothing picked
+    assert "改完" in u.grown
+    u.clock += u.config.half_life * 14  # not typed for a long time
+    u.prune()  # what was typed of it fades out ...
+    u.prune()  # ... and with no evidence left its odds are the prior's, just below 0
+    assert "改完" not in u.grown
+    assert u.floors.get(("改", "完"), 0) > 1  # 完 after 改 stays at least as likely as the candidate says
+    assert typed() == "改完"  # (the floor alone is enough here)
+
+
+@pytest.fixture(scope="module")
+def with_candidate(tmp_path_factory):
+    """The dictionary with one candidate from everyday text, 改完 (corpus_words.tsv's columns), at the default prior just above the line."""
+    from monkime.dictionary import load_candidates
+
+    path = tmp_path_factory.mktemp("cand") / "corpus_words.tsv"
+    path.write_text("# test\n改完\tㄍㄞˇ ㄨㄢˊ\t3000\t20\t9.0\t改\n", encoding="utf-8")
+    e = Engine(Dictionary.load(corpus_words=path, corpus_scale=1.0), EnglishLexicon.load())
+    e._candidates = {k: (e.dict.cost(f), first) for k, (f, _, first) in load_candidates(path).items()}
+    return e
+
+
+def test_candidate_in_the_dictionary_goes_and_comes_back(with_candidate):
+    """A candidate in the dictionary is a word from the start; the user typing its first unit without the rest is evidence against
+    (prior just above the line): it goes at the next prune, out of the lattice, its link kept at its prior; picked again as
+    改 + 完 it grows back by the same rule (and the commit's undo takes that back)."""
+    e = with_candidate
+    u = user(e)
+
+    def typed() -> str:
+        s = Session(e, u)
+        for k in KEYS_GAIWAN:
+            s.type(k)
+        return s.text
+
+    assert u.config.candidate_prior > 0 and typed() == "改完"  # a word from the start
+    for _ in range(3):
+        u.observe_commit([Segment(0, 3, "改", "zh", ("ㄍㄞˇ",))])  # 改 alone
+    u.prune()
+    assert "改完" in u.dissolved
+    assert u.adjust(None, Segment(0, 6, "改完", "zh", ("ㄍㄞˇ", "ㄨㄢˊ"))) >= 1000  # out of the lattice
+    assert u.floors.get(("改", "完"), 0) > 1
+    got = UserModel.from_json(u.to_json())
+    assert got.dissolved == {"改完"} and got.floors == u.floors
+    u.observe_commit(gai(), manual={0, 1})  # picked as 改 + 完
+    assert "改完" not in u.dissolved and "改完" not in u.grown  # a word of the dictionary again, not a grown one
+    assert u._total(u.uni, "改完") > 0
+    u.undo_last_commit()
+    assert "改完" in u.dissolved

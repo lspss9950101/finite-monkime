@@ -27,6 +27,7 @@ from .topics import ACTIVE, MIN_TERMS, Topics
 
 # segment kinds that are not learned
 MAX_GROWN = 4  # characters: the longest word grown from two words of the dictionary (UserModel._grow; a computation cap)
+DISSOLVED = 1000.0  # cost added to a candidate word of the dictionary that went for the user: out of the lattice (a large number)
 MAX_PHRASE = 12  # characters, when one of the two is a grown word already: phrases grow on learned words (the engine's longest path)
 _SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # code snippets and special symbols are not learned as words
 
@@ -79,6 +80,10 @@ class LearnConfig:
     # Words grown from counts (UserModel._grow): the prior that two neighbouring words are one word the dictionary lacks, fitted on the
     # forum's other users (scripts/fit_grow_prior.py: 5115 of 153302 pairs); grow_words off: only uni / bi, nothing grows
     grow_prior: float = 0.0334
+    # log prior odds of a pair that is a candidate word grown from everyday text (corpus_words.tsv). Just below 0: short of a word by
+    # a hair, typing it once is enough, and once what was typed of it has faded it goes. Just above 0 (with the candidates in the
+    # dictionary, dictionary.CORPUS_WORD_SCALE > 0): a word from the start, until the user's typing says otherwise
+    candidate_prior: float = 1e-6
     grow_words: bool = True
     prior_words: float = 10000.0
     prior_after: float = 100.0  # the same for "this word after that word"; its prior is the user's own frequency of the word
@@ -261,6 +266,32 @@ class ShortTerm:
                 store(name, key, scope, v * keep)
 
 
+def _log_betainc(a: float, b: float, x: float) -> float:
+    """log of the regularized incomplete beta function I_x(a, b) (continued fraction, Numerical Recipes betacf)."""
+    if x <= 0.0:
+        return -math.inf
+    if x >= 1.0:
+        return 0.0
+    front = math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log1p(-x)
+    if x > (a + 1.0) / (a + b + 2.0):  # converges faster on the other side: I_x(a, b) = 1 - I_{1-x}(b, a)
+        return math.log1p(-math.exp(_log_betainc(b, a, 1.0 - x))) if _log_betainc(b, a, 1.0 - x) < 0 else -math.inf
+    tiny = 1e-300
+    c, d = 1.0, 1.0 - (a + b) * x / (a + 1.0)
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 300):
+        m2 = 2 * m
+        for num in (m * (b - m) * x / ((a + m2 - 1.0) * (a + m2)), -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1.0))):
+            d = 1.0 + num * d
+            d = 1.0 / (d if abs(d) > tiny else tiny)
+            c = 1.0 + num / c
+            c = c if abs(c) > tiny else tiny
+            h *= d * c
+        if abs(d * c - 1.0) < 1e-12:
+            break
+    return front + math.log(h) - math.log(a)
+
+
 class UserModel:
     """Implements engine.Scorer; also provides user new words (lexicon)."""
 
@@ -299,6 +330,15 @@ class UserModel:
         self.follow_ratio: Callable[[str, str], float] | None = None  # log P(b | a) / P(b) in general text (Engine.follow_ratio)
         # words grown from counts (_grow): word -> (the units it is made of, its syllables); also in self.words
         self.grown: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+        # Candidate words grown from everyday text (corpus_words.tsv; Engine.candidates, from the data, not saved): not words until
+        # the user types them; then they grow (_grow) as any pair does, from candidate_prior (just short of a word) instead of
+        # grow_prior, and go the same way. With them in the dictionary they are words until the user's typing says otherwise (prune).
+        # (word, sounds) -> (-log P at their frequency (floors), first unit)
+        self.candidates: dict[tuple[str, tuple[str, ...]], tuple[float, str]] = {}
+        self.dissolved: set[str] = set()  # candidates of the dictionary that went for this user: not words (adjust)
+        # links (a, b) of a candidate word that grew and went again -> how much likelier b follows a than general text expects, by the
+        # candidate's frequency: what the user typed of it decays to this and no further (_gain), the prior is not forgotten
+        self.floors: dict[tuple[str, str], float] = {}
         self._moves: list[tuple] = []  # what growing moved in the last commit (undone before its counts)
         self._tones: dict[str, tuple[int, ...]] = {}  # this commit's words -> tones typed (for grown words)
         # project words (MCP): word -> which projects added it; term_owned means the word was added only because of a project (removed together with that project)
@@ -438,12 +478,14 @@ class UserModel:
                     out -= self.config.bi_scale * math.log1p(self._effective(self.bi, (prev, seg.text)))
             return out
         t = seg.text
+        if t in self.dissolved:
+            return DISSOLVED
         typo = self._typo_bonus(seg) if seg.typo else 0.0
         term = self.config.term_prior * self.relevance(t)[1] if t in self.term_sources and seg.kind != "en" else 0.0
         # fast path: most words the user has never learned
         if (
             not term and not self.uni.data.get(t) and not self.neg_uni.data.get(t)
-            and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
+            and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t)) and (prev, t) not in self.floors))
             and not (self.config.stm and (self.stm.has(self._stm_session(), "uni", t)
                                           or (prev is not None and self.stm.has(self._stm_session(), "bi", (prev, t)))))
         ):
@@ -473,12 +515,15 @@ class UserModel:
                 out["user_punct_bi"] = -math.log1p(self._effective(self.bi, (prev, seg.text)))
             return out
         t = seg.text
+        if t in self.dissolved:
+            out["user_gain"] = DISSOLVED
+            return out
         if seg.typo:
             out["user_typo_habit"] = -self._typo_bonus(seg)
         term = cfg.term_prior * self.relevance(t)[1] if t in self.term_sources and seg.kind != "en" else 0.0
         if (
             not term and not self.uni.data.get(t) and not self.neg_uni.data.get(t)
-            and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t))))
+            and (prev is None or (not self.bi.data.get((prev, t)) and not self.neg_bi.data.get((prev, t)) and (prev, t) not in self.floors))
             and not (cfg.stm and (self.stm.has(self._stm_session(), "uni", t)
                                   or (prev is not None and self.stm.has(self._stm_session(), "bi", (prev, t)))))
         ):
@@ -507,11 +552,14 @@ class UserModel:
             n += boost * self.stm.get(sess, "uni", seg.text)
             if prev is not None:
                 after += boost * self.stm.get(sess, "bi", (prev, seg.text))
-        if n <= 0 and after <= 0 and not term:
+        floor = self.floors.get((prev, seg.text)) if prev is not None else None
+        if n <= 0 and after <= 0 and not term and not floor:
             return 0.0
         cost = self.general(seg.text) if self.general is not None else None
         general = math.exp(-(cost if cost is not None else max(0.5, seg.cost - seg.typo_cost)))
         own = general + term + n / self.config.prior_words
+        if floor:  # a candidate word once grown: b after a stays at least as likely as the candidate's prior says
+            after = max(after, self.config.prior_after * own * (floor - 1.0))
         return math.log(own / general) + math.log1p(after / (self.config.prior_after * own))
 
     def _punct_count(self, key: tuple) -> float:
@@ -904,7 +952,12 @@ class UserModel:
         been used for a long time and have decayed to almost nothing are cleared."""
         for w in list(self.grown):
             if w in self.grown and self._unit_odds_of(w) < 0:
-                self._dissolve(w)
+                self._dissolve(w, fade=True)
+        if self.config.candidate_prior > 0 and self.dict_has is not None:  # candidates of the dictionary the user's typing touched
+            for (w, bases), (_, first) in self.candidates.items():
+                if (w not in self.dissolved and w not in self.grown and (self.uni.data.get(first) or self.uni.data.get(w))
+                        and self.dict_has(w, bases) and self._candidate_odds(w, bases) < 0):
+                    self._dissolve_candidate(w, bases)
         for name in TABLE_NAMES:  # phrases (tri) only count when typed a few times, so they go earlier
             getattr(self, name).fade(0.5 * self.config.accept_weight if name == "tri" else self.config.prune_below, self.clock, self.decay)
         self.version += 1
@@ -914,7 +967,8 @@ class UserModel:
     def _total(self, table: Decayed, key: object) -> float:
         return sum(v * self.decay ** (self.clock - t) for v, t in table.data.get(key, {}).values())
 
-    def _unit_odds(self, first: str, rest: str, rest_bases: tuple[str, ...], k: float, n: float) -> float:
+    def _unit_odds(self, first: str, rest: str, rest_bases: tuple[str, ...], k: float, n: float,
+                   prior: float | None = None) -> float:
         """log posterior odds that a unit followed by rest k times out of its n times is one word with it, not two that happen to
         follow each other: prior odds (grow_prior) times the Bayes factor of "rest follows it at a rate of its own" (uniform prior
         on the rate) against "at the rate general text already has rest after it" (p: rest's prior plus what the user typed of it,
@@ -922,25 +976,39 @@ class UserModel:
         evidence; a rare rest it does not expect there (暗 + 源) says a lot each time."""
         # counts are in weights (a hand pick manual_weight, an accepted result accept_weight): in hand picks for the Bayes factor
         # (an accepted result is weaker evidence than a pick; as times seen, picks made junk grow and accepts nothing; measured)
-        k, n = min(k, n) / self.config.manual_weight, n / self.config.manual_weight
-        if k <= 0:
-            return -math.inf
+        # prior: log prior odds (a candidate word's); grow_prior otherwise. No evidence (k = n = 0): the prior odds
+        k, n = max(0.0, min(k, n)) / self.config.manual_weight, n / self.config.manual_weight
         pi = self.config.grow_prior
+        if prior is None:
+            prior = math.log(pi / (1 - pi))
         p = math.exp(-self.prior_cost(rest, rest_bases)) if self.prior_cost is not None else 0.0  # type: ignore[misc]
         p += self._total(self.uni, rest) / self.config.prior_words
         if self.follow_ratio is not None:
             p *= math.exp(self.follow_ratio(first, rest))
         p = min(0.999, max(1e-12, p))
-        return (math.log(pi / (1 - pi)) + math.lgamma(k + 1) + math.lgamma(n - k + 1) - math.lgamma(n + 2)
+        # one-sided: the rate of its own is above p (uniform on (p, 1)); seen less often than general text expects (k = 0 when p is
+        # large: 標 + 註 is common in the LM's text) is evidence against, not for
+        above = _log_betainc(n - k + 1, k + 1, 1.0 - p)  # log P(rate > p) under Beta(k + 1, n - k + 1): log I_{1-p}(n-k+1, k+1)
+        return (prior + math.lgamma(k + 1) + math.lgamma(n - k + 1) - math.lgamma(n + 2) + above - math.log1p(-p)
                 - k * math.log(p) - (n - k) * math.log1p(-p))
 
     def _unit_odds_of(self, word: str) -> float:
         """_unit_odds of a grown word, its first unit against the rest: is the evidence still there?"""
         parts, bases = self.grown[word]
         k = self._total(self.uni, word)
-        return self._unit_odds(parts[0], "".join(parts[1:]), bases[len(parts[0]):], k, k + self._total(self.uni, parts[0]))
+        return self._unit_odds(parts[0], "".join(parts[1:]), bases[len(parts[0]):], k, k + self._total(self.uni, parts[0]),
+                               self.config.candidate_prior if (word, bases) in self.candidates else None)
+
+    def _candidate_odds(self, word: str, bases: tuple[str, ...]) -> float:
+        """_unit_odds of a candidate word of the dictionary: its first unit against the rest, from candidate_prior."""
+        first = self.candidates[(word, bases)][1]
+        k = self._total(self.uni, word)
+        return self._unit_odds(first, word[len(first):], bases[len(first):], k, k + self._total(self.uni, first),
+                               self.config.candidate_prior)
 
     def _is_word(self, text: str, bases: tuple[str, ...]) -> bool:
+        if text in self.dissolved:
+            return False
         return (self.dict_has is not None and self.dict_has(text, bases)) or any(e.word == text for e in self.words.get(bases, ()))
 
     def _grow(self, segments: list[Segment]) -> None:
@@ -984,14 +1052,15 @@ class UserModel:
                     (a, ba), (b, bb) = run[j], run[j + 1]
                     if len(a) + len(b) > self._max_len(a, b) or self._is_word(a + b, ba + bb):
                         continue
-                    odds = self._unit_odds(a, b, bb, self._total(self.bi, (a, b)), self._total(self.uni, a))
+                    odds = self._unit_odds(a, b, bb, self._total(self.bi, (a, b)), self._total(self.uni, a),
+                                           self.config.candidate_prior if (a + b, ba + bb) in self.candidates else None)
                     if odds > 0 and (best is None or odds > best[0]):
                         best = (odds, j)
                 if best is None:
                     break
                 j = best[1]
                 (a, ba), (b, bb) = run[j], run[j + 1]
-                self._grow_word(a, ba, b, bb)
+                self._grow_word(a, ba, b, bb, register=a + b not in self.dissolved)
                 run[j : j + 2] = [(a + b, ba + bb)]
                 self._tones[a + b] = self._tones.get(a, (0,) * len(a)) + self._tones.get(b, (0,) * len(b))
 
@@ -1009,6 +1078,10 @@ class UserModel:
 
     def _unmove(self) -> None:
         for item in reversed(self._moves):
+            if item[0] == "back":
+                self.dissolved.add(item[1])
+                self.version += 1
+                continue
             if item[0] == "word":
                 _, word, entry = item
                 if entry is None:
@@ -1055,7 +1128,7 @@ class UserModel:
             self._move(self.uni, b, scope, -amount)
             self._move(self.bi, (a, b), scope, -amount)
 
-    def _grow_word(self, a: str, ba: tuple[str, ...], b: str, bb: tuple[str, ...]) -> None:
+    def _grow_word(self, a: str, ba: tuple[str, ...], b: str, bb: tuple[str, ...], register: bool = True) -> None:
         """a + b becomes a word. Counts are moved, not copied: every time b followed a (bi) is now a time of the word (its uni) and
         no longer a time of a or of b. Its prior is composing it (the entry's frequency), so what changes is that the user's evidence
         now counts against that small prior (_gain) instead of as a collocation."""
@@ -1067,15 +1140,56 @@ class UserModel:
             self._move(self.uni, a, scope, -x)
             self._move(self.uni, b, scope, -x)
             self._move(self.bi, (a, b), scope, -x)
+        if not register:  # a candidate of the dictionary that went grows back: a word of the dictionary again
+            self.dissolved.discard(word)
+            self._moves.append(("back", word, None))
+            self.version += 1
+            return
         self._register(word, (a, b), ba + bb, self._tones.get(a, (0,) * len(a)) + self._tones.get(b, (0,) * len(b)))
         self._moves.append(("word", word, None))
         self._promoted.append(word)
 
-    def _dissolve(self, word: str) -> None:
+    def _dissolve(self, word: str, fade: bool = False) -> None:
         """A grown word goes back to its units, with its counts (the reverse of _grow_word): each time of the word is again a time
         of each unit and of each unit following the one before; what followed or came before it now follows or comes before its
-        last or first unit. Words grown on it are now made of its units."""
-        parts, _ = self.grown[word]
+        last or first unit. Words grown on it are now made of its units.
+        fade (it went for lack of use, not removed by the user), a candidate from everyday text: the link between its first unit and
+        the rest keeps the candidate's prior (floors): it is r times likelier than its two units one after the other in general
+        text (the engine's LM adds that on top), so the rest after the first stays at least r times likelier."""
+        parts, bases = self.grown[word]
+        if fade:
+            self._floor(word, bases, parts[0], parts[1] if len(parts) > 1 else "")
+        self._split(word, parts)
+        self._drop_grown(word)
+
+    def _floor(self, word: str, bases: tuple[str, ...], first: str, second: str) -> None:
+        """A candidate from everyday text went: the link between its first unit and the rest keeps the candidate's prior: it is r
+        times likelier than its two units one after the other in general text (the engine's LM adds that on top), so the rest
+        after the first stays at least r times likelier (floors)."""
+        cand = self.candidates.get((word, bases))
+        if cand is None or self.prior_cost is None or not second:
+            return
+        n = len(cand[1]) if word.startswith(cand[1]) and cand[1] != word else len(first)
+        a, rest = word[:n], word[n:]
+        apart = self.prior_cost(a, bases[:n]) + self.prior_cost(rest, bases[n:])
+        if self.follow_ratio is not None:
+            apart -= self.follow_ratio(a, rest)
+        r = math.exp(apart - cand[0])
+        if r > 1:
+            self.floors[(first, second)] = max(self.floors.get((first, second), 0.0), r)
+
+    def _dissolve_candidate(self, word: str, bases: tuple[str, ...]) -> None:
+        """A candidate word of the dictionary goes for this user (_candidate_odds < 0), as a grown word does: its counts go back to
+        its first unit and the rest, it is no longer a word (adjust), the link keeps its prior (_floor)."""
+        first = self.candidates[(word, bases)][1]
+        parts = (first, word[len(first):])
+        self._floor(word, bases, *parts)
+        self._split(word, parts)
+        self.dissolved.add(word)
+        self.version += 1
+
+    def _split(self, word: str, parts: tuple[str, ...]) -> None:
+        """word's counts go to its parts (see _dissolve)."""
         for scope, (v, t) in list(self.uni.data.get(word, {}).items()):
             x = v * self.decay ** (self.clock - t)
             self._move(self.uni, word, scope, -x)
@@ -1089,7 +1203,6 @@ class UserModel:
                 x = v * self.decay ** (self.clock - t)
                 self._move(self.bi, key, scope, -x)
                 self._move(self.bi, to, scope, x)
-        self._drop_grown(word)
 
     def _drop_grown(self, word: str) -> None:
         parts, _ = self.grown[word]
@@ -1113,6 +1226,7 @@ class UserModel:
             self.neg_typo_word.remove(lambda k: k[0] == word)
         if word in self.grown:
             self._drop_grown(word)
+        self.floors = {k: v for k, v in self.floors.items() if word not in k}
         self.term_sources.pop(word, None)
         self.topics.forget(word)
         self.symbol_picks.pop(word, None)
@@ -1183,6 +1297,8 @@ class UserModel:
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
             "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in self.grown.items()],
+            "floors": [[a, b, r] for (a, b), r in self.floors.items()],
+            "dissolved": sorted(self.dissolved),
             "topics": self.topics.dump(),
             "en_words": sorted(self.en_words),
             "symbol_picks": self.symbol_picks,
@@ -1215,6 +1331,8 @@ class UserModel:
         m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
         m.term_owned = set(data.get("term_owned", []))
         m.grown = {w: (tuple(ps), tuple(bs)) for w, ps, bs in data.get("grown", [])}
+        m.floors = {(a, b): r for a, b, r in data.get("floors", [])}
+        m.dissolved = set(data.get("dissolved", []))
         m.drop_learned_words(data.get("auto_words", ()))
         m.topics.load(data.get("topics", {}))
         m.en_words = set(data.get("en_words", []))

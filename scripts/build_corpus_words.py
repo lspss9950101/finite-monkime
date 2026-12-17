@@ -17,7 +17,7 @@ This also grows collocations (的時候: a unit carries the context a bigram lac
 typing (UserModel uni / bi) decides what is used; the dictionary scales these down (CORPUS_WORD_SCALE, fitted by simulation).
 
 Output: word, reading (space separated, with tones), frequency (libchewing scale: median dictionary frequency of dictionary words
-with about the same count), count, log odds. Words in data/chinese/excluded_words.txt are left out. Only words and counts, no posts.
+with about the same count), count, log odds (its prior in learning.py: UserModel.candidates), its first unit (the other is the rest). Words in data/chinese/excluded_words.txt are left out. Only words and counts, no posts.
 """
 
 from __future__ import annotations
@@ -193,7 +193,7 @@ def main() -> None:
             break
         for (a, b), score in merges.items():
             both = [x + y for x, y in itertools.product(tones[a], tones[b])][:MAX_READINGS]
-            grown[a[0] + b[0]] = (a[1] + b[1], both, score)
+            grown[a[0] + b[0]] = (a[1] + b[1], both, score, a[0])
             tones[(a[0] + b[0], a[1] + b[1])] = both
         out = []
         for s in sents:
@@ -235,18 +235,18 @@ def main() -> None:
         return int(round(math.exp(math.log(f0) * (1 - t) + math.log(f1) * t)))
 
     rows = []
-    for w, (bases, tns, score) in grown.items():
+    for w, (bases, tns, score, first) in grown.items():
         n = count.get(w, 0)
         if n <= 0 or w in excluded:
             continue
         for t in tns:
-            rows.append((w, " ".join(format_syllable(b, x) for b, x in zip(bases, t)), to_freq(n), n, score))
+            rows.append((w, " ".join(format_syllable(b, x) for b, x in zip(bases, t)), to_freq(n), n, score, first))
     rows.sort(key=lambda r: -r[3])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as f:
         f.write("# 由 scripts/build_corpus_words.py 從論壇文字長出（不含評測與擬合用的作者）；只有詞、讀音與次數\n")
-        for w, r, fr, n, score in rows:
-            f.write(f"{w}\t{r}\t{fr}\t{n}\t{score:.1f}\n")
+        for w, r, fr, n, score, first in rows:
+            f.write(f"{w}\t{r}\t{fr}\t{n}\t{score:.1f}\t{first}\n")
     print(f"{len(rows)} words -> {args.out}", file=sys.stderr)
 
 

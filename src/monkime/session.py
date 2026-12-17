@@ -146,6 +146,7 @@ class Session:
             self.user.general = self.engine.general_cost
         if self.user is not None:
             self.user.set_composer(self.engine.composed_freq, self.engine.prior_cost, self.engine.has_word, self.engine.follow_ratio)
+            self.user.candidates = self.engine.candidates()
 
     # ---- Queries ----
 

@@ -974,6 +974,16 @@ class Engine:
         self._composed[key] = best[n]
         return best[n]
 
+    def candidates(self) -> dict[tuple[str, tuple[str, ...]], tuple[float, str]]:
+        """Candidate words grown from everyday text (dictionary.load_candidates): (word, sounds) -> (-log P as a dictionary word of
+        their frequency, first unit). Loaded once."""
+        cached = getattr(self, "_candidates", None)
+        if cached is None:
+            from .dictionary import load_candidates
+
+            cached = self._candidates = {k: (self.dict.cost(f), first) for k, (f, _, first) in load_candidates().items()}
+        return cached
+
     def composed_freq(self, word: str, bases: tuple[str, ...]) -> float:
         """The prior of a word the dictionary lacks: as likely as composing it (composed_cost), as a frequency on the dictionary's
         scale. 0 when it cannot be composed. A word added with this frequency changes no conversion by itself: what the user does
