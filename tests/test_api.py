@@ -603,13 +603,13 @@ def test_words_page_sources_and_removal(api, tmp_path):
     u = api.shared.user
     ok(api, "words.add", word="猴子輸入")
     ok(api, "words.add", word="kubectl")
-    u.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"), explicit=False)
+    u.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))  # (a word learned from text)
     ok(api, "terms.add", project="P", terms=["組字區", "monkepipe"])
 
     def sources():
         return {w["word"]: w["source"] for w in ok(api, "words.list", limit=5000)["user_words"]}
 
-    assert sources() == {"猴子輸入": "mine", "kubectl": "en", "金天": "auto", "組字區": "project", "monkepipe": "project"}
+    assert sources() == {"猴子輸入": "mine", "kubectl": "en", "金天": "mine", "組字區": "project", "monkepipe": "project"}
     ok(api, "words.add", word="組字區")  # now the user's own
     for w in ("金天", "kubectl"):
         ok(api, "words.forget", word=w)

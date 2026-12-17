@@ -136,8 +136,6 @@ class Session:
     _resize_span: tuple[int, int] | None = None
     _n_reverted: int = 0  # corrections in this sentence that were replaced (for engine.typo_rate)
     _sel: _Selection | None = None  # Shift+arrow selection (see _select_move)
-    # ranges wrapped with Shift that contain hand-picked characters, or picked as a whole: (start, end, text); learned as words on commit
-    wrapped: list[tuple[int, int, str]] = field(default_factory=list)
     _pick_explicit: bool = False  # while holding to pick: a number key was pressed (so item 1 is also a pick, not a cancel)
     _phrase_parts: dict[str, list[Segment]] = field(default_factory=dict)  # segments of a whole-range candidate (whole-range conversion)
     # number of this session (for the session layer of punctuation habits in the user model)
@@ -146,6 +144,8 @@ class Session:
     def __post_init__(self) -> None:
         if self.user is not None and self.user.general is None:
             self.user.general = self.engine.general_cost
+        if self.user is not None:
+            self.user.set_composer(self.engine.composed_freq)
 
     # ---- Queries ----
 
@@ -295,7 +295,6 @@ class Session:
         ]
         self.manual = {move(a, b) for a, b in self.manual if keep(a, b)}
         self.looked = {move(a, b) for a, b in self.looked if keep(a, b)}
-        self.wrapped = [(*move(a, b), t) for a, b, t in self.wrapped if keep(a, b)]
 
     def backspace(self) -> None:
         """At the end: delete the previous character. A syllable whose tone has been typed is deleted whole (like ordinary Bopomofo); a syllable still being typed (no tone key yet) is deleted keystroke by keystroke.
@@ -595,8 +594,8 @@ class Session:
         return fixed
 
     def _keep_wrapped(self, lo: int, hi: int) -> bool:
-        """The range contains characters the user picked: keep the text exactly as it is (only the selection changes), and remember
-        the range as a word the user confirmed. Returns False when nothing was picked inside (_apply_selection decides)."""
+        """The range contains characters the user picked: keep the text exactly as it is (only the selection changes).
+        Returns False when nothing was picked inside (_apply_selection decides)."""
         if not any(a >= lo and b <= hi for a, b in self.manual):
             return False
         text = self.text
@@ -611,25 +610,7 @@ class Session:
             self.constraints = before
             self._changed()
             return False
-        self._add_wrapped(lo, hi, "".join(s.text for s in self.segments() if s.start >= lo and s.end <= hi))
         return True
-
-    def _add_wrapped(self, lo: int, hi: int, text: str) -> None:
-        self.wrapped = [w for w in self.wrapped if w[1] <= lo or w[0] >= hi] + [(lo, hi, text)]
-
-    def _confirmed_words(self, segs: list[Segment]) -> list[tuple[str, tuple[str, ...]]]:
-        """Wrapped ranges that are still unchanged at commit, 2 to 4 Chinese characters, and not yet a word: (word, reading)."""
-        out = []
-        for lo, hi, text in self.wrapped:
-            inside = [s for s in segs if s.end > lo and s.start < hi]
-            if len(inside) < 2 or inside[0].start != lo or inside[-1].end != hi or any(s.kind != "zh" for s in inside):
-                continue
-            reading = tuple(r for s in inside for r in (self.engine.true_reading(s) if s.typo else s.reading))
-            if "".join(s.text for s in inside) != text or not 2 <= len(text) <= 4 or len(reading) != len(text):
-                continue
-            if text not in self.engine.dict.word_freq:
-                out.append((text, reading))
-        return out
 
     def _end_selection(self) -> None:
         self._sel = None
@@ -820,14 +801,12 @@ class Session:
 
     def _add_composed(self, cands: list[Segment], seg: Segment) -> None:
         """A word that is not in the dictionary (改完) cannot appear among the words covering the segment: also list the best
-        conversions made of shorter words (kind="phrase"; when picked, it is learned as a word), after the first words and on the first page."""
+        conversions made of shorter words (kind="phrase"; when picked, its parts are learned as picked), after the first words and on the first page."""
         have = {c.text for c in cands}
         n_words = sum(1 for c in cands if c.kind == "zh")
         limit = self.COMPOSED if n_words < 4 else self.COMPOSED - 1
         found = []
         results = self.engine.convert(self.keys[seg.start : seg.end], n=12, scorer=self.user, prev=self._prev_of(seg))
-        guesses = self.user.fragments.suggestions(seg.reading, self.user.clock) if self.user is not None else []
-        results.sort(key=lambda r: guesses.index(r.text) if r.text in guesses else len(guesses))  # stable: the rest keep their order
         for r in results:
             if len(found) >= limit:
                 break
@@ -1190,7 +1169,6 @@ class Session:
             None if outside is None else [c for c in outside if c.end <= lo or c.start >= hi] + pick,
         )
         self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(p.start, p.end) for p in parts}
-        self._add_wrapped(lo, hi, chosen.text)
         self.cursor = lo
         if self.caret is not None:
             self._set_caret(hi)
@@ -1329,9 +1307,8 @@ class Session:
 
     # ---- Commit, cancel, forget, undo ----
 
-    def commit(self, learn_phrase: bool = False) -> str:
-        """Commit (Enter); with learn_phrase=True, store the whole segment as a user word (Ctrl+Enter).
-        When not learning (the tutorial), only the text goes out."""
+    def commit(self) -> str:
+        """Commit (Enter). When not learning (the tutorial), only the text goes out."""
         best = self.best
         segs = best.segments
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
@@ -1351,14 +1328,9 @@ class Session:
         online = self._learn_weights(record.text) if self.learning else None
         if self.learning and self.user is not None:
             self.user.set_session(self.session_id)  # the user model is shared: punctuation habits are recorded in this session
-            phrase = None
-            if learn_phrase:
-                zh = [s for s in segs if s.kind == "zh"]
-                if zh and len(zh) == len([s for s in segs if s.kind not in ("space",)]):
-                    phrase = ("".join(s.text for s in zh), tuple(r for s in zh for r in s.reading))
             self.user.observe_commit(
                 fix.segments, fix.manual, [*record.rejected, *fix.rejected], prev=fix.prev, keys=self.keys,
-                retyped=self._retyped_typos(segs), confirmed=self._confirmed_words(segs), phrase=phrase,
+                retyped=self._retyped_typos(segs),
                 take_back=fix.take_back, following=fix.following,
                 wrong_last=any(r.clock == self.user.clock for r in fix.records),
             )
@@ -1596,7 +1568,6 @@ class Session:
         self.manual = set()
         self.looked = set()
         self.dropped = []
-        self.wrapped = []
         self.rejected = []
         self.cursor = 0
         self.caret = None

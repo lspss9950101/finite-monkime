@@ -24,7 +24,6 @@ from .dictionary import Entry
 from .engine import Segment
 from .spacing import SpacingPolicy, find_boundaries
 from .topics import ACTIVE, MIN_TERMS, Topics
-from .wordscore import WordScore
 
 # segment kinds that are not learned
 _SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # code snippets and special symbols are not learned as words
@@ -82,11 +81,6 @@ class LearnConfig:
     neg_uni_scale: float = 0.8  # regardless of preceding text; weaker
     ctx_weight: float = 1.0  # how many more times the counts in the same context (window title) count
     spec_evidence: float = 5.0  # amount of evidence needed to decide a program-specific habit (larger = more conservative)
-    new_word_min: int = 2  # no longer used (wordscore.py decides); kept so that saved settings still load
-    # Automatically promoted new words start with a low frequency (like rare words). Hand-picked evidence is recorded as usage counts, which then add a bonus according to actual use and decay if unused
-    # (matching the calibration of Wikipedia new-word frequencies). If an auto-conversion was changed more often than it was accepted -> removed automatically (matching the filtering)
-    new_word_freq: int = 10
-    phrase_word_freq: int = 50  # words explicitly added with Ctrl+Enter: the user's intent, higher frequency, not removed automatically
     prune_every: int = 500  # clear what has not been used for a long time every this many commits
     # Cleared when the effective count falls below this, where it no longer changes any ranking. With the half-life above: something accepted
     # once (0.3) after about 7800 commits without it, something picked once (3.0) after about 17700
@@ -289,11 +283,11 @@ class UserModel:
         self._session_journal: list[tuple[dict, tuple, float]] = []  # what the last commit added (for undo)
         self.stm = ShortTerm()  # LearnConfig.stm (experiment)
         self.stm_session: object | None = None  # the simulation's sessions (sittings); None = this typing session and scope
-        # user new words: bases -> [Entry]; prefixes are for engine pruning
+        # words the dictionary lacks (project words, words added in the settings): bases -> [Entry]; prefixes are for engine pruning.
+        # Their frequency is the prior of composing them from dictionary words (Engine.composed_freq, set_composer), not a constant
         self.words: dict[tuple[str, ...], list[Entry]] = defaultdict(list)
         self.prefixes: set[tuple[str, ...]] = set()
-        self.fragments = WordScore()  # guesses about which corrected characters form a word
-        self.auto_words: set[str] = set()  # new words auto-promoted (not via Ctrl+Enter)
+        self.composer: Callable[[str, tuple[str, ...]], float] | None = None
         # project words (MCP): word -> which projects added it; term_owned means the word was added only because of a project (removed together with that project)
         self.term_sources: dict[str, set[str]] = {}
         self.term_owned: set[str] = set()
@@ -608,8 +602,6 @@ class UserModel:
         prev: str | None = None,
         keys: str | None = None,
         retyped: list[Segment] = (),  # type: ignore[assignment]
-        confirmed: list[tuple[str, tuple[str, ...]]] = (),  # type: ignore[assignment]
-        phrase: tuple[str, tuple[str, ...]] | None = None,
         take_back: list[tuple] = (),  # type: ignore[assignment]
         following: str | None = None,
         wrong_last: bool = False,
@@ -618,17 +610,10 @@ class UserModel:
 
         keys, if given, is also used to learn the space habit from free Chinese-English boundaries.
         retyped: segments typed wrongly before a backspace-and-retype (text is the word finally committed, typo is the error made), used to learn typo habits.
-        confirmed: (word, reading) the user confirmed as a whole (wrapped with Shift, or picked as a whole): learned at once.
-        phrase: (word, reading) committed with Ctrl+Enter: becomes the user's own word.
         take_back: journal items of earlier commits that this one corrects (aftercommit.py); following: the word after the corrected place.
-        wrong_last: a word of the last commit turned out to be wrong: what it taught about new words is dropped.
+        wrong_last: a word of the last commit turned out to be wrong.
         """
         cfg = self.config
-        if wrong_last:
-            self.fragments.undo()
-            for w in self._promoted:
-                if w in self.auto_words:
-                    self.forget(w)
         self.clock += 1
         self.version += 1
         self._journal = []
@@ -652,6 +637,9 @@ class UserModel:
                 prev = None if seg.kind == "space" else prev
                 continue
             w = cfg.manual_weight if i in manual else cfg.accept_weight
+            if i in manual and seg.text in self.term_owned:  # picked by hand: the user's own word now, not only the project's
+                self.claim(seg.text)
+                self._undo.append(lambda t=seg.text: self.term_owned.add(t))
             if seg.typo:
                 # accepted correction: an automatic correction accepted as-is also counts as full evidence (the user did not revert it)
                 tw = max(w, 1.0)
@@ -690,12 +678,6 @@ class UserModel:
             for b in find_boundaries(segments, keys):
                 if not b.required:
                     self._add(self.spacing, "spaced" if b.space is not None else "tight", 1.0)
-        for word, reading in confirmed:
-            self._promote(word, reading, 1)
-        self._learn_new_words(segments, manual)
-        self._drop_rejected_words(rejected)
-        if phrase is not None:
-            self._learn_phrase_word(*phrase)
         if self.config.prune_every and int(self.clock) % self.config.prune_every == 0:
             self.prune()
         self._last_entry = None
@@ -746,21 +728,6 @@ class UserModel:
 
         self._undo.append(undo)
 
-    def _learn_phrase_word(self, word: str, reading: tuple[str, ...]) -> None:
-        was_auto = word in self.auto_words
-        if self.add_word(word, reading):
-            self._undo.append(lambda: self.remove_user_word(word))
-            self._journal.append(("phrase", word, self.scope, 0.0, self.clock))  # type: ignore[union-attr]
-        elif was_auto:  # it was an automatic word and is now the user's own
-            def undo() -> None:
-                for entries in self.words.values():
-                    for i, e in enumerate(entries):
-                        if e.word == word:
-                            entries[i] = Entry(e.word, e.tones, self.config.new_word_freq)
-                            self.auto_words.add(word)
-
-            self._undo.append(undo)
-
     def _learn_phrases(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
         """Three Chinese words in a row (numbers, English and links never get in)."""
         cfg = self.config
@@ -779,26 +746,9 @@ class UserModel:
             if seg is None or seg.kind != "zh":
                 run = []
 
-    def _learn_new_words(self, segments: list[Segment], manual: set[int] | frozenset[int]) -> None:
-        """Fragments around corrected characters whose score says they are words (wordscore.py) become user words."""
-        for word, reading in self.fragments.observe(segments, manual, self.clock):
-            self._promote(word, reading, 1)
-
-    def _promote(self, word: str, reading: tuple[str, ...], n: int) -> None:
-        """Add an automatic new word; the n times of hand-picked evidence are recorded as its usage count (it decays as usual afterward)."""
-        if word in self.term_owned:  # the user's own typing shows that it is a word: from now on it is theirs, not only the project's
-            self.claim(word)
-            self._undo.append(lambda: self.term_owned.add(word))
-        elif not self._has_word(word) and self.add_word(word, reading, explicit=False):
-            self._promoted.append(word)
-            self._add(self.uni, word, self.config.manual_weight * n)
-
-    def _has_word(self, word: str) -> bool:
-        return any(e.word == word for es in self.words.values() for e in es)
-
-    def add_word(self, word: str, reading: tuple[str, ...], explicit: bool = True, freq: int | None = None) -> bool:
-        """Add a user word (returns whether it was newly added). explicit: added explicitly with Ctrl+Enter; False is an automatically promoted new word.
-        reading may omit tones; freq sets the starting frequency (the default depends on explicit)."""
+    def add_word(self, word: str, reading: tuple[str, ...]) -> bool:
+        """Add a word the dictionary lacks (returns whether it was newly added); reading may omit tones. Its prior is what composing
+        it from dictionary words costs (set_composer); until a composer is attached it has the lowest frequency."""
         from .bopomofo import parse_syllable
 
         syls = [parse_syllable(r) for r in reading]
@@ -809,22 +759,29 @@ class UserModel:
         tones = (0,) * len(bases)
         entries = self.words[bases]
         if any(e.word == word for e in entries):
-            if explicit and word in self.auto_words:  # an automatic new word was explicitly added: promote it
-                self.auto_words.discard(word)
-                self.words[bases] = [
-                    Entry(e.word, e.tones, self.config.phrase_word_freq) if e.word == word else e for e in entries
-                ]
-                self.version += 1
             return False
-        if freq is None:
-            freq = self.config.phrase_word_freq if explicit else self.config.new_word_freq
-        entries.append(Entry(word, tones, freq))
-        if not explicit:
-            self.auto_words.add(word)
+        entries.append(Entry(word, tones, self.composer(word, bases) if self.composer is not None else 0))
         self.version += 1
         for i in range(1, len(bases) + 1):
             self.prefixes.add(bases[:i])
         return True
+
+    def add_own_word(self, word: str, reading: tuple[str, ...]) -> bool:
+        """A word the user adds in the settings: the word, and one sighting of it as if picked by hand (with only the prior of
+        composing it, adding it would change nothing)."""
+        added = self.add_word(word, reading)
+        if added:
+            self.uni.add(word, ("", ""), self.config.manual_weight, self.clock, self.decay)
+        return added
+
+    def set_composer(self, composer: Callable[[str, tuple[str, ...]], float]) -> None:
+        """Attach the engine's prior for words it lacks (Engine.composed_freq) and give every word its frequency from it."""
+        if composer is self.composer:
+            return
+        self.composer = composer
+        for bases, entries in self.words.items():
+            entries[:] = [Entry(e.word, e.tones, composer(e.word, bases)) for e in entries]
+        self.version += 1
 
     def symbol_bonus(self, sym: str) -> float:
         n = self.symbol_picks.get(sym, 0)
@@ -861,7 +818,6 @@ class UserModel:
             self.words[bases] = [e for e in self.words[bases] if e.word != word]
             if not self.words[bases]:
                 del self.words[bases]
-        self.auto_words.discard(word)
         self.prefixes = {b[:i] for b in self.words for i in range(1, len(b) + 1)}
         self.version += 1
 
@@ -875,7 +831,7 @@ class UserModel:
         if not existed:
             if is_english_word(word):
                 self.add_en_word(word)
-            elif not self.add_word(word, reading, explicit=True, freq=self.config.new_word_freq):
+            elif not self.add_word(word, reading):
                 return "bad"
             self.term_owned.add(word)
         self.term_sources.setdefault(word, set()).add(project)
@@ -902,20 +858,8 @@ class UserModel:
                 out.setdefault(p, []).append(w)
         return {p: sorted(ws) for p, ws in sorted(out.items())}
 
-    def _drop_rejected_words(self, rejected) -> None:
-        """An automatic new word whose effective count of being changed during automatic conversion exceeds its count of being accepted: it was learned wrongly, so remove it (what was held against it stays)."""
-        for _, seg in rejected:
-            w = seg.text
-            if w in self.auto_words and self._effective(self.neg_uni, w) > self._effective(self.uni, w):
-                self.forget(w, penalties=False)
-
     def prune(self) -> None:
-        """Clear what has not been used for a long time and has decayed to almost nothing: automatic new words and all counts.
-        Words the user added themselves stay."""
-        for w in list(self.auto_words):
-            apps, _ = self.uni.by_app(w, self.clock, self.decay)
-            if sum(apps.values()) < self.config.prune_below:
-                self.forget(w)
+        """Clear the counts that have not been used for a long time and have decayed to almost nothing."""
         for name in TABLE_NAMES:  # phrases (tri) only count when typed a few times, so they go earlier
             getattr(self, name).fade(0.5 * self.config.accept_weight if name == "tri" else self.config.prune_below, self.clock, self.decay)
         self.version += 1
@@ -933,8 +877,6 @@ class UserModel:
             self.neg_uni.remove(lambda k: k == word)
             self.neg_bi.remove(lambda k: word in k)
             self.neg_typo_word.remove(lambda k: k[0] == word)
-        self.auto_words.discard(word)
-        self.fragments.forget(word)
         self.term_sources.pop(word, None)
         self.topics.forget(word)
         self.symbol_picks.pop(word, None)
@@ -948,7 +890,7 @@ class UserModel:
 
     def undo_last_commit(self, clock: float | None = None) -> bool:
         """Undo the last commit's learning (Ctrl+Backspace). clock: when that commit was; the model is shared by all windows, so if another one
-        has committed since, nothing is done (returns False). New words it promoted (while still automatic) are removed too."""
+        has committed since, nothing is done (returns False)."""
         if clock is not None and clock != self.clock:
             return False
         self.version += 1
@@ -959,10 +901,6 @@ class UserModel:
         for counts, key, w in self._session_journal:
             counts[key] = max(0.0, counts.get(key, 0.0) - w)
         self._session_journal = []
-        self.fragments.undo()
-        for w in self._promoted:
-            if w in self.auto_words:
-                self.forget(w)
         self._promoted = []
         for undo in reversed(self._undo):
             undo()
@@ -976,7 +914,8 @@ class UserModel:
         return True
 
     def undo_items(self, items: list, words: list[str] = ()) -> None:  # type: ignore[assignment]
-        """Undo one learning record (the items in history.py): subtract back according to time decay; new words promoted by that commit (while still automatic new words) are removed too."""
+        """Undo one learning record (the items in history.py): subtract back according to time decay. ("phrase" items and words are
+        from versions that learned words: those words are removed.)"""
         self.version += 1
         for name, key, app, ctx, amount, clock in items:
             if name == "phrase":
@@ -987,7 +926,7 @@ class UserModel:
             if isinstance(table, Decayed):
                 table.subtract(_dec(key), (app, ctx), amount * self.decay ** (self.clock - clock), self.clock, self.decay)
         for w in words:
-            if w in self.auto_words:
+            if w not in self.term_sources:
                 self.forget(w)
 
     # ---- Saving ----
@@ -1002,8 +941,6 @@ class UserModel:
             "clock": self.clock,
             "tables": {n: dump(getattr(self, n)) for n in TABLE_NAMES},
             "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
-            "fragments": self.fragments.dump(),
-            "auto_words": sorted(self.auto_words),
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
             "topics": self.topics.dump(),
@@ -1015,6 +952,12 @@ class UserModel:
             "online": self.online.dump(),
             "completion": self.completion.dump(),
         }
+
+    def drop_learned_words(self, words) -> None:
+        """Words an earlier version learned on its own (wordscore.py, picks promoted to words): no longer kept as words; their counts stay."""
+        for w in words:
+            if w not in self.term_sources:
+                self.remove_user_word(w)
 
     @classmethod
     def from_json(cls, data: dict) -> UserModel:
@@ -1029,10 +972,9 @@ class UserModel:
             m.words[tuple(bases)].append(Entry(word, tuple(tones), freq))
             for i in range(1, len(bases) + 1):
                 m.prefixes.add(tuple(bases[:i]))
-        m.fragments = WordScore.from_dump(data.get("fragments", []))
-        m.auto_words = set(data.get("auto_words", []))
         m.term_sources = {w: set(p) for w, p in data.get("term_sources", {}).items()}
         m.term_owned = set(data.get("term_owned", []))
+        m.drop_learned_words(data.get("auto_words", ()))
         m.topics.load(data.get("topics", {}))
         m.en_words = set(data.get("en_words", []))
         m.symbol_picks = dict(data.get("symbol_picks", {}))

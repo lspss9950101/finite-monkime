@@ -50,8 +50,7 @@ class Action:
 ACTIONS: tuple[Action, ...] = (
     Action("toggle_english", "global", "切換中文／英數", ("Shift",), "單按修飾鍵，或一般組合"),
     Action("undo_learn", "global", "撤銷剛才送出的學習", ("Ctrl+Backspace",), "送出後馬上按才有效"),
-    Action("commit", "compose", "送出", ("Enter",)),
-    Action("commit_learn", "compose", "送出並加入成詞", ("Ctrl+Enter",)),
+    Action("commit", "compose", "送出", ("Enter", "Ctrl+Enter")),
     Action("cancel", "compose", "取消組字", ("Esc",)),
     Action("backspace", "compose", "刪前一個詞／字", ("Backspace",),
            "句中一次刪一個詞；在最後面一次刪一個字，還沒打聲調的音節一次刪一個鍵"),
@@ -84,6 +83,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("pick_cancel", "pick", "按住選字：取消", ("Esc",)),
 )
 BY_ID = {a.id: a for a in ACTIONS}
+RETIRED = frozenset({"commit_learn"})  # actions that are gone (Ctrl+Enter added a word): saved overrides of them are ignored
 CONTEXTS = {"global": "任何時候", "compose": "組字中", "cand": "候選開著", "pick": "按住選字"}
 
 
@@ -118,6 +118,8 @@ def validate(overrides: object) -> list[str]:
     errors = []
     for aid, combos in overrides.items():
         a = BY_ID.get(aid)
+        if a is None and aid in RETIRED:
+            continue
         if a is None:
             errors.append(f"沒有這個動作：{aid}")
             continue

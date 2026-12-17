@@ -61,4 +61,4 @@ def test_number_is_one_segment_and_nothing_is_offered_for_it(engine):
     s.type("2026")
     assert s.text == "2026" and s.chinese_hint() is None and s.english_hint() is None and s.spelling_fix() is None
     s.commit()
-    assert not user.auto_words and not user.en_words
+    assert not user.words and not user.en_words

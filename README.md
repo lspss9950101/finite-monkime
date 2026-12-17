@@ -165,7 +165,7 @@ flowchart TD
     OK -- "Enter" --> OUT(["✅ 送出<br/>中英之間的空格照你的習慣"])
     OK -- "Ctrl＋Enter<br/>整段記成一個詞" --> OUT
     TAB --> OUT
-    OUT --> LEARN["<b>⑥ 學習（只存在本機）</b><br/>用過的詞與搭配<br/>改掉的字扣分<br/>常改的片段變成新詞<br/>常打的英文單字、打錯習慣<br/>Ctrl＋Backspace 撤銷"]
+    OUT --> LEARN["<b>⑥ 學習（只存在本機）</b><br/>用過的詞與搭配<br/>改掉的字扣分<br/>常打的組合<br/>常打的英文單字、打錯習慣<br/>Ctrl＋Backspace 撤銷"]
     OUT -- "刪掉重打" --> REDO["<b>送出後才改</b><br/>比對刪掉的和重打的讀音<br/>同音：剛才選錯了"]
     REDO -- "剛刪掉的往後排" --> SCORE
     REDO --> LEARN

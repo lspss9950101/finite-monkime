@@ -406,12 +406,12 @@ def _en_join_gain(engine: Engine, seg: Segment, before: str, after: str) -> floa
 def _join_gain(engine: Engine, seg: Segment, before: str, after: str, scorer) -> float:
     """What Engine._join_neighbours took off this segment, divided by join_weight."""
     freq = engine.dict.word_freq
-    mine = {e.word for es in getattr(scorer, "words", {}).values() for e in es} if scorer is not None else set()
+    mine = {e.word: e.freq for es in getattr(scorer, "words", {}).values() for e in es} if scorer is not None else {}
 
     def gain(a: str, b: str) -> float:
         f = freq.get(a + b)
-        if f is None and a + b in mine:
-            f = scorer.config.phrase_word_freq
+        if f is None:
+            f = mine.get(a + b)
         if f is None or a not in freq or b not in freq:
             return 0.0
         return max(0.0, engine.dict.cost(freq[a]) + engine.dict.cost(freq[b]) - engine.dict.cost(f))

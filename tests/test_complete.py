@@ -39,7 +39,8 @@ def test_service_tab_accepts_completion(engine):
 
 
 def test_user_words_are_completed(engine):
-    """One word list for completion as for conversion: a word the user added is completed by its reading too."""
+    """One word list for completion as for conversion: a word the user added is in it, by its reading. (Its prior is what
+    composing it costs, so it is offered once the user types it: test_collocations_typed_are_completed.)"""
     from monkime.bopomofo import parse_syllable
 
     u = UserModel()
@@ -49,9 +50,7 @@ def test_user_words_are_completed(engine):
     s.type(sentence_to_keys("猴子輸入", engine.dict))
     h = s.chinese_hint()
     assert h is None or h[2] != word
-    assert u.add_word(word, rd)
-    h = s.chinese_hint()
-    assert h is not None and h[2] == word
+    assert u.add_own_word(word, rd)
     assert s.zh_lexicon() is s.zh_lexicon()  # built again only when the user's words change
     bases = tuple(parse_syllable(r)[0] for r in rd)
     assert s.zh_lexicon().p("".join(b + " " for b in bases)) > 0 and engine.zh_words.p("".join(b + " " for b in bases)) == 0

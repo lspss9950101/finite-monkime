@@ -154,16 +154,17 @@ def test_undo_commit_reverts_learning(engine):
 
 
 def test_new_word_from_manual_singles(engine):
+    """金 + 天 picked: typed again it becomes 金天, from the counts of the two and of 金 → 天 (no word is added). Against a word
+    as common as 今天 that takes four times (bi's gain is capped by log1p; grown words should bring it down)."""
     user = UserModel()
     keys = "rup wu0 "  # 今天
-    for _ in range(2):
+    for _ in range(4):
         s = typed(engine, keys, user)
         s.constraints = [Constraint(0, 4, "金"), Constraint(4, 8, "天")]
         s.manual = {(0, 4), (4, 8)}
         s._changed()
         s.commit()
-    assert any(e.word == "金天" for es in user.words.values() for e in es)
-    assert any(c.text == "金天" for c in engine.span_candidates(keys, 0, 8, scorer=user))
+    assert not user.words
     assert typed(engine, keys, user).best.text == "金天"
 
 
@@ -360,56 +361,35 @@ def test_retype_different_word_learns_nothing(engine):
     assert not user.typo_pat.data and not user.typo_word.data
 
 
-# ---- Online new words: frequency calibration, removal, cleanup ----
+# ---- Words the dictionary lacks: their prior is composing them ----
 
 
-def _learn_jintian(engine, user, times=2):
-    for _ in range(times):
-        s = typed(engine, "rup wu0 ", user)
-        s.constraints = [Constraint(0, 4, "金"), Constraint(4, 8, "天")]
-        s.manual = {(0, 4), (4, 8)}
-        s._changed()
-        s.commit()
-
-
-def test_auto_word_starts_low_and_is_marked(engine):
+def test_added_word_has_the_prior_of_composing_it(engine):
+    """A word added (project, settings, text) costs what its parts cost together: adding it alone changes no conversion."""
     user = UserModel()
-    _learn_jintian(engine, user)
-    assert "金天" in user.auto_words
+    Session(engine, user)  # attaches the composer
+    assert user.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
     e = next(e for es in user.words.values() for e in es if e.word == "金天")
-    assert e.freq == user.config.new_word_freq < user.config.phrase_word_freq
-    assert user._effective(user.uni, "金天") > 0  # hand-picked evidence is recorded as a usage count
+    d = engine.dict
+    parts = d.cost(d.word_freq["金"]) + d.cost(d.word_freq["天"])
+    assert abs(d.cost(e.freq) - parts) < 0.01
+    assert typed(engine, "rup wu0 ", user).text == "今天"
 
 
-def test_auto_word_removed_after_rejections(engine):
+def test_word_added_in_the_settings_counts_as_picked(engine):
     user = UserModel()
-    _learn_jintian(engine, user)
-    wrong = Segment(0, 8, "金天", "zh", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
-    right = Segment(0, 8, "今天", "zh", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
-    for i in range(10):
-        if "金天" not in user.auto_words:
-            break
-        user.observe_commit([right], manual={0}, rejected=[(None, wrong)])
-    assert "金天" not in user.auto_words
-    assert i <= 5  # removed after being changed this many times; no need to wait long
+    Session(engine, user)
+    assert not learned(user, engine)
+    assert user.add_own_word("改完", ("ㄍㄞˇ", "ㄨㄢˊ"))
+    assert learned(user, engine)
 
 
-def test_explicit_word_not_auto_removed(engine):
+def test_words_learned_by_an_earlier_version_are_dropped_on_load(engine):
     user = UserModel()
     user.add_word("金天", ("ㄐㄧㄣ", "ㄊㄧㄢ"))
-    assert "金天" not in user.auto_words
-    seg = Segment(0, 8, "金天", "zh")
-    for _ in range(5):
-        user.observe_commit([], rejected=[(None, seg)])
-    assert any(e.word == "金天" for es in user.words.values() for e in es)
-
-
-def test_prune_unused_auto_words(engine):
-    user = UserModel()
-    _learn_jintian(engine, user)
-    user.clock += user.config.half_life * 12  # not used for a long time
-    user.prune()
-    assert "金天" not in user.auto_words
+    data = user.to_json()
+    data["auto_words"] = ["金天"]
+    assert not UserModel.from_json(data).has_word("金天")
 
 
 def _typed(engine, keys):
@@ -610,7 +590,8 @@ def pick(s: Session, text: str) -> None:
 
 
 def learned(user, engine) -> bool:
-    return any(c.text == "改完" and c.kind == "zh" for c in engine.span_candidates(KEYS_GAIWAN, 0, 6, scorer=user))
+    """Typed again, it comes out as 改完 (from the counts of 改, 完 and 改 → 完: no word is added)."""
+    return typed(engine, KEYS_GAIWAN, user).text == "改完"
 
 
 def corrected(engine, user) -> Session:
@@ -648,7 +629,7 @@ def test_wrapping_untouched_characters_converts_as_before(engine):
     # 改為 and 改元 need a correction and score worse than 改 + 完: what is shown stays (#15)
     assert s.selection == (0, 6) and s.text == "改完"
     s.commit()
-    assert not learned(user, engine)
+    assert not user.words  # what was committed is learned (改完 from now on), but no word is added
 
 
 def _keys(engine, sentence, tones=True):
@@ -724,12 +705,11 @@ def test_composed_candidate_is_listed_and_learned_at_once(engine):
     assert learned(user, engine)
 
 
-def test_one_picked_character_needs_three_times(engine):
+def test_one_picked_character_is_learned_and_adds_no_word(engine):
     user = UserModel()
-    for n in range(3):
-        assert not learned(user, engine)
-        corrected(engine, user).commit()
-    assert learned(user, engine)
+    assert not learned(user, engine)
+    corrected(engine, user).commit()
+    assert learned(user, engine) and not user.words
     u = UserModel()
     segs = [Segment(0, 3, "的", "zh", ("ㄉㄜ˙",)), Segment(3, 6, "完", "zh", ("ㄨㄢˊ",))]
     for _ in range(5):
@@ -767,7 +747,7 @@ def test_prune_removes_faded_counts(engine):
     for name in TABLE_NAMES:
         user._add(getattr(user, name), ("a", "b", "c") if name == "tri" else ("a", "b"), 3.0)
     assert user.bi.after(("a",)) == {("a", "b")}
-    user.add_word("測試詞彙", ("ㄘㄜˋ", "ㄕˋ", "ㄘˊ", "ㄏㄨㄟˋ"), explicit=True)
+    user.add_word("測試詞彙", ("ㄘㄜˋ", "ㄕˋ", "ㄘˊ", "ㄏㄨㄟˋ"))
     for t in TABLE_NAMES:
         getattr(user, t).dirty.clear()
     user.clock += user.config.half_life  # half is left: everything stays

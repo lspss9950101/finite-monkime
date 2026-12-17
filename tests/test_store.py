@@ -21,7 +21,6 @@ def sample() -> UserModel:
     m.clock = 42.0
     m.words[("ㄋㄧˇ", "ㄏㄠˇ")].append(Entry("妳好", (3, 3), 50))
     m.prefixes.update({("ㄋㄧˇ",), ("ㄋㄧˇ", "ㄏㄠˇ")})
-    m.auto_words.add("妳好")
     return m
 
 

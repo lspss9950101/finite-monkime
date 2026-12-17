@@ -562,8 +562,6 @@ class MonkimeService:
         action = km.match("compose", ev)
         if action == "commit":
             self._commit()
-        elif action == "commit_learn":
-            self._commit(learn_phrase=True)
         elif action == "cancel":
             s.cancel()
         elif action == "backspace":
@@ -761,7 +759,7 @@ class MonkimeService:
             return
         u._undo.extend(learn_chinese(u.completion, self.s.engine.zh_words, segments, hints.values()))
 
-    def _commit(self, learn_phrase: bool = False) -> None:
+    def _commit(self) -> None:
         if not self.s.keys:
             return
         learn = self.s.learning = not self.practicing()
@@ -772,7 +770,7 @@ class MonkimeService:
         zh = zh_segments(self.s.segments())
         text = self.s.text
         try:
-            text = self.s.commit(learn_phrase=learn_phrase)
+            text = self.s.commit()
         except Exception:  # learning or logging failed: the text still goes to the program
             log.exception("Learning from a commit failed")
             self.s.reset()
@@ -788,8 +786,6 @@ class MonkimeService:
             self._learn_chinese(zh)
         except Exception:
             log.exception("Learning English words failed")
-        if learn_phrase:
-            self._message(f"已加入「{text}」")
         try:
             if self.on_commit is not None:
                 self.on_commit()

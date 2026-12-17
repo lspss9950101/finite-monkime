@@ -12,6 +12,7 @@ The lattice uses keystroke positions as nodes (0..len(keys)); edges are:
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 from collections import defaultdict
@@ -187,6 +188,7 @@ class Engine:
         reranker: object | None = None,
     ):
         self.dict = dictionary
+        self._composed: dict[tuple[str, tuple[str, ...]], float] = {}  # composed_freq cache
         self.lm = lm  # general language model (lm.BigramLM), adds or subtracts on top of the user model
         self.reranker = reranker  # candidate reranking (rerank.Reranker), reorders the top whole-sentence candidates by context
         self.english = english if english is not None else EnglishLexicon({})
@@ -934,18 +936,43 @@ class Engine:
         freq = self.dict.word_freq.get(word)
         return None if freq is None else self.dict.cost(freq)
 
+    def composed_freq(self, word: str, bases: tuple[str, ...]) -> float:
+        """The prior of a word the dictionary lacks: as likely as composing it from dictionary words is (the cheapest way to cut it
+        into words with these sounds; the sum of their costs), as a frequency on the dictionary's scale (Dictionary.cost). 0 when
+        it cannot be composed. A word added with this frequency changes no conversion by itself: what the user does with it does.
+        (Below the dictionary's smoothing it is still kept positive: the word exists, only as unlikely as its parts together.)"""
+        key = (word, bases)
+        hit = self._composed.get(key)
+        if hit is not None:
+            return hit
+        d, n = self.dict, len(word)
+        best = [0.0] + [math.inf] * n
+        for i in range(n):
+            if best[i] == math.inf:
+                continue
+            for j in range(i + 1, n + 1):
+                part = word[i:j]
+                f = max((e.freq for e in d.by_bases.get(bases[i:j], ()) if e.word == part), default=None)
+                if f is not None:
+                    best[j] = min(best[j], best[i] + d.cost(f))
+        freq = 0.0 if best[n] == math.inf else max(math.exp(d.log_total - best[n]) - d.smoothing, math.exp(d.log_total - best[n]) / 2)
+        if len(self._composed) > 10_000:
+            self._composed.clear()
+        self._composed[key] = freq
+        return freq
+
     def _join_neighbours(self, outs: list, before: str, after: str, scorer: Scorer | None) -> None:
         """A word typed in two parts: the part already in the document plus this segment is a known word -> the segment costs
         join_weight of what one word saves over two. Measured on cut sentences: docs/learning.md, 「接上前後文」."""
         if not before and not after:
             return
         freq = self.dict.word_freq
-        mine = {e.word for es in getattr(scorer, "words", {}).values() for e in es}
+        mine = {e.word: e.freq for es in getattr(scorer, "words", {}).values() for e in es}
 
         def gain(a: str, b: str) -> float:
             f = freq.get(a + b)
-            if f is None and a + b in mine:
-                f = scorer.config.phrase_word_freq  # type: ignore[union-attr]
+            if f is None:
+                f = mine.get(a + b)
             if f is None or a not in freq or b not in freq:
                 return 0.0
             return max(0.0, self.dict.cost(freq[a]) + self.dict.cost(freq[b]) - self.dict.cost(f))
