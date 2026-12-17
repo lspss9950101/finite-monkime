@@ -162,3 +162,35 @@ def test_a_failing_hint_does_not_touch_the_composition(engine, monkeypatch):
     monkeypatch.setattr(svc.s, "chinese_hint", lambda: 1 / 0)
     type_keys(svc, "su3cl3")
     assert svc.s.text == "你好" and svc.spell.shown == ""
+
+
+def test_what_came_after_a_run_is_chained(engine):
+    """A phrase typed often (感謝各位的協助, longer than MAX_RUN) is completed one run after another: once 感謝各位 is typed, what
+    came after it (的協助) is offered with nothing of it typed, from the fifth time (P = n / (n + K) above 1/2, the prior all on
+    STOP). It is taken back with the commit's undo."""
+    from monkime.completion import CHAIN, MAX_RUN, learn_chinese, reading
+
+    def seg(start, syls, text):
+        return (start, syls.split(), text)
+
+    phrase = [seg(0, "ㄍㄢ ㄒㄧㄝ", "感謝"), seg(4, "ㄍㄜ ㄨㄟ", "各位"), seg(8, "ㄉㄜ", "的"), seg(10, "ㄒㄧㄝ ㄓㄨ", "協助")]
+    assert sum(len(p[1]) for p in phrase) > MAX_RUN
+    u = UserModel()
+    s = Session(engine, u)
+    first, after = reading("ㄍㄢ ㄒㄧㄝ ㄍㄜ ㄨㄟ".split()), reading("ㄉㄜ ㄒㄧㄝ ㄓㄨ".split())
+    undos = []
+    for n in range(1, 6):
+        undos = learn_chinese(u.completion, s.zh_lexicon(), phrase)
+        g = u.completion.suggest_chain(first)
+        assert (g is not None and g.word == after) == (n >= 5)
+    assert u.completion.text_of(after) == "的協助"
+    s.reset()
+    s.type(sentence_to_keys("感謝各位", engine.dict))
+    h = s.chinese_hint()
+    assert h is not None and h[0] == len(s.keys) and h[1] == "" and h[2] == "的協助" and h[3] == ""
+    s.apply_zh_completion(h[0], h[2])  # Tab
+    assert s.text == "感謝各位的協助"
+    for undo in reversed(undos):
+        undo()
+    assert u.completion.mine(CHAIN + first)[after] == pytest.approx(4)
+    assert u.completion.suggest_chain(first) is None

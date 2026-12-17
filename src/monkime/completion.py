@@ -72,6 +72,7 @@ SHOW_P = 0.5  # show a suggestion when P(right) is at least this and above STOP 
 WRONG = 1.0  # Guess.score: a wrong suggestion costs about one key (placeholder until the cost is learned)
 MAX_KEYS = 50000  # keys kept when saving (the least used go first)
 MAX_RUN = 4  # Chinese: syllables of what was typed on from a start that are learned as one outcome (a computation cap)
+CHAIN = "→"  # Chinese: key prefix of what came after a run (CompletionModel.suggest_chain), in the same counts
 
 
 _TOKEN = re.compile(r"[A-Za-z0-9_.\-]+$")  # the last part of a code snippet (eng in src/monkime/eng)
@@ -670,7 +671,32 @@ class CompletionModel:
             return None
         return g
 
+    def suggest_chain(self, run: str) -> Guess | None:
+        """Chinese, nothing of the next word typed yet: what the user typed after the run just finished (a reading), from their
+        own counts only: P(next) = n(next) / (n + K), the prior all on STOP (no corpus prior, as collocations). Long phrases
+        the user types often come one run after another (感謝各位 → 的協助), whatever their length. Same rule to show."""
+        mine = self.mine(CHAIN + run)
+        n = sum(mine.values())
+        if n <= 0:
+            return None
+        stop = (mine.get(STOP, 0.0) + K) / (n + K)
+        best = None
+        for c, x in mine.items():
+            if c == STOP:
+                continue
+            p = x / (n + K)
+            score = p * units("zh", c) - (1.0 - p) * WRONG
+            if best is None or score > best.score:
+                best = Guess(c, p, stop, n, score)
+        if best is None or best.p < SHOW_P or best.p <= best.stop or best.score <= 0:
+            return None
+        return best
+
     # ---- Learning ----
+
+    def observe_chain(self, run: str, after: str) -> Callable[[], None]:
+        """Chinese: after the run (a reading), the user typed the run after (STOP: nothing Chinese)."""
+        return self._learn([(CHAIN + run, after, 1.0)])
 
     def observe_word(self, lex: Lexicon, word: str) -> Callable[[], None]:
         """A finished word: at each of its starts, the outcome was this word (STOP at the word itself).
@@ -820,12 +846,14 @@ def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], h
     reading completed).
     - from each Chinese segment: what was typed on from there, whole segments up to MAX_RUN syllables (or the one segment when it
       is longer): observe_run. STOP at its end when nothing Chinese came after it, or when it is one segment (a word ended)
+    - after each such run: the run learned from where it ended (observe_chain), or STOP when nothing Chinese came after it
     - a hint: counted as right or wrong (shown). Wrong and kept as typed (STOP there): also declined, as English. A key the runs
       do not reach (typed longer than MAX_RUN) learns what it turned out to be (observe_outcome). Without this a wrong hint came
       back every time (亞特 → 亞特蘭大 five times in a row)."""
     undo: list[Callable[[], None]] = []
     segs = [(s[0], s[1], s[2] if len(s) > 2 else None) for s in segments]
     runs: dict[int, str] = {}  # segment index -> the run learned from there
+    ends: dict[int, int] = {}  # segment index -> where its run ended
     for i, (_, b, _) in enumerate(segs):
         if b is None:
             continue
@@ -839,8 +867,16 @@ def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], h
         ended = j == len(segs) or segs[j][1] is None
         several = j - i > 1 and None not in text
         runs[i] = reading(run)
+        ends[i] = j
         undo.append(model.observe_run(lex, runs[i], ended or j - i == 1, "".join(text) if several else None))  # type: ignore[arg-type]
+    for i, j in ends.items():
+        if j == len(segs) or segs[j][1] is None:
+            undo.append(model.observe_chain(runs[i], STOP))
+        elif j in runs:
+            undo.append(model.observe_chain(runs[i], runs[j]))
     for start, typed, completed in hints:
+        if not typed:
+            continue  # a chain (nothing typed of it): learned by observe_chain above
         i = next((k for k, s in enumerate(segs) if s[0] == start), None)
         if i is None:
             continue  # what was typed from there was deleted

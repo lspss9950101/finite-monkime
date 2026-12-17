@@ -876,7 +876,7 @@ class Session:
         Chinese segments; of those starts the one saving most is taken. The text now may differ from the word (迫不 shown as 破布):
         then Tab changes it (the small window), otherwise it only adds (faint text)."""
         from .bopomofo import TONE_MARKS, parse_syllable
-        from .completion import reading
+        from .completion import MAX_RUN, reading
 
         TONE_MARK_CHARS = "".join(TONE_MARKS)
         if self.user is None or self.candidates is not None or self.picking or self.caret_pos() != len(self.keys):
@@ -903,6 +903,18 @@ class Session:
             g = model.suggest_zh(lex, typed, tones)
             if g is not None and (best is None or g.score > best[0].score):
                 best = (g, part, typed)
+        # nothing typed of the next word: what the user typed after the run just finished (completion.suggest_chain)
+        chain = None
+        for i in range(len(tail)):
+            bases = [parse_syllable(r) for s in tail[i:] for r in s.reading]
+            if any(b is None for b in bases) or not 2 <= len(bases) <= MAX_RUN:
+                continue
+            g = model.suggest_chain(reading(b[0] for b in bases))  # type: ignore[index]
+            if g is not None and (chain is None or g.score > chain.score):
+                chain = g
+        if chain is not None and (best is None or chain.score > best[0].score):
+            word = model.text_of(chain.word) or self._zh_word(tuple(chain.word.split()), "") or lex.text_of(chain.word)
+            return None if word is None else (len(self.keys), "", word, "", chain.word, chain.p)
         if best is None:
             return None
         g, part, typed = best
