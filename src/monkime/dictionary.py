@@ -159,13 +159,25 @@ def _load_wiki_words(
     return out
 
 
+def taiwan_char(ch: str) -> bool:
+    """Whether a character is in Big5, Taiwan's character set. wordfreq counts simplified characters and maps variants onto them,
+    so a variant outside Big5 (着 for 著, 爲 for 為, 説, 眞) would get the frequency of the common character and rise above it;
+    such characters keep libchewing's frequency."""
+    try:
+        ch.encode("big5")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _load_char_freq(path: str | Path) -> dict[str, float]:
     out = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if line.startswith("#") or "	" not in line:
             continue
         ch, f = line.split("	")
-        out[ch] = float(f)
+        if taiwan_char(ch):  # (also left out by scripts/build_zh_freq.py; a file built before that still has them)
+            out[ch] = float(f)
     return out
 
 

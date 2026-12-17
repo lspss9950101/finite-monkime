@@ -171,7 +171,11 @@ def test_project_terms_stay_inside_the_project(tmp_path):
     outside.mkdir()
     (outside / "a.txt").write_text("外面的詞\n", encoding="utf-8")
     link = project / ".monkime" / "terms"
-    if subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True).returncode:
+    try:
+        made = not subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True).returncode
+    except FileNotFoundError:  # no cmd: not Windows
+        made = False
+    if not made:
         pytest.skip("no junctions here")
     files = TermFiles(project)
     for action in (files.index, files.request, lambda: files.read("a"), lambda: files.add("a", [Term("猴子")])):
@@ -224,9 +228,11 @@ def test_every_global_name_exists():
         seen += 1
         with open(source, encoding="utf-8") as f:
             code = compile(f.read(), source, "exec")
+        # names the module assigns at the top level, also inside a branch not taken on this platform (pipe.py: if _IS_WIN)
+        assigned = {i.argval for i in dis.get_instructions(code) if i.opname in ("STORE_NAME", "STORE_GLOBAL")}
         for const in code.co_consts:
             if isinstance(const, types.CodeType):
-                known = set(vars(module)) | set(vars(builtins)) | {"__class__", "__qualname__", "__module__", "__name__"}
+                known = set(vars(module)) | assigned | set(vars(builtins)) | {"__class__", "__qualname__", "__module__", "__name__"}
                 local = {n for c in [const] for n in (*c.co_names, *c.co_varnames)} if const.co_flags & 0x2 == 0 else set()  # a class body
                 missing += [f"{info.name}.{where}: {n}" for n, where in names(const) if n not in known and n not in local]
     assert seen > 30 and not missing, missing

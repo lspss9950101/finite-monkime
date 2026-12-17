@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.13"
-# pinned version, so everyone generates the same data
+# dependencies = ["wordfreq==3.1.1"]  # pinned version, so everyone generates the same data
 # ///
 """Generate data/chinese/char_freq.tsv: the frequency of single characters standing alone as a word (occurrences per billion words).
 
@@ -14,11 +14,14 @@ wordfreq's Chinese counts are simplified-character frequencies counted after wor
 - 「尤」 rarely stands alone (mostly inside 「尤其」), which is exactly what single-character edges need
 - Traditional characters are converted to simplified before lookup; characters that merge (後／后) get the same value, and the frequency in the original dictionary decides between them
 - simplified-only characters (却、从) get no frequency
+- nor do characters outside Big5 (dictionary.taiwan_char): variants wordfreq maps onto a common character (着 for 著, 爲 for 為)
+  would otherwise get its frequency
 """
 
 from __future__ import annotations
 
 import gzip
+import sys
 from pathlib import Path
 
 import msgpack
@@ -26,6 +29,9 @@ import wordfreq
 from wordfreq import get_frequency_dict
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from monkime.dictionary import taiwan_char  # noqa: E402
+
 TSI = ROOT / "data" / "chewing" / "tsi.csv"
 OUT = ROOT / "data" / "chinese" / "char_freq.tsv"
 
@@ -53,7 +59,7 @@ def main() -> None:
     with OUT.open("w", encoding="utf-8", newline="\n") as f:
         f.write("# 單字單獨成詞的頻率（每十億詞），由 scripts/build_zh_freq.py 從 wordfreq 3.1.1 產生；CC-BY-SA 4.0\n")
         for ch in sorted(chars):
-            if ch in simplified_only:
+            if ch in simplified_only or not taiwan_char(ch):
                 continue
             simp = trad_to_simp.get(ord(ch), ch)
             per_billion = freqs.get(simp, 0.0) * 1e9
