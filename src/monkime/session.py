@@ -469,8 +469,15 @@ class Session:
                 continue
             typed = "".join(KEY_TO_SYMBOL.get(k, "") for k in self.keys[seg.start : seg.end])
             if seg.typo or typed != seg.reading[0].rstrip("ˉˊˇˋ˙"):  # corrected, or the keys were typed in a different order
-                bounds.update(e for e in self._boundaries_after(seg.start, natural_only=False) if seg.start < e < seg.end)
+                bounds.update(e for e in self._boundaries_after(seg.start, natural_only=False)
+                              if seg.start < e < seg.end and self._syllable(seg.start, e) and self._syllable(e, seg.end))
         return sorted(bounds)
+
+    def _syllable(self, a: int, b: int) -> bool:
+        """Keys [a, b) read as one syllable as typed (no correction, not an abbreviation): ㄨㄟ|ㄓ can be split there; ㄧ|ㄐㄝ
+        (ㄐㄝ is a syllable only when corrected) and ㄧㄐ|ㄝ (ㄧㄐ only as an abbreviation) cannot."""
+        return any(c.end == b and c.kind == "zh" and not c.typo and len(c.reading) == 1
+                   for c in self.engine.span_candidates(self.keys, a, scorer=self.user))
 
     def _select_move(self, d: int) -> None:
         sel = self._active_selection()

@@ -550,6 +550,14 @@ def test_shrink_splits_reordered_syllable(engine):
     assert len(s.segments()) >= 2
 
 
+def test_reordered_syllable_is_split_only_into_syllables(engine):
+    # ㄧㄐㄝ is 皆 typed out of order: ㄧ|ㄐㄝ (ㄐㄝ only when corrected) and ㄧㄐ|ㄝ (ㄧㄐ only as an abbreviation) are not places to cut
+    s = typed(engine, "ur, ")
+    assert s._select_units() == [0, 4]
+    s = typed(engine, "jo5 ")  # ㄨㄟ|ㄓ: two syllables
+    assert 2 in s._select_units()
+
+
 def test_retyping_in_middle_keeps_far_segments(engine):
     s = _typed(engine, "u06ru.4g/ au/4fu3m06")  # 研究生命起源: delete 「命」 and retype
     before = s.text
