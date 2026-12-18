@@ -1108,6 +1108,7 @@ class Engine:
         rests, starts = self._rests(m.group()[-MAX_BEGUN:], scorer)
         if not rests:
             return out
+        gone = getattr(scorer, "dissolved", ())  # candidates that went for this user: not words
         syl, cfg = self.syllable_edges(keys), self.config
         at: list[dict[str | None, float]] | None = None
         stack: list[tuple[int, tuple]] = [(0, ())]
@@ -1125,6 +1126,8 @@ class Engine:
                     if any(e[2] is not None and t and e[2] != t for e, t in zip(new, tones)):
                         continue
                     text = m.group()
+                    if text[-k:] + rest in gone:
+                        continue
                     if at is None:
                         at = self._decode_fixed(text, scorer)
                     word = Segment(0, edge[0], text[-k:] + rest, "zh", (), cost)

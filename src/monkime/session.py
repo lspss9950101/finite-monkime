@@ -124,6 +124,7 @@ class Session:
     adjacent: bool = False  # context_text directly precedes the insertion point (no key that moves the caret since the last commit)
     here: int = 64  # how many characters at the end of context_text are known to be one piece of text (the caret may have moved in between)
     _toned_en: tuple[str, int] | None = None  # the last tone key was typed when the keys before it ended in an English word: they, its start
+    _unit: tuple | None = None  # the last word committed (UserModel.last_unit): the next commit may go on from it
     last_commit: Committed | None = None
     recent: Recent = field(default_factory=Recent)  # follows deletions in the document after a commit
     looked: set[tuple[int, int]] = field(default_factory=set)  # ranges whose candidate list was opened
@@ -1466,8 +1467,9 @@ class Session:
                 retyped=self._retyped_typos(segs),
                 take_back=fix.take_back, following=fix.following,
                 wrong_last=any(r.clock == self.user.clock for r in fix.records),
-                choice=session_choice,
+                choice=session_choice, before=self._unit_before(fix.prev),
             )
+            self._unit = self.user.last_unit
             record.clock = self.user.clock
             record.journal = self.user.last_journal
             if online is not None:  # Ctrl+Backspace takes the step back too
@@ -1477,6 +1479,10 @@ class Session:
         last_word = next((s.text for s in reversed(fix.segments) if s.kind not in ("space", "raw")), self.prev_context)
         self.last_commit = record if self.learning else None
         self.reset()
+        if not self.learning or self.user is None:
+            self._unit = None
+        if self._unit is not None and last_word is not None and self._unit[0].endswith(last_word):
+            last_word = self._unit[0]  # 有 then 事 is 有事: what follows it follows the whole word
         self.prev_context = last_word
         self.context_text = (self.context_text + record.text)[-64:]
         self.here = (self.here if self.adjacent else 0) + len(record.text)
@@ -1571,6 +1577,11 @@ class Session:
         for before, after, reading in fix.changes if fix is not None else ():
             self._problem("after_commit", f"{before}→{after}", {"auto": before, "final": after, "reading": " ".join(reading)})
         return fix, n
+
+    def _unit_before(self, prev: str | None) -> tuple | None:
+        """The last word committed, when the composition goes on right after it (and prev is it): the two may be one word."""
+        u = self._unit
+        return u if u is not None and u[0] == prev and self.text_before().endswith(u[0]) else None
 
     def left_position(self) -> None:
         """A key went to the program that may have moved the caret: the committed text is no longer directly before it."""
@@ -1781,6 +1792,7 @@ class Session:
                 self.last_commit = None
                 return None
         text = self.last_commit.text
+        self._unit = None
         self.last_commit.journal = []  # nothing left to take back if the text is deleted and typed again
         if self.report_sink is not None:
             self._send_report(Report(committed=False, undo=True))

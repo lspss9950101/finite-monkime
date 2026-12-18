@@ -277,6 +277,9 @@ def _log_betainc(a: float, b: float, x: float) -> float:
     return front + math.log(h) - math.log(a)
 
 
+Unit = tuple[str, tuple[str, ...], tuple[int, ...]]  # a word as _grow sees it: text, syllables, tones typed (0: left out)
+
+
 class UserModel:
     """Implements engine.Scorer; also provides user new words (lexicon)."""
 
@@ -328,6 +331,7 @@ class UserModel:
         # links (a, b) of a candidate word that grew and went again -> how much likelier b follows a than general text expects, by the
         # candidate's frequency: what the user typed of it decays to this and no further (_gain), the prior is not forgotten
         self.floors: dict[tuple[str, str], float] = {}
+        self.last_unit: Unit | None = None  # the last word of the last commit, as _grow left it
         self._moves: list[tuple] = []  # what growing moved in the last commit (undone before its counts)
         self._tones: dict[str, tuple[int, ...]] = {}  # this commit's words -> tones typed (for grown words)
         # project words (MCP): word -> which projects added it; term_owned means the word was added only because of a project (removed together with that project)
@@ -724,6 +728,7 @@ class UserModel:
         following: str | None = None,
         wrong_last: bool = False,
         choice: tuple | None = None,
+        before: Unit | None = None,
     ) -> None:
         """One commit. manual: indices of the segments the user picked themselves; rejected: the (preceding text, automatic segmentation) pairs that were changed.
 
@@ -731,6 +736,7 @@ class UserModel:
         retyped: segments typed wrongly before a backspace-and-retype (text is the word finally committed, typo is the error made), used to learn typo habits.
         take_back: journal items of earlier commits that this one corrects (aftercommit.py); following: the word after the corrected place.
         wrong_last: a word of the last commit turned out to be wrong.
+        before: the last unit of the commit right before, when the text continues it (then prev is its word): the two may be one word (_grow).
         choice: the N-best of the sentence and which was sent, for the session layer's weight (_observe_session).
         """
         cfg = self.config
@@ -741,6 +747,7 @@ class UserModel:
         self._promoted = []
         self._undo = []
         self._moves = []
+        self._unfold(take_back)
         for item in take_back:
             self._take_back(*item)
         if choice is not None:
@@ -795,7 +802,7 @@ class UserModel:
             if p is not None:
                 self._add(self.neg_bi, (p, seg.text), cfg.reject_weight)
         self._add(self.volume, "", float(max(chars, 1)))
-        self._grow(segments)
+        self._grow(segments, before)
         if keys is not None:
             for b in find_boundaries(segments, keys):
                 if not b.required:
@@ -824,6 +831,31 @@ class UserModel:
         gone = table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
         if gone:
             self._undo.append(lambda: table.add(key, scope, gone, self.clock, self.decay))
+
+    def _unfold(self, items: list[tuple]) -> None:
+        """Before counts of b after a (items as in the journal) are taken back: those that went to the word a + b since (_absorb,
+        _grow_word) go back to a, b and the two in a row, where the items say they are."""
+        for table, key, scope, amount, clock in items:
+            if table is not self.bi:
+                continue
+            here = self.bi.data.get(key, {}).get(scope)
+            have = here[0] * self.decay ** (self.clock - here[1]) if here is not None else 0.0
+            gone = amount * self.decay ** (self.clock - clock) - have
+            if gone <= 1e-6:
+                continue
+            a, b = key
+            x = self.uni.subtract(a + b, scope, gone, self.clock, self.decay)
+            if not x:
+                continue
+            for t, k in ((self.uni, a), (self.uni, b), (self.bi, key)):
+                t.add(k, scope, x, self.clock, self.decay)
+
+            def undo(a=a, b=b, key=key, scope=scope, x=x) -> None:
+                for t, k in ((self.uni, a), (self.uni, b), (self.bi, key)):
+                    t.subtract(k, scope, x, self.clock, self.decay)
+                self.uni.add(a + b, scope, x, self.clock, self.decay)
+
+            self._undo.append(undo)
 
     @property
     def last_journal(self) -> list[tuple]:
@@ -1076,20 +1108,25 @@ class UserModel:
             return False
         return (self.dict_has is not None and self.dict_has(text, bases)) or any(e.word == text for e in self.words.get(bases, ()))
 
-    def _grow(self, segments: list[Segment]) -> None:
+    def _grow(self, segments: list[Segment], before: Unit | None = None) -> None:
         """After a commit's counts: in each run of Chinese words, the neighbouring pair with the best odds of being one word
         (_unit_odds > 0) becomes one, and the run is looked at again with it as a unit, up to MAX_GROWN characters: 暗 + 源 picked
         by hand -> 暗源, then 暗源 + 精華 -> 暗源精華, in one commit when the evidence is strong enough. Only pairs this commit has.
         Up to MAX_GROWN characters from words of the dictionary; when one of the two is grown already, up to MAX_PHRASE (phrases
         made of learned words: 暗源精華 + 強化石). The prior is the same (fitted on pairs of at most MAX_GROWN).
         A pair that already is a word with these sounds (金 + 天 picked one by one, the dictionary has 金天) gives that word what
-        this commit counted of the pair, first (_absorb)."""
+        this commit counted of the pair, first (_absorb).
+        before: a word typed in two commits (有, then 事) is a pair too. last_unit: what the next commit may go on from."""
+        self.last_unit = None
         if not self.config.grow_words or self.prior_cost is None or self.composer is None:
             return
         from .bopomofo import parse_syllable
 
         runs: list[list[tuple[str, tuple[str, ...]]]] = [[]]
         self._tones = {}
+        if before is not None:
+            runs[0].append(before[:2])
+            self._tones[before[0]] = before[2]
         for seg in segments:
             syls = [parse_syllable(r) for r in seg.reading] if seg.kind == "zh" and not seg.typo else []
             if not syls or len(syls) != len(seg.text) or any(x is None for x in syls):
@@ -1108,6 +1145,7 @@ class UserModel:
                 (a, ba), (b, bb) = run[j], run[j + 1]
                 if len(a) + len(b) <= self._max_len(a, b) and self._is_word(a + b, ba + bb):
                     self._absorb(a, b)
+                    self._tones[a + b] = self._tones.get(a, (0,) * len(a)) + self._tones.get(b, (0,) * len(b))
                     run[j : j + 2] = [(a + b, ba + bb)]
                 else:
                     j += 1
@@ -1128,6 +1166,9 @@ class UserModel:
                 self._grow_word(a, ba, b, bb, register=a + b not in self.dissolved)
                 run[j : j + 2] = [(a + b, ba + bb)]
                 self._tones[a + b] = self._tones.get(a, (0,) * len(a)) + self._tones.get(b, (0,) * len(b))
+        if runs[-1]:
+            text, bases = runs[-1][-1]
+            self.last_unit = (text, bases, self._tones.get(text, (0,) * len(text)))
 
     def _max_len(self, a: str, b: str) -> int:
         return MAX_PHRASE if a in self.grown or b in self.grown else MAX_GROWN
@@ -1333,6 +1374,9 @@ class UserModel:
         """Undo one learning record (the items in history.py): subtract back according to time decay. ("phrase" items and words are
         from versions that learned words: those words are removed.)"""
         self.version += 1
+        kept, self._undo = self._undo, []  # (not part of the last commit)
+        self._unfold([(self.bi, _dec(k), (app, ctx), amount, clock) for name, k, app, ctx, amount, clock in items if name == "bi"])
+        self._undo = kept
         for name, key, app, ctx, amount, clock in items:
             if name == "phrase":
                 if key not in self.term_sources:
