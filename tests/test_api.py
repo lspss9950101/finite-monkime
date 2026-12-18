@@ -524,6 +524,8 @@ def test_undo_in_settings_and_hotkey_count_once(api):
     u.history_on = True
     s = Session(engine, u)
     for _ in range(2):
+        s.left_position()  # two places: not 事事
+        s.prev_context = None
         s.type(sentence_to_keys("是", engine.dict))
         s.cursor = 0
         s.open_candidates()
