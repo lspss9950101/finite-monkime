@@ -4,6 +4,7 @@
 //! Score adjustments from the user model (scorer.adjust) and smart punctuation stay in Python; this code calls back into Python (each combination is computed once).
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
@@ -11,6 +12,30 @@ use pyo3::types::{PyDict, PyList, PyString};
 use crate::lm::Bigram;
 
 const NONE: u32 = u32::MAX;
+
+/// For the small integer keys of the adjustment cache (looked up for every path × segment)
+#[derive(Default)]
+struct IntHasher(u64);
+
+impl Hasher for IntHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    fn write_u32(&mut self, v: u32) {
+        self.write_u64(v as u64);
+    }
+    fn write_isize(&mut self, v: isize) {
+        self.write_u64(v as u64);
+    }
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
 
 struct Seg<'py> {
     obj: Bound<'py, PyAny>,
@@ -28,11 +53,31 @@ struct Seg<'py> {
 struct Hyps {
     order: Vec<(String, f64, u32)>, // (text, cost, chain); in order of first appearance
     idx: HashMap<String, usize>,
+    keep: usize,             // only the first `keep` by cost are ever read
+    top: Vec<(f64, usize)>,  // the lowest costs so far, at most `keep` different texts: (cost, index in order), unsorted
+    limit: f64,              // the highest of them once there are `keep`: a path that costs more can never be read
 }
 
 impl Hyps {
-    fn new() -> Self {
-        Hyps { order: Vec::new(), idx: HashMap::new() }
+    fn new(keep: usize) -> Self {
+        Hyps { order: Vec::new(), idx: HashMap::new(), keep, top: Vec::new(), limit: f64::INFINITY }
+    }
+
+    /// text i now costs `cost` (less than before, or new)
+    fn lower(&mut self, i: usize, cost: f64) {
+        if let Some(t) = self.top.iter_mut().find(|t| t.1 == i) {
+            t.0 = cost;
+        } else if self.top.len() < self.keep {
+            self.top.push((cost, i));
+        } else if let Some(worst) = self.top.iter_mut().max_by(|a, b| a.0.total_cmp(&b.0)) {
+            if cost >= worst.0 {
+                return;
+            }
+            *worst = (cost, i);
+        }
+        if self.top.len() == self.keep {
+            self.limit = self.top.iter().fold(f64::NEG_INFINITY, |m, t| m.max(t.0));
+        }
     }
 
     fn offer(&mut self, text: String, cost: f64, chain: u32) {
@@ -41,11 +86,13 @@ impl Hyps {
                 if cost < self.order[i].1 {
                     self.order[i].1 = cost;
                     self.order[i].2 = chain;
+                    self.lower(i, cost);
                 }
             }
             None => {
                 self.idx.insert(text.clone(), self.order.len());
                 self.order.push((text, cost, chain));
+                self.lower(self.order.len() - 1, cost);
             }
         }
     }
@@ -133,9 +180,9 @@ pub fn beam_search<'py>(
 
     // chain: (position, segment index, previous)
     let mut arena: Vec<(u32, u32, u32)> = Vec::new();
-    let mut hyps: Vec<Hyps> = (0..=size).map(|_| Hyps::new()).collect();
+    let mut hyps: Vec<Hyps> = (0..=size).map(|p| Hyps::new(if p == size { k } else { beam }.max(1))).collect();
     hyps[0].offer(String::new(), 0.0, NONE);
-    let mut memo: HashMap<(Option<u32>, u32), f64> = HashMap::new();
+    let mut memo: HashMap<(Option<u32>, u32), f64, BuildHasherDefault<IntHasher>> = HashMap::default();
     let any_adjust = scorer.is_some() || lm.is_some() || lm_py.is_some();
 
     for pos in 0..size {
@@ -209,8 +256,11 @@ pub fn beam_search<'py>(
                         new_cost += d;
                     }
                 }
-                let new_text = format!("{text}{}", seg.text);
                 let target = &mut hyps[seg.end];
+                if new_cost > target.limit {
+                    continue; // outside the beam already: no need to build its text
+                }
+                let new_text = format!("{text}{}", seg.text);
                 // only allocate the chain when it will be used
                 let better = match target.idx.get(&new_text) {
                     Some(&i) => new_cost < target.order[i].1,
