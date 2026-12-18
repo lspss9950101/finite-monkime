@@ -68,6 +68,8 @@ uv run python pipeline.py --jobs 32
    python export_onnx.py --out out_homo_a
    ```
    `--init` 的目錄要有 `confused.tsv`（從 out_rl2 複製）
+   出題可以換打法的比例與題目位置：`build_rerank_data.py --mix 35,15,25,25 --noise 0.06`（全聲調、不打聲調、打錯、只漏部分聲調），
+   `build_pairs.py --homophones 150 --sets 候選題目錄 --out 題目目錄`
 
 文字來自維基與公報的早期會議，不含評測發言者；論壇文字只用來選版本與評測。
 

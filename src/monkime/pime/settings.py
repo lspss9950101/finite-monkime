@@ -36,6 +36,7 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | style | {} | appearance details (override the defaults): spacing, corner radius, highlight style, various colors. For the full list of keys and their current values, see
 |  |  | settings.reference.json in the same folder (rewritten on each start); example: {"radius": 6, "light": {"compBg": "#e0f0e8"}} |
 | keys | {} | keyboard shortcuts (override the defaults): {"action": ["key combination", ...]}; for actions and syntax see keymap.py; example: {"toggle_raw": ["Ctrl+R"]} |
+| phrases | [] | quick phrases: [{"trigger": "email1", "text": "..."}]: after the trigger is typed, Tab replaces it with the text (phrases.py) |
 | mcp_enabled | false | allow agents to call the local API through MCP (only low-risk writes such as adding words) |
 | mcp_read | false | additionally allow agents to read learned words (privacy; mcp_enabled must also be on) |
 
@@ -84,6 +85,7 @@ class Settings:
     ask_words: bool = True  # an unseen English word, on its second commit, asks whether to remember it
     style: dict = field(default_factory=dict)  # override values for appearance details (see default_style)
     keys: dict = field(default_factory=dict)  # keyboard shortcut overrides (see keymap.py)
+    phrases: list = field(default_factory=list)  # quick phrases: {"trigger", "text"} (phrases.py); personal data
     mcp_enabled: bool = False  # allow MCP (agents) to call the local API
     mcp_read: bool = False  # allow MCP to read the user's learning data
     typing_log_asked: bool = False  # whether the user was asked about the typing log; nothing is recorded before that
@@ -194,7 +196,7 @@ USER_KEYS = (
     "font", "font_size", "accent_color", "theme", "show_reading", "ctrl_punct", "symbols", "symbol_off", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "sel_keys", "style",
     "keys", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words",
     "typo_off", "fuzzy_off", "default_mode", "zh_en_space", "typo_mark", "setup_done", "check_updates", "update_channel",
-    "hint_keys",
+    "hint_keys", "phrases",
 )
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -236,6 +238,10 @@ def _valid(key: str, value: object) -> bool:
         return value in ("system", "light", "dark")
     if key in ("show_reading", "ctrl_punct", "symbols", "spell_candidates", "spell_tab", "complete_en", "complete_zh", "learn_history", "online_weights", "explain_candidates", "mcp_enabled", "mcp_read", "typing_log", "typing_log_asked", "ask_rating", "ask_words", "learn_en_words", "setup_done", "check_updates"):
         return isinstance(value, bool)
+    if key == "phrases":
+        from .phrases import problem
+
+        return problem(value) is None
     if key == "hint_keys":
         return isinstance(value, (int, float)) and not isinstance(value, bool) and 0.5 <= value <= 16
     if key == "update_channel":

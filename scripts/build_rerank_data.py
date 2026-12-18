@@ -4,12 +4,13 @@ Usage: uv run python scripts/build_rerank_data.py [--examples 2000000] [--jobs 1
 
 Each Wikipedia sentence is split at punctuation into short pieces, and each piece is one composition; the typing style is chosen at random:
     full tone 60%, tone omitted 25%, full tone but 3% of syllables mistyped 15%
+    (--mix changes the shares; its fourth style leaves out each tone with probability 0.3, --noise the rate of mistyped syllables)
 The engine (including typo correction, and bigram when it is present) takes the top K candidates. When the correct answer is not in the top K, the last candidate is replaced (gold_in_topk = false),
 so training always sees the correct answer. Pieces with only one candidate are skipped.
 
 Output user_data/rerank/data-XXXX.jsonl (not in version control; Wikipedia content is CC-BY-SA), one line each:
     {"ctx": preceding text (up to 32 characters), "cands": [candidates...], "gold": index of the correct answer in cands,
-     "gold_in_topk": bool, "mode": "tone" | "toneless" | "noise",
+     "gold_in_topk": bool, "mode": "tone" | "toneless" | "noise" | "partial",
      "costs": the engine's cost of each candidate (null for a correct answer put in place of the last one)}
 The engine costs are for fine-tuning the reranker against the ranking the input method really makes (train/rl_finetune.py).
 The forum data (Bahamut) is not used here: it is only for evaluation.
@@ -32,11 +33,13 @@ sys.path.insert(0, str(ROOT / "src"))
 from monkime import Dictionary, Engine, EnglishLexicon  # noqa: E402
 from monkime.lm import BigramLM  # noqa: E402
 from monkime.reverse import ReverseLookupError, sentence_to_units  # noqa: E402
+from monkime.simulate import _is_toned  # noqa: E402
 from monkime.typo import Typist  # noqa: E402
 
 SENTENCES = ROOT / "user_data" / "wiki" / "sentences.txt"
 OUT_DIR = ROOT / "user_data" / "rerank"
 CTX_CHARS = 32
+MODES = ("tone", "toneless", "noise", "partial")
 _PIECE = re.compile(r"[一-鿿A-Za-z ]+")
 _HAN = re.compile(r"[一-鿿]")
 
@@ -59,12 +62,12 @@ def pieces(sentence: str) -> list[tuple[int, str]]:
     return out
 
 
-def work(args: tuple[list[str], int, int]) -> list[dict]:
+def work(args: tuple) -> list[dict]:
     assert _W is not None
     engine, d = _W
-    lines, k, seed, need = args
+    lines, k, seed, need, mix, noise = args
     rng = random.Random(seed)
-    typist = Typist(0.03, seed=seed)
+    typist = Typist(noise, seed=seed)
     out = []
     prev_line = ""
     for line in lines:
@@ -73,13 +76,15 @@ def work(args: tuple[list[str], int, int]) -> list[dict]:
             if need and not any(ch in piece for ch in need):
                 continue
             r = rng.random()
-            mode = "tone" if r < 0.6 else "toneless" if r < 0.85 else "noise"
+            mode = next((m for m, upto in zip(MODES, mix) if r < upto), "tone")
             try:
                 units = sentence_to_units(
                     piece, d, with_tones=mode != "toneless", typist=typist if mode == "noise" else None
                 )
             except ReverseLookupError:
                 continue
+            if mode == "partial":
+                units = [(t, kk[:-1]) if _is_toned(t, kk) and rng.random() < 0.3 else (t, kk) for t, kk in units]
             keys = "".join(kk for _, kk in units)
             ctx = (prev_line + line[:start])[-CTX_CHARS:]
             cands, costs = [], []
@@ -117,14 +122,20 @@ def main() -> None:
     ap.add_argument("--stop-line", type=int, default=0, help="stop before this line (0 = the end of the file)")
     ap.add_argument("--exclude", default="", help="skip the lines a-b (e.g. the validation shard's source lines)")
     ap.add_argument("--need", default="", help="keep only pieces containing one of these characters (e.g. 再, to have more of them)")
+    ap.add_argument("--mix", default="60,25,15,0", help="percent of full tone, tone omitted, mistyped, some tones omitted")
+    ap.add_argument("--noise", type=float, default=0.03, help="share of syllables mistyped in the mistyped style")
     args = ap.parse_args()
+    share = [float(x) / 100 for x in args.mix.split(",")]
+    if len(share) != 4 or abs(sum(share) - 1) > 1e-6:
+        ap.error("--mix needs four percentages that add up to 100")
+    mix = (share[0], sum(share[:2]), sum(share[:3]), 1.0)
     exclude = tuple(int(x) for x in args.exclude.split("-")) if args.exclude else None
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     n = shard_i = 0
     shard_f = None
-    stats = {"tone": 0, "toneless": 0, "noise": 0, "in_topk": 0}
+    stats = {"tone": 0, "toneless": 0, "noise": 0, "partial": 0, "in_topk": 0}
 
     def batches():
         with args.sentences.open(encoding="utf-8") as f:
@@ -141,7 +152,7 @@ def main() -> None:
                     i += 1
                     continue
                 if i % args.stride == 0:
-                    yield (lines, args.k, i, args.need)
+                    yield (lines, args.k, i, args.need, mix, args.noise)
                 i += 1
 
     with ProcessPoolExecutor(args.jobs, initializer=_init) as pool:
@@ -165,7 +176,7 @@ def main() -> None:
     if shard_f:
         shard_f.close()
     print(
-        f"done: {n} records ({shard_i} files); full tone {stats['tone']}, tone omitted {stats['toneless']}, mistyped {stats['noise']}; "
+        f"done: {n} records ({shard_i} files); full tone {stats['tone']}, tone omitted {stats['toneless']}, mistyped {stats['noise']}, some tones omitted {stats['partial']}; "
         f"correct answer in top K {stats['in_topk'] / max(n, 1):.1%}; {time.perf_counter() - t0:.0f} s -> {args.out_dir}"
     )
 

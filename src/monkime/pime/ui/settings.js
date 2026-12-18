@@ -33,6 +33,7 @@ function go(page) {
   if (page !== "keys") recording = null;
   if (page === "agent") loadProjects();
   if (page === "modes") renderModes();
+  if (page === "phrases") renderPhrases();
   if (page === "data") loadBackups();
   if (page === "stats") loadStats();
   if (page === "history") loadHistory();
@@ -256,6 +257,39 @@ function addBind(id, combo) {
   const list = binds(id);
   recording = null;
   if (!list.includes(combo)) setBinds(id, [...list, combo]); else renderKeys();
+}
+
+// ---- Quick phrases ----
+let phraseEditing = null;  // the trigger being changed (修改)
+function renderPhrases() {
+  const list = S.values.phrases || [];
+  $("#phrases").innerHTML = list.map((p, i) =>
+    `<div class="row"><div><b>${esc(p.trigger)}</b><span>${esc(p.text)}</span></div><span><button class="btn ghost" data-phrase-edit="${i}">修改</button> <button class="btn ghost" data-phrase-del="${i}">刪除</button></span></div>`
+  ).join("") || `<div class="empty">還沒有快捷輸入。</div>`;
+}
+function addPhrase() {
+  const trigger = $("#phrase-trigger").value.trim(), text = $("#phrase-text").value.trim();
+  if ([...trigger].length < 2 || /\s/.test(trigger)) { toast("觸發詞至少 2 個字，不能有空白", true); $("#phrase-trigger").focus(); return; }
+  if (!text) { toast("還沒填內容", true); $("#phrase-text").focus(); return; }
+  const same = t => p => p.trigger.toLowerCase() === t.toLowerCase();
+  let list = S.values.phrases || [];
+  if (phraseEditing !== null && !same(trigger)({trigger: phraseEditing})) {  // renamed: in its old place
+    list = list.filter(p => !same(trigger)(p)).map(p => same(phraseEditing)(p) ? {...p, trigger} : p);
+  }
+  phraseEditing = null;
+  const at = list.findIndex(same(trigger));
+  if (at < 0 && list.length >= 100) { toast("最多 100 個", true); return; }
+  setValue("phrases", at < 0 ? [...list, {trigger, text}] : list.map((p, i) => i === at ? {trigger, text} : p));  // the same trigger: replaced
+  $("#phrase-trigger").value = $("#phrase-text").value = ""; $("#phrase-trigger").focus();
+  renderPhrases();
+}
+function onPhraseClick(e) {
+  const list = S.values.phrases || [], edit = e.target.closest("[data-phrase-edit]"), del = e.target.closest("[data-phrase-del]");
+  if (edit) {
+    const p = list[+edit.dataset.phraseEdit];
+    phraseEditing = p.trigger;
+    $("#phrase-trigger").value = p.trigger; $("#phrase-text").value = p.text; $("#phrase-text").focus();
+  } else if (del) { phraseEditing = null; setValue("phrases", list.filter((_, i) => i !== +del.dataset.phraseDel)); renderPhrases(); }
 }
 
 // ---- Chinese/English mode ----
@@ -784,6 +818,8 @@ function bind() {
     if (r.error) { e.target.disabled = false; e.target.textContent = "失敗"; e.target.title = r.error; return; }
     loadHistory();
   });
+  $("#phrases-add").addEventListener("submit", e => { e.preventDefault(); addPhrase(); });
+  $("#phrases").addEventListener("click", onPhraseClick);
   $("#words-add").addEventListener("submit", e => { e.preventDefault(); addWord(); });
   $("#words-find").addEventListener("input", renderWords);
   $("#words-kind").addEventListener("click", e => { const b = e.target.closest("[data-kind]"); if (b) { wordKind = b.dataset.kind; renderWords(); } });
@@ -1106,7 +1142,7 @@ async function init() {
   const first = LESSONS.findIndex(l => !S.progress[l.id]);
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "我的詞": "words", "學習紀錄": "history", "資料": "data", "更新": "update", "診斷": "diag"};
+  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "快捷輸入": "phrases", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "我的詞": "words", "學習紀錄": "history", "資料": "data", "更新": "update", "診斷": "diag"};
   go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }

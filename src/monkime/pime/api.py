@@ -79,7 +79,7 @@ VERSION = __version__
 MCP_WRITE = {"ping", "words.add", "terms.add", "terms.sync", "agent.attach"}
 MCP_READ = {"words.list"}
 OPEN = {"ping", "settings.open", "diag.brief", "data.flush"}  # any process of this user: nothing private, nothing that changes data
-PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "中英模式", "Agent", "打字狀況", "我的詞", "學習紀錄", "資料", "更新", "診斷")
+PAGES = ("快速設定", "教學", "外觀", "輸入", "快捷鍵", "快捷輸入", "中英模式", "Agent", "打字狀況", "我的詞", "學習紀錄", "資料", "更新", "診斷")
 
 
 class ApiError(Exception):

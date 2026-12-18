@@ -148,12 +148,23 @@ def collect(data: Path | None = None, logs: Path | None = None) -> dict[str, str
     files = {"info.json": red(json.dumps(info, ensure_ascii=False, indent=2))}
     settings = data / "settings.json"
     if settings.exists():
-        files["settings.json"] = red(settings.read_text(encoding="utf-8", errors="replace"))
+        files["settings.json"] = red(_without_phrases(settings.read_text(encoding="utf-8", errors="replace")))
     for pattern in (*LOGS, "crash-*.txt", "launcher.log*"):
         for p in sorted(logs.glob(pattern)):
             text = p.read_text(encoding="utf-8", errors="replace")
             files[p.name] = red(text[-1_000_000:])
     return files
+
+
+def _without_phrases(text: str) -> str:
+    """settings.json without the quick phrases (addresses, phone numbers...): only how many there are."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text if "phrases" not in text else "(unreadable, and it may hold quick phrases: left out)"
+    if isinstance(data, dict) and data.get("phrases"):
+        data["phrases"] = f"({len(data['phrases']) if isinstance(data['phrases'], list) else '?'} left out)"
+    return json.dumps(data, ensure_ascii=False, indent=2)
 
 
 def desktop() -> Path:

@@ -30,6 +30,7 @@ from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..completion import zh_segments
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render
+from . import phrases
 from .modes import ModeMemory
 from .settings import Settings
 from .wordask import WordWatch
@@ -138,6 +139,10 @@ class MonkimeService:
         # every Chinese completion shown while composing and not taken, (start, reading typed) -> (start, typed, completed):
         # learned at the commit (completion.learn_chinese)
         self._zh_shown: dict[tuple[int, str], tuple[int, str, str]] = {}
+        # quick phrases (phrases.py): the trigger just typed while composing (start keystroke, as typed, text), in English mode (as typed, text)
+        self._phrase: tuple[int, str, str] | None = None
+        self._phrase_en: tuple[str, str] | None = None
+        self._typed = ""  # English mode: the last characters that went to the program
         self._hinted: dict[str, str] = {}
         self._symbol: tuple[str, str, int, int] | None = None  # symbols offered with Tab (Session.symbol_fix)
         self._offered: dict[str, str] = {}  # those offered during this composition: what was there -> the symbols
@@ -172,6 +177,7 @@ class MonkimeService:
             if msg.get("caretMoved"):  # mouse click, another window, a pause in a terminal, a password field: what was typed may not be before the caret any more
                 self._watch.reset()
                 self.spell.reset()
+                self._forget_typed()
                 if not self.composing:
                     self.s.left_position()
             self._before = msg.get("textBefore")
@@ -193,6 +199,7 @@ class MonkimeService:
             self._answer_held = None
             self._abandon()
             self._watch.reset()
+            self._forget_typed()
             self.s.left_position()
             self._spell_off()
         elif method == "onKeyboardStatusChanged":
@@ -291,7 +298,7 @@ class MonkimeService:
     def _clean_reply(self) -> None:
         """Drop what was put into the reply before an error, and have everything shown sent again."""
         self._reply = {k: v for k, v in self._reply.items() if k == "changeButton"}
-        self._fix = self._complete = self._symbol = self.preview = self._ghost = None
+        self._fix = self._complete = self._symbol = self.preview = self._ghost = self._phrase = None
         self._zh_hint = None
         self._zh_shown = {}
         self._hinted, self._offered = {}, {}
@@ -407,6 +414,7 @@ class MonkimeService:
                 self.s.left_position()
                 return self._english_key(ev)
             self._spell_off()
+            self._forget_typed()
             if self._input_char(ev):
                 return True
             self._follow_caret(ev)
@@ -438,7 +446,30 @@ class MonkimeService:
 
     # ---- spelling hints in English mode (see spellhint.py) ----
 
+    def _forget_typed(self) -> None:
+        self._typed, self._phrase_en = "", None
+
     def _english_key(self, ev: KeyEvent) -> bool:
+        """Returns whether the key is taken: Tab, when there is something for it to replace."""
+        if not (self.cfg.phrases and self.custom_dll):
+            self._forget_typed()
+            return self._english_word(ev)
+        if self._phrase_en is not None and _is_tab(ev):
+            return True
+        if ev.key_code not in (VK_SHIFT, VK_CAPITAL):
+            if ev.key_code == VK_BACK and not (ev.ctrl or ev.alt):
+                self._typed = self._typed[:-1]
+            else:
+                self._typed = (self._typed + ev.char)[-2 * phrases.MAX_TRIGGER :] if ev.char and not (ev.ctrl or ev.alt) else ""
+        eaten = self._english_word(ev)
+        self._phrase_en = phrases.in_text(self.cfg.phrases, self._typed) if self._typed else None
+        if self._phrase_en is not None:  # instead of a completion or a correction
+            self.spell.shown = self._reply["spellHint"] = phrases.hint(*self._phrase_en)
+            if self.ghost:
+                self._ghost_en = self._reply["ghostHint"] = ""
+        return eaten
+
+    def _english_word(self, ev: KeyEvent) -> bool:
         if self.cfg.learn_en_words and self.on_english_word is not None and not self.practicing():
             word = self._watch.feed(ev)
             if word and self._ordinary_text(word):
@@ -499,6 +530,16 @@ class MonkimeService:
                 self._answer_held = k
                 self.ask_done(answer)
                 return True
+        if self.composing and self._phrase is not None and s.candidates is None and not s.picking and _is_tab(ev):
+            self._put_phrase()
+            return self._update(True)
+        if not self.composing and self._phrase_en is not None and _is_tab(ev):  # English mode: the DLL replaces the trigger
+            typed, text = self._phrase_en
+            self._reply["replaceBeforeCaret"] = {"expect": typed, "text": text}
+            self._forget_typed()
+            self._watch.reset()
+            self._spell_off()
+            return True
         if (self.composing and self._fix is not None and s.candidates is None and not s.picking
                 and k == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)):  # composing: Tab accepts the spelling hint
             typed, fixed = self._fix
@@ -794,6 +835,20 @@ class MonkimeService:
         except Exception:
             log.exception("Follow-up of a commit failed")
 
+    def _put_phrase(self) -> None:
+        """Tab on a trigger: what was typed before it is committed as usual, and the phrase goes straight to the program."""
+        s = self.s
+        start, _, text = self._phrase
+        s.cut_tail(start)
+        if s.keys:
+            self._commit()
+        else:
+            s.reset()
+        self._reply["commitString"] = self._reply.get("commitString", "") + text
+        self._just_committed = False
+        s.left_position()
+        s.recent.lost()  # what was committed before is no longer right before the caret
+
     # ---- spelling hints during composition ----
 
     def _ignored(self, word: str) -> bool:
@@ -808,7 +863,7 @@ class MonkimeService:
             self._find_hint()
         except Exception:
             log.exception("The hint next to the cursor failed")
-            self._fix = self._complete = self._symbol = self._ghost = self._zh_hint = None
+            self._fix = self._complete = self._symbol = self._ghost = self._zh_hint = self._phrase = None
             if self.spell.shown:
                 self.spell.shown = self._reply["spellHint"] = ""
 
@@ -816,10 +871,14 @@ class MonkimeService:
         """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
         s = self.s
         self._fix, self._complete, self._symbol, text = None, None, None, ""
-        self._en_hint = self._ghost = self._zh_hint = None
+        self._en_hint = self._ghost = self._zh_hint = self._phrase = None
         if not s.keys:
             self._zh_shown = {}  # the composition was cleared (Esc, deleted): nothing to learn from its hints
-        if self.custom_dll and not self.english and s.keys and s.candidates is None:
+        if self.cfg.phrases and self.custom_dll and s.keys and s.candidates is None and s.caret_pos() == len(s.keys):
+            self._phrase = phrases.in_composition(self.cfg.phrases, s.keys, s.segments())
+        if self._phrase is not None:
+            text = phrases.hint(*self._phrase[1:])
+        elif self.custom_dll and not self.english and s.keys and s.candidates is None:
             seg = s.current_segment()
             # English and Chinese completion (and English correction) are one model (completion.py); corrections inside code snippets as before
             en = s.english_hint(self.cfg.spell_tab, self.cfg.complete_en)
@@ -934,6 +993,7 @@ class MonkimeService:
         if self.composing:
             self._commit()
         self.english = not self.english
+        self._forget_typed()
         self._watch.reset()
         self._spell_off()
         if self.modes is not None and self.app_lookup is not None:
@@ -998,7 +1058,7 @@ class MonkimeService:
             self._reply["compositionCursor"] = 0
             self._reply["showCandidates"] = False
             self._window = self._reading = ""
-            if self._fix is not None or self._complete is not None or self._symbol is not None or (not self.english and self.spell.shown):
+            if self._fix is not None or self._complete is not None or self._symbol is not None or self._phrase is not None or (not self.english and self.spell.shown):
                 self._hinted, self._offered = {}, {}
                 self._compose_hint()  # composition ended: hide the hint
             return ret
@@ -1084,6 +1144,10 @@ class MonkimeService:
         ui = self._reply.setdefault("customizeUI", {})
         ui["candUseCursor"] = cursor
         ui["candPerRow"] = per_row
+
+
+def _is_tab(ev: KeyEvent) -> bool:
+    return ev.key_code == VK_TAB and not (ev.ctrl or ev.alt or ev.shift)
 
 
 def _corrected(c) -> bool:
