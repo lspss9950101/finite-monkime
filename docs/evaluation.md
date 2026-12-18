@@ -135,11 +135,22 @@ rerank.py 的分數是候選每個字 log 機率的總和：多一個字就多�
 ~~要試：(1) 每字補分 len_bonus（抵銷平均每字 log 機率）；(2) 用平均每字分數。~~ 做了 (1) 的變形：只在英數字相同的候選之間補
 先用 analyze_notone_typo.py 看 46 句救回幾句，再掃全部打法；修好後 typo_untoned_drop 可能可以調低
 （讓沒聲調又真的多打時比較容易救回）。另一個方向：沒聲調時放寬重排的 margin（4）與 top_k（8），要同時量延遲。
+- 補完（12/18 的做法）：
+  - 中文 `scripts/eval_zh_completion.py`：模擬使用者照打、提示對就按 Tab（--sittings 一次坐下來算一個工作階段；--wiki 維基長文章；
+    --mix 幾篇文章交錯打、一篇一個工作階段）。指標每 100 音節：錯的提示、省的鍵（扣掉 Tab）；淨省鍵 = 省鍵 − hint_keys × 錯
+  - 英文 `scripts/eval_en_completion.py`：論壇的英文字（多半是名稱與 ID），或 --wikitext test（WikiText-2 測試集，一篇一個使用者）
+  - 參數擬合只用非評測資料：--train（論壇的 train_users/）、--wikitext train、--mix fit、wiki_articles_fit.tsv；
+    `fit_completion_prior.py`（K、STOP_*、MAX_N）、`fit_hint_calibration.py`（校準表）、`fit_session_layer.py --prior`（工作階段層）
+  - 和舊版比用 git worktree 開 main，沒進版控的資料（下面）要連過去，不然數字不對
+
 注意：評測或模擬在跑時不要改程式，每一步都會重新載入。
 
 ### 換機器需要的檔案（沒進版控）
 user_data/corpus/bahamut/（巴哈語料，評測用）、data/chinese/bigram.tsv（scripts/build_bigram.py 從維基重建，約 2 分鐘）、
-user_data/eval/（code_mixed 等）。
+data/chinese/pairs.tsv（scripts/build_zh_pairs.py）、data/chinese/char_freq.tsv（scripts/build_zh_freq.py）、
+data/english/words.tsv（scripts/build_english.py）、
+user_data/eval/（code_mixed、wiki_articles*.tsv 等）、user_data/wikitext/（Hugging Face Salesforce/wikitext 的 wikitext-2-raw-v1
+train／test parquet；CC-BY-SA，不進版控）。
 
 ## 沒打聲調的改進嘗試（2026-12-12，結論：參數與局部重排都沒用）
 
