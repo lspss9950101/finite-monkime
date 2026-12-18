@@ -82,11 +82,13 @@ class BigramLM:
     def context(self, prev: str | None) -> str:
         return prev if prev is not None and _HAN.match(prev) else BOS
 
-    def log_ratio(self, prev: str | None, word: str) -> float:
-        """log P(w|prev)/P(w); 0 when there is no data."""
+    def log_ratio(self, prev: str | None, word: str, floor: float | None = None, ceil: float | None = None) -> float:
+        """log P(w|prev)/P(w); 0 when there is no data. floor, ceil: instead of the configured ones."""
+        floor = self.config.floor if floor is None else floor
+        ceil = self.config.ceil if ceil is None else ceil
         if self.core is not None:
             cfg = self.config
-            return self.core.log_ratio(prev, word, cfg.beta, cfg.floor, cfg.ceil)
+            return self.core.log_ratio(prev, word, cfg.beta, floor, ceil)
         cw = self.uni.get(word)
         if not cw:
             return 0.0
@@ -98,7 +100,7 @@ class BigramLM:
         p_w = cw / self.total
         c_pw = self.bi.get(p, {}).get(word, 0)
         p_bi = (c_pw + cfg.beta * p_w) / (cp + cfg.beta)
-        return min(max(math.log(p_bi / p_w), cfg.floor), cfg.ceil)
+        return min(max(math.log(p_bi / p_w), floor), ceil)
 
     def adjust(self, prev: str | None, seg: Segment) -> float:
         if seg.kind not in ("zh", "abbrev"):

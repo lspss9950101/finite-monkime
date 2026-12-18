@@ -725,7 +725,7 @@ class Session:
             return
         self.looked.add((seg.start, seg.end))
         cands = self.engine.span_candidates(
-            self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg)
+            self.keys, seg.start, seg.end, scorer=self.user, prev=self._prev_of(seg), before=self.text_before()[-BEFORE:]
         )
         # Typed ASCII (e.g. "1." when it was read as ㄅㄡ) is listed too; it is moved to the start of page 2 below (Tab can also replace it directly)
         raw = self.keys[seg.start : seg.end]
