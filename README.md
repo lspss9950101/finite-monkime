@@ -236,7 +236,7 @@ uv run pytest                                        # 單元測試
 | 詞庫 `data/chewing/` | LGPL-2.1-or-later | 新酷音 libchewing-data，見 [data/chewing/README.md](data/chewing/README.md) |
 | 拼字字典 `data/english/spell.txt` | SCOWL（可自由散布） | 見 [data/english/SCOWL-LICENSE](data/english/SCOWL-LICENSE) |
 | 符號表 `src/monkime/symbols_unicode.txt` | Unicode License v3、gemoji MIT | 見 [symbols_unicode.LICENSE](src/monkime/symbols_unicode.LICENSE) |
-| 重排模型 `train/out_homo_a/` | CC BY-SA 4.0 | 以中文維基百科與立法院公報的發言（經 LYAPI 整理，CC BY 4.0）訓練，見 [train/out_homo_a/LICENSE.md](train/out_homo_a/LICENSE.md) |
+| 重排模型 `train/out_homo2_c/` | CC BY-SA 4.0 | 以中文維基百科與立法院公報的發言（經 LYAPI 整理，CC BY 4.0）訓練，見 [train/out_homo2_c/LICENSE.md](train/out_homo2_c/LICENSE.md) |
 | 詞頻、bigram、新詞表（不在版控，自行產生） | CC BY-SA 4.0 | 由 wordfreq、中文維基百科產生；bigram 另外加入立法院公報的發言次數（經 LYAPI 整理，CC BY 4.0），見 `data/english/`、`data/chinese/` 的 README |
 | 口語詞 `data/chinese/forum_words.tsv` | GPL-3.0-or-later | 從論壇文字統計的詞與次數，不含原文，見 [data/chinese/README.md](data/chinese/README.md) |
 

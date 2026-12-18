@@ -38,10 +38,10 @@ uv run python pipeline.py --jobs 32
 - 資料量：`--examples 3000000`
 - 只重跑某一步：`--only student`；從某一步開始：`--from teacher`；強制重跑：`--force`
 
-## 目前的模型（`train/out_homo_a/`）
+## 目前的模型（`train/out_homo2_c/`）
 
-在 `out_pt_s13`（下一節）之後再微調三次，大小與介面不變。2026-12-19 起使用；評測見 docs/evaluation.md「重排模型微調」兩節。
-前兩步的結果是 `out_pair_r2`（12/18 的版本，也在版控，可以退回）。
+在 `out_pt_s13`（下一節）之後再微調四次，大小與介面不變。2026-12-19 起使用；評測見 docs/evaluation.md「重排模型微調」各節。
+前兩步的結果是 `out_pair_r2`（12/18），前三步是 `out_homo_a`（12/19 稍早）；都在版控，可以退回（`rerank.py` 的 `MODEL_DIRS`）。
 
 1. **期望風險微調**（`rl_finetune.py --init out_pt_s13/student.pt --out out_rl2`）：直接降低輸入法實際排序的期望扣分
    （錯幾個字，常混淆的字加倍）。候選資料由 `scripts/build_rerank_data.py` 從維基與公報各產生 60 萬筆，放 `user_data/rerank_rl2/`
@@ -70,6 +70,19 @@ uv run python pipeline.py --jobs 32
    `--init` 的目錄要有 `confused.tsv`（從 out_rl2 複製）
    出題可以換打法的比例與題目位置：`build_rerank_data.py --mix 35,15,25,25 --noise 0.06`（全聲調、不打聲調、打錯、只漏部分聲調），
    `build_pairs.py --homophones 150 --sets 候選題目錄 --out 題目目錄`
+4. **用現在的設定重出一般候選題**（每個音 8 個同音詞、前 12 名；打錯與漏聲調的比例較高），成對題目沿用第 2、3 步的：
+   ```
+   # 在專案根目錄；兩個來源各 30 萬筆，驗證各 15,000 筆
+   G="uv run python scripts/build_rerank_data.py --jobs 4 --k 12 --batch 500 --mix 35,15,25,25 --noise 0.06"
+   $G --exclude 2700000-3100000 --skip-lines 30000 --stride 120 --examples 300000 --out-dir user_data/rerank_homo2/wiki
+   $G --sentences user_data/corpus/ly/sentences.txt --skip-lines 130000 --stride 1 --examples 300000 --out-dir user_data/rerank_homo2/ly
+   $G --skip-lines 2749200 --stop-line 3063000 --stride 8 --examples 15000 --out-dir user_data/rerank_homo2/val_wiki
+   $G --sentences user_data/corpus/ly/sentences_val.txt --skip-lines 500 --stride 2 --examples 15000 --out-dir user_data/rerank_homo2/val_ly
+   # 在 train/（約 8 分鐘）
+   python pair_finetune.py --pairs ../user_data/rerank_pairs_teacher ../user_data/rerank_homo_pairs_teacher --sets ../user_data/rerank_homo2 --init out_homo_a/student.pt --out out_homo2_c --ratio 2 --eval-every 600
+   python export_onnx.py --out out_homo2_c
+   ```
+   另外照第 3 步用 `out_homo_a` 重新挑了 127,047 題成對題目，加進去沒有更好，沒有用
 
 文字來自維基與公報的早期會議，不含評測發言者；論壇文字只用來選版本與評測。
 
@@ -122,8 +135,8 @@ int8 與 fp32 首選一致 99.0%（2000 筆），正確率相同；7.4 MB，單�
 ```
 data/chinese/wiki_words.tsv
 data/chinese/bigram.tsv
-train/out_homo_a/reranker.int8.onnx   （在版控）
-train/out_homo_a/vocab.json           （在版控；預訓練的字表，與 train/out/ 的不同）
+train/out_homo2_c/reranker.int8.onnx  （在版控）
+train/out_homo2_c/vocab.json          （在版控；預訓練的字表，與 train/out/ 的不同）
 ```
 
 兩台機器請用同一個 commit：候選由引擎產生，引擎版本不同時學生看到的候選分布會不一樣。
@@ -132,7 +145,7 @@ train/out_homo_a/vocab.json           （在版控；預訓練的字表，與 tr
 
 - 立法院公報的發言（經 LYAPI 整理，CC BY 4.0）加進 bigram.tsv，散布時註明出處
 - 維基百科內容 CC-BY-SA 4.0：bigram.tsv 與訓練資料不進版控；散布時標示來源並以 CC-BY-SA 提供。
-  學生權重在說明文件標示資料來源：`train/out_homo_a/` 的模型以中文維基百科
+  學生權重在說明文件標示資料來源：`train/out_homo2_c/` 的模型以中文維基百科
   （HF `wikimedia/wikipedia` 20231101.zh，CC-BY-SA 4.0）與立法院公報的發言（LYAPI，CC BY 4.0）訓練，散布時須標示這兩個來源
 - 老師 Qwen2.5（Apache-2.0）只用來評分，不隨產品散布
 - 巴哈姆特論壇資料**不用於訓練**，只用來評測
