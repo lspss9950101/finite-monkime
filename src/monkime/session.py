@@ -350,6 +350,18 @@ class Session:
         self._set_caret(start)
         self._changed()
 
+    def cut_tail(self, start: int) -> None:
+        """Take away everything from start on (a trigger replaced by its phrase, pime/phrases.py); the words before it stay as shown."""
+        taken = [(c.start, c.end) for c in self.constraints]
+        for seg in self.segments():
+            if seg.end <= start and seg.kind != "space" and not any(a < seg.end and seg.start < b for a, b in taken):
+                self.constraints.append(Constraint(seg.start, seg.end, seg.text))
+        end = len(self.keys)
+        self.keys = self.keys[:start]
+        self._shift(start, end, start - end)
+        self.caret = None
+        self._changed()
+
     def _freeze_away_from(self, start: int, end: int) -> None:
         """Delete in the middle and retype: segments far from the edit are fixed to their current characters (they do not change because of the retyping).
         Adjacent segments are not fixed: the retyped characters may form a word with them. Not counted as a manual pick (not learned)."""
