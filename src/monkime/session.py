@@ -122,6 +122,7 @@ class Session:
     context_text: str = ""  # text already committed before the composition area (last 64 characters); the reranking model uses it as context
     after_text: str = ""  # a few characters of the document right after the composition area (only if the program tells)
     adjacent: bool = False  # context_text directly precedes the insertion point (no key that moves the caret since the last commit)
+    here: int = 64  # how many characters at the end of context_text are known to be one piece of text (the caret may have moved in between)
     last_commit: Committed | None = None
     recent: Recent = field(default_factory=Recent)  # follows deletions in the document after a commit
     looked: set[tuple[int, int]] = field(default_factory=set)  # ranges whose candidate list was opened
@@ -155,7 +156,7 @@ class Session:
         if self._best is None:
             self._best = self.engine.convert(
                 self.keys, n=1, constraints=self.constraints, scorer=self.user, prev=self.prev_context,
-                context=self.context_text, before=self.context_text[-BEFORE:] if self.adjacent else "",
+                context=self.context_text, before=self.text_before()[-BEFORE:],
                 after=self.after_text, avoid=self._avoid(),
             )[0]
         return self._best
@@ -637,7 +638,7 @@ class Session:
         def cost(constraints: list[Constraint]) -> float:
             found = self.engine.convert(
                 self.keys, n=1, constraints=constraints, scorer=self.user, prev=self.prev_context,
-                before=self.context_text[-BEFORE:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+                before=self.text_before()[-BEFORE:], after=self.after_text, avoid=self._avoid(),
             )
             return found[0].cost if found else math.inf
 
@@ -845,9 +846,13 @@ class Session:
     select_word_phrases = 6
     near_typos = True  # list dictionary words one Bopomofo symbol or tone away from what was typed, after the usual words (Engine.near_candidates)
 
+    def text_before(self) -> str:
+        """The text directly before the composition (or the caret), as far as it is known."""
+        return self.context_text[-self.here :] if self.adjacent and self.here > 0 else ""
+
     def letters_before(self) -> str:
         """The English letters in the document right before the composition (or the caret): the start of the word typed on now."""
-        m = re.search(r"[A-Za-z]{1,24}$", self.context_text) if self.adjacent else None
+        m = re.search(r"[A-Za-z]{1,24}$", self.text_before())
         return m.group() if m else ""
 
     def english_hint(self, fix: bool = True, complete: bool = True) -> tuple[str, str, bool, str] | None:
@@ -898,7 +903,7 @@ class Session:
         at most ZH_MAX_TYPED. The sounds are those typed, if it was typed here; otherwise the dictionary's most frequent."""
         if not self.adjacent:
             return []
-        m = re.search(r"[一-鿿]+$", self.context_text[-12:])
+        m = re.search(r"[一-鿿]+$", self.text_before()[-12:])
         if m is None:
             return []
         text, cells = m.group(), self.recent.cells[: self.recent.caret or 0][-12:]
@@ -1461,6 +1466,7 @@ class Session:
         self.reset()
         self.prev_context = last_word
         self.context_text = (self.context_text + record.text)[-64:]
+        self.here = (self.here if self.adjacent else 0) + len(record.text)
         self.adjacent = True
         return record.text
 
@@ -1475,7 +1481,7 @@ class Session:
         try:
             cands = self.engine.convert(
                 self.keys, n=SESSION_NBEST, prev=self.prev_context, scorer=user, context=self.context_text,
-                before=self.context_text[-BEFORE:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+                before=self.text_before()[-BEFORE:], after=self.after_text, avoid=self._avoid(),
             )
         except Exception:
             log.exception("Session layer: decoding again failed")
@@ -1499,7 +1505,7 @@ class Session:
         try:
             done = online.observe(
                 self.keys, text, self.prev_context, corrected, scorer=self.user, context=self.context_text,
-                before=self.context_text[-BEFORE:] if self.adjacent else "", after=self.after_text, avoid=self._avoid(),
+                before=self.text_before()[-BEFORE:], after=self.after_text, avoid=self._avoid(),
             )
         except Exception:
             log.exception("Online learning failed; the weights stay as they were")
@@ -1565,7 +1571,11 @@ class Session:
         self.recent.locate(before, after)
         if not before:
             return
-        self.adjacent = True
+        self.follow(before)
+
+    def follow(self, before: str) -> None:
+        """This text is directly before the caret."""
+        self.adjacent, self.here = True, len(before)
         if not self.context_text.endswith(before[-3:]):  # the caret was moved, or something else was typed there
             self.context_text = before
             freq = self.engine.dict.word_freq
@@ -1577,8 +1587,9 @@ class Session:
         if not self.adjacent or not self.context_text:
             return
         self.context_text = self.context_text[:-1]
+        self.here -= 1
         self.prev_context = (self.prev_context or "")[:-1] or self.context_text[-1:] or None
-        self.adjacent = bool(self.context_text)
+        self.adjacent = bool(self.context_text) and self.here > 0
 
     def predict_next(self, n: int = 5) -> list[str]:
         """Next-word prediction (shown after a commit, before typing): the user's own collocations first, then the general language model."""

@@ -10,7 +10,7 @@ sys.path.insert(0, __file__.rsplit("tests", 1)[0] + "tests")
 from test_pime import char_ev, engine, ev, press, type_keys  # noqa: E402,F401
 
 from monkime.learning import UserModel  # noqa: E402
-from monkime.pime.keys import VK_LEFT, VK_RETURN, VK_SHIFT, VK_TAB  # noqa: E402
+from monkime.pime.keys import VK_BACK, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB  # noqa: E402
 from monkime.pime.service import MonkimeService  # noqa: E402
 from monkime.reverse import sentence_to_keys  # noqa: E402
 from monkime.session import Session  # noqa: E402
@@ -113,3 +113,148 @@ def test_english_mode_goes_on_after_composing(svc):
     assert svc.spell.shown == "tomorrow　Tab"
     _, r = press(svc, ev(VK_TAB))
     assert r["replaceBeforeCaret"] == {"expect": "tomorr", "text": "tomorrow"}
+
+
+# ---- English mode: the word goes on from whatever is before the caret ----
+
+def tap_shift(svc):
+    press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
+    press(svc, ev(VK_SHIFT), up=True)
+
+
+def en(svc, text, **extra):
+    """English-mode keys; extra: what the DLL says with each (textBefore of the first key grows with what is typed)."""
+    before = extra.pop("before", None)
+    for ch in text:
+        msg = {"method": "filterKeyDown", **char_ev(ch), **extra}
+        if before is not None:
+            msg["textBefore"], before = before, before + ch
+        assert not svc.handle(msg)["return"], ch
+        extra = {}
+
+
+def key(svc, vk):
+    return press(svc, ev(vk))
+
+
+def test_back_over_the_space(svc):
+    svc.english = True
+    en(svc, "environ ")
+    key(svc, VK_BACK)
+    en(svc, "me")
+    assert svc.spell.shown == "environment　Tab"
+    _, r = key(svc, VK_TAB)
+    assert r["replaceBeforeCaret"] == {"expect": "environme", "text": "environment"}
+    en(svc, "s")  # typed on after Tab: environments, not s
+    assert svc.spell.word == "environments"
+    en(svc, " progra.")
+    key(svc, VK_BACK)
+    en(svc, "mming")
+    assert svc.spell.shown == ""  # (was: mming → ming)
+
+
+def test_deleting_back_into_an_earlier_word(svc):
+    svc.english = True
+    en(svc, "environ x")
+    key(svc, VK_BACK)
+    key(svc, VK_BACK)
+    en(svc, "me")
+    assert svc.spell.word == "environme"
+
+
+def test_switching_modes_keeps_the_word(svc):
+    svc.english = True
+    en(svc, "environ")
+    tap_shift(svc)
+    tap_shift(svc)
+    en(svc, "me")
+    assert svc.spell.shown == "environment　Tab"
+
+
+def test_english_mode_then_chinese_mode(svc):
+    svc.english = True
+    en(svc, "environ")
+    tap_shift(svc)
+    type_keys(svc, "me")
+    assert svc.spell.shown == "ment　Tab"
+
+
+def test_no_hint_when_the_start_of_the_word_is_unknown(svc):
+    learned = []
+    svc.on_english_word = learned.append
+    svc.english = True
+    en(svc, "progra")
+    key(svc, VK_LEFT)
+    key(svc, VK_RIGHT)
+    en(svc, "mming")
+    assert svc.spell.unsure and svc.spell.shown == ""
+    en(svc, " environ")  # the next word is whole again
+    assert svc.spell.shown == "environment　Tab"
+    en(svc, "m", caretMoved=True)  # a terminal, after a pause
+    assert svc.spell.unsure and svc.spell.shown == ""
+    en(svc, " ")
+    assert "mming" not in learned and "en:mming" not in svc.s.user.completion.counts
+
+
+def test_the_program_tells_what_is_before_the_caret(svc):
+    """The DLL sends the text before the caret with every character: right after a click at the end of a word too."""
+    svc.english = True
+    en(svc, "hello")
+    en(svc, "me", before="see the environ")  # clicked elsewhere
+    assert svc.spell.word == "environme" and svc.spell.shown == "environment　Tab"
+    en(svc, "x", before="see the environm")  # one letter behind: not a move
+    assert svc.spell.word == "environmex"
+    key(svc, VK_LEFT)
+    en(svc, "tomor", before="and ")
+    assert svc.spell.shown == "tomorrow　Tab"
+
+
+def test_a_new_place_is_not_joined_to_the_old_one(svc):
+    type_keys(svc, "environ")
+    send(svc)
+    press(svc, ev(VK_RETURN))  # sent
+    type_keys(svc, "Hm")
+    send(svc)
+    assert svc.s.letters_before() == "Hm"
+
+
+def test_a_program_behind_and_an_emptied_field(svc):
+    svc.english = True
+    for i, ch in enumerate("see environ"):
+        en(svc, ch, before="see environ"[: max(0, i - 3)])  # three letters behind
+    assert svc.spell.word == "environ"
+    key(svc, VK_BACK)
+    en(svc, "n", before="see environ")  # the Backspace not shown yet
+    assert svc.spell.word == "environ"
+    en(svc, "tomor", before="")  # sent with a button: empty
+    assert svc.spell.word == "tomor"
+
+
+# ---- an unfinished word is not learned ----
+
+def test_a_word_typed_on_is_learned_whole(svc):
+    c = svc.s.user.completion
+    type_keys(svc, "environ")
+    send(svc)
+    type_keys(svc, "ment")
+    send(svc)
+    assert "environ" not in c.once and c.counts["en:envi"] == {"environment": 1.0}
+    assert c.counts["en:environ"] == {"environment": 1.0}
+    svc.english = True
+    en(svc, " environ ")
+    assert "environ" in c.once
+    key(svc, VK_BACK)
+    en(svc, "ment ")
+    assert "environ" not in c.once and c.counts["en:environ"] == {"environment": 2.0}
+
+
+def test_an_unlisted_word_counts_from_the_second_time(svc):
+    c = svc.s.user.completion
+    svc.english = True
+    en(svc, "environ environ")
+    assert svc.spell.shown == "environment　Tab"  # once: not a word yet
+    assert type(c).from_dump(c.dump()).once == {"environ": None}
+    en(svc, " ")
+    assert c.counts["en:envi"] == {"environ": 1.0} and not c.once
+    en(svc, "hello zorbex ")  # in the list, or nothing in it starts so: at once
+    assert c.counts["en:hel"] == {"hello": 1.0} and c.counts["en:zor"] == {"zorbex": 1.0}

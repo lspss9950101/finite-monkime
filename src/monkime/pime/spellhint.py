@@ -18,7 +18,13 @@ from __future__ import annotations
 from ..completion import CompletionModel, Lexicon
 from ..learning import UserModel
 from ..spell import Speller
-from .keys import VK_BACK, VK_DELETE, VK_TAB, KeyEvent
+from .keys import VK_BACK, VK_DELETE, VK_RETURN, VK_TAB, KeyEvent
+
+def once_only(undo):
+    """undo, that does nothing the second time (the commit undone, and the word typed on)."""
+    left = [undo]
+    return lambda: left.pop()() if left else None
+
 
 IGNORE_LIMIT = 2  # symbols (service.py): after this many non-accepts of the same offer, stop offering it
 
@@ -36,6 +42,9 @@ class SpellHint:
         self.words = None  # () -> project words plus user English words (lowercase is fine)
         self.complete = False  # setting complete_en
         self.correct = True  # setting spell_tab
+        self.unsure = False  # typing on somewhere in a word whose start is not known: no hints, nothing learned, until it ends
+        self.finished: tuple[str, list] | None = None  # the last word learned (both modes), and what takes that back
+        self.resumed = False  # word goes on from finished
         self.sep = ""  # the word has ended with this (space, punctuation): fix is a correction of the finished word, Tab keeps sep
 
     @property
@@ -43,7 +52,15 @@ class SpellHint:
         return self.user.completion if self.user is not None else self._model
 
     def reset(self) -> None:
-        self.word, self.fix, self.completing, self.sep = "", None, False, ""
+        self.word, self.fix, self.completing, self.sep, self.unsure = "", None, False, "", False
+        self.resumed = False
+
+    def take_back(self, word: str) -> None:
+        """The last word learned turned out to be unfinished (environ, then ment): as if it had not been learned."""
+        if self.finished is not None and self.finished[0].lower() == word.lower():
+            for undo in reversed(self.finished[1]):
+                undo()
+            self.finished = None
 
     def wants_tab(self, ev: KeyEvent) -> bool:
         return ev.key_code == VK_TAB and self.fix is not None and not (ev.ctrl or ev.alt or ev.shift)
@@ -51,12 +68,16 @@ class SpellHint:
     def feed(self, ev: KeyEvent) -> None:
         """In English mode, every key pressed (the ones to hand to the program) is sent here."""
         ch = ev.char
+        if self.unsure:
+            if ev.key_code in (VK_RETURN, VK_TAB) or ch and not (ch.isascii() and (ch.isalnum() or ch in "'_")):
+                self.reset()
+            return
         if self.sep:  # a correction of the finished word was shown and Tab was not pressed: the word stays as typed
             back = ev.key_code == VK_BACK and not (ev.ctrl or ev.alt)
             word = self.word
             self._finish()
             if back:  # the separator was deleted: back in the word
-                self.word = word
+                self.word, self.resumed = word, self.finished is not None
                 self.fix = self._suggest()
                 return
         if ev.ctrl or ev.alt:
@@ -91,10 +112,12 @@ class SpellHint:
         """The word ended as it was typed: learn it, and that a hint shown for it was not taken."""
         w = self.word
         if w and w.replace("'", "").isalpha():
-            self.model.observe_word(self.lex, w)
+            if self.resumed and self.finished is not None:
+                self.take_back(self.finished[0])
+            undo = [self.model.observe_word(self.lex, w, self.fix is not None and not self.fix.lower().startswith(w.lower()))]
             if self.fix is not None:
-                self.model.shown(self.fix, False, w)
-                self.model.observe_declined(self.lex, w)
+                undo += [self.model.shown(self.fix, False, w), self.model.observe_declined(self.lex, w)]
+            self.finished = (w, undo)
         self.reset()
 
     def _suggest(self) -> str | None:
