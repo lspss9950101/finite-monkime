@@ -44,7 +44,6 @@ class SpellHint:
         self.correct = True  # setting spell_tab
         self.unsure = False  # typing on somewhere in a word whose start is not known: no hints, nothing learned, until it ends
         self.finished: tuple[str, list] | None = None  # the last word learned (both modes), and what takes that back
-        self.resumed = False  # word goes on from finished
         self.sep = ""  # the word has ended with this (space, punctuation): fix is a correction of the finished word, Tab keeps sep
 
     @property
@@ -53,7 +52,6 @@ class SpellHint:
 
     def reset(self) -> None:
         self.word, self.fix, self.completing, self.sep, self.unsure = "", None, False, "", False
-        self.resumed = False
 
     def take_back(self, word: str) -> None:
         """The last word learned turned out to be unfinished (environ, then ment): as if it had not been learned."""
@@ -61,6 +59,12 @@ class SpellHint:
             for undo in reversed(self.finished[1]):
                 undo()
             self.finished = None
+
+    def resume(self, word: str) -> None:
+        """Back in a word that had ended (its space was deleted), or typed before: it has not ended, so its hint is shown again."""
+        self.take_back(word)
+        self.word, self.unsure = word, False
+        self.fix = self._suggest()
 
     def wants_tab(self, ev: KeyEvent) -> bool:
         return ev.key_code == VK_TAB and self.fix is not None and not (ev.ctrl or ev.alt or ev.shift)
@@ -77,8 +81,7 @@ class SpellHint:
             word = self.word
             self._finish()
             if back:  # the separator was deleted: back in the word
-                self.word, self.resumed = word, self.finished is not None
-                self.fix = self._suggest()
+                self.resume(word)
                 return
         if ev.ctrl or ev.alt:
             self.reset()  # Ctrl+Backspace, Ctrl+←, shortcuts: we do not know how the text changed
@@ -112,8 +115,6 @@ class SpellHint:
         """The word ended as it was typed: learn it, and that a hint shown for it was not taken."""
         w = self.word
         if w and w.replace("'", "").isalpha():
-            if self.resumed and self.finished is not None:
-                self.take_back(self.finished[0])
             undo = [self.model.observe_word(self.lex, w, self.fix is not None and not self.fix.lower().startswith(w.lower()))]
             if self.fix is not None:
                 undo += [self.model.shown(self.fix, False, w), self.model.observe_declined(self.lex, w)]

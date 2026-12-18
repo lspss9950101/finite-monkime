@@ -1056,11 +1056,11 @@ index 4ac7637..7d6473c 100644
 +	pendingGhost_.clear();
 +	clearEnglishGhost(true, "key"); // finite-monkime: the key must reach the program as if there were no ghost
 +	noteModifierDown(keyEvent.keyCode());
-+	// finite-monkime: passwords: the key never reaches the backend. Characters bring the text before the caret along, so the
++	// finite-monkime: passwords: the key never reaches the backend. Characters and Backspace bring the text before the caret along, so the
 +	// backend knows the word being typed on (after a click too), and ordinary text from a prompt that hides what is typed.
 +	if (!isComposing()) {
 +		const UINT ch = keyEvent.charCode();
-+		const bool character = ch >= 0x20 && ch < 0x7F;
++		const bool character = (ch >= 0x20 && ch < 0x7F) || keyEvent.keyCode() == VK_BACK;
 +		const FieldInfo field = inspectField(character);
 +		if (field.password) {
 +			caretMoved_ = true;

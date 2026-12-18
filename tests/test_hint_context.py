@@ -258,3 +258,53 @@ def test_an_unlisted_word_counts_from_the_second_time(svc):
     assert c.counts["en:envi"] == {"environ": 1.0} and not c.once
     en(svc, "hello zorbex ")  # in the list, or nothing in it starts so: at once
     assert c.counts["en:hel"] == {"hello": 1.0} and c.counts["en:zor"] == {"zorbex": 1.0}
+
+
+# ---- what was typed too much and deleted leaves the hint as it was ----
+
+def comp(svc, keys):
+    """Types keys in Chinese mode; the last reply's composition and where its ghost starts."""
+    return [(r.get("compositionString"), r.get("compositionGhost")) for r in [type_keys(svc, keys)]][0]
+
+
+@pytest.mark.parametrize("extra", ["x", "xy", "r", " ", ",", ".", " k", "3", "-"])
+def test_deleting_brings_the_hint_back_in_english_mode(svc, extra):
+    svc.ghost = svc.english = True
+    en(svc, "envi")
+    assert (svc.spell.shown, svc._ghost_en) == ("environment　Tab", "ronment")
+    en(svc, extra)
+    for _ in extra:
+        _, r = key(svc, VK_BACK)
+    assert r["ghostHint"] == "ronment" and r["spellHint"] == svc.spell.shown == "environment　Tab"
+    assert not svc.s.user.completion.counts and not svc.s.user.completion.once  # not a word: nothing learned
+    _, r = key(svc, VK_TAB)
+    assert r["replaceBeforeCaret"] == {"expect": "envi", "text": "environment"}
+
+
+@pytest.mark.parametrize("typed, extra", [("envi", c) for c in ("x", "xy", " ", "3", "4k", "6", ",")] + [("2u04s", "3"), ("2u04s", "j")])
+def test_deleting_brings_the_hint_back_in_chinese_mode(svc, typed, extra):
+    svc.ghost = True
+    before = comp(svc, typed)
+    assert before[1] is not None
+    type_keys(svc, extra)
+    for _ in extra:
+        _, r = key(svc, VK_BACK)
+    assert (r["compositionString"], r.get("compositionGhost")) == before and svc.s.keys == typed
+
+
+def test_a_whole_syllable_is_still_deleted_at_once(svc):
+    for keys in ("su3", "ji3", "bup4"):  # bup: ㄖㄧㄣ, not English
+        type_keys(svc, "2u04" + keys)
+        key(svc, VK_BACK)
+        assert svc.s.keys == "2u04", keys
+        svc.s.reset()
+
+
+def test_shift_alone_does_not_lose_the_faint_text(svc):
+    """The DLL clears it at every key, Shift too."""
+    svc.ghost = svc.english = True
+    en(svc, "envi")
+    press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
+    svc._shift_tap = False  # (held with the mouse, or too long for a tap)
+    _, r = press(svc, ev(VK_SHIFT), up=True)
+    assert r["ghostHint"] == "ronment"
