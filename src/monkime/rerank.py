@@ -1,6 +1,6 @@
 """Candidate reranking (stage 6): uses the distilled small character-level language model to re-sort the engine's top candidates according to the preceding text.
 
-The model is trained and exported by train/ on a GPU machine. It looks in data/reranker/ first; if that is missing it uses the copy under version control at train/out_pair_r2/.
+The model is trained and exported by train/ on a GPU machine. It looks in data/reranker/ first; if that is missing it uses the copy under version control at train/out_homo_a/.
 Optional dependencies: uv sync --extra rerank (onnxruntime, numpy). Without a model or the dependencies, load() returns None and the engine works as usual.
 
 Final cost = engine cost - weight * student score (the sum of the log probabilities of the candidate characters given the preceding text).
@@ -16,7 +16,7 @@ from pathlib import Path
 log = logging.getLogger("monkime.pime")
 
 ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_pair_r2")
+MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_homo_a")
 DEFAULT_MODEL = next((d / "reranker.int8.onnx" for d in MODEL_DIRS if (d / "reranker.int8.onnx").exists()),
                      MODEL_DIRS[0] / "reranker.int8.onnx")
 DEFAULT_VOCAB = DEFAULT_MODEL.parent / "vocab.json"

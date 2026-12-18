@@ -5,7 +5,7 @@
 The installer bundles everything itself, so users do not need to install PIME, Python, uv or Rust first:
 - slim PIME: PIMELauncher (built with cargo from the PIME source) + the finite-monkime TSF DLL (x64, x86)
 - embedded Python (python.org embeddable version, same version as .venv) + packages locked in uv.lock (including the Rust core, onnxruntime, pywebview)
-- program (src/monkime), dictionary and language model (data/), reranking model (train/out_pair_r2/)
+- program (src/monkime), dictionary and language model (data/), reranking model (train/out_homo_a/)
 
 Requires: Visual Studio Build Tools (C++), Rust, Inno Setup 6 (winget install JRSoftware.InnoSetup),
 and the generated data files such as data/chinese/bigram.tsv (see README).
@@ -48,7 +48,7 @@ PYTHON_SHA256 = {
 DATA_FILES = [  # data needed at runtime (not the evaluation and training material)
     "data/chewing", "data/chinese/bigram.tsv", "data/chinese/pairs.tsv", "data/chinese/char_freq.tsv",
     "data/chinese/forum_words.tsv", "data/chinese/official_words.tsv", "data/chinese/corpus_words.tsv",
-    "data/chinese/README.md", "data/english", "train/out_pair_r2",
+    "data/chinese/README.md", "data/english", "train/out_homo_a",
 ]
 
 

@@ -1,6 +1,6 @@
 # 第 6 階段：候選重排模型（蒸餾）
 
-引擎先產生前 8 名候選句，小模型依前文重新排序，處理在／再、的／地／得這類需要語意的選擇。
+引擎先產生候選句（輸入法裡是前 12 名，訓練資料 8 名），小模型依前文重新排序，處理在／再、的／地／得這類需要語意的選擇。
 做法是蒸餾：大型預訓練語言模型（老師，Qwen2.5-7B）替候選評分，小型字級 Transformer（學生，約 5M 參數）
 學老師在候選之間的偏好。學生匯出 ONNX、int8 量化，在輸入法裡用 CPU 跑。
 
@@ -38,9 +38,10 @@ uv run python pipeline.py --jobs 32
 - 資料量：`--examples 3000000`
 - 只重跑某一步：`--only student`；從某一步開始：`--from teacher`；強制重跑：`--force`
 
-## 目前的模型（`train/out_pair_r2/`）
+## 目前的模型（`train/out_homo_a/`）
 
-在 `out_pt_s13`（下一節）之後再微調兩次，大小與介面不變。2026-12-18 起使用；評測見 docs/evaluation.md「重排模型微調」。
+在 `out_pt_s13`（下一節）之後再微調三次，大小與介面不變。2026-12-19 起使用；評測見 docs/evaluation.md「重排模型微調」兩節。
+前兩步的結果是 `out_pair_r2`（12/18 的版本，也在版控，可以退回）。
 
 1. **期望風險微調**（`rl_finetune.py --init out_pt_s13/student.pt --out out_rl2`）：直接降低輸入法實際排序的期望扣分
    （錯幾個字，常混淆的字加倍）。候選資料由 `scripts/build_rerank_data.py` 從維基與公報各產生 60 萬筆，放 `user_data/rerank_rl2/`
@@ -53,8 +54,24 @@ uv run python pipeline.py --jobs 32
    ```
    目標是老師對兩個字的偏好；老師明顯反對原文的題目不用。同時用一般候選題約束，讓其他判斷不變差。
    `--ratio` 是「在」比「再」的權重：題目兩者各半，不加權會過度偏向「再」
+3. **引擎會混淆的同音字詞**：原文配「現在的模型眼中最強的競爭者」，同一種混淆最多 150 題，共 128,815 題。先用現在的候選數產生候選，再挑題，
+   和第 2 步的題目合起來練（避免忘掉在／再）：
+   ```
+   # 在專案根目錄
+   uv run python scripts/build_rerank_data.py --k 12 --batch 500 --jobs 6 --out-dir user_data/rerank_homo/wiki --exclude 2700000-3100000 --stride 120 --examples 300000
+   uv run python scripts/build_rerank_data.py --k 12 --batch 500 --jobs 6 --out-dir user_data/rerank_homo/ly --sentences user_data/corpus/ly/sentences.txt --stride 1 --examples 300000
+   # 驗證：val_wiki（--skip-lines 2749000 --stop-line 3063000 --stride 8）、val_ly（--sentences .../sentences_val.txt --stride 2），各 15,000 筆
+   uv run --extra rerank python train/build_pairs.py --homophones 150   # 挑題時 rerank.py 用的要是 out_pair_r2
+   # 在 train/
+   python teacher_score.py --in-dir ../user_data/rerank_homo_pairs --out-dir ../user_data/rerank_homo_pairs_teacher --batch 256
+   python pair_finetune.py --pairs ../user_data/rerank_pairs_teacher ../user_data/rerank_homo_pairs_teacher --init out_pair_r2/student.pt --out out_homo_a --ratio 2 --eval-every 600
+   python export_onnx.py --out out_homo_a
+   ```
+   `--init` 的目錄要有 `confused.tsv`（從 out_rl2 複製）
 
 文字來自維基與公報的早期會議，不含評測發言者；論壇文字只用來選版本與評測。
+
+`build_pairs.py --candidates N`（從引擎候選挑「在／再」選錯的，旁邊的字也可能不同）試過，沒有比較好。
 
 ## 起點模型（`train/out_pt_s13/`）
 
@@ -103,8 +120,8 @@ int8 與 fp32 首選一致 99.0%（2000 筆），正確率相同；7.4 MB，單�
 ```
 data/chinese/wiki_words.tsv
 data/chinese/bigram.tsv
-train/out_pair_r2/reranker.int8.onnx   （在版控）
-train/out_pair_r2/vocab.json           （在版控；預訓練的字表，與 train/out/ 的不同）
+train/out_homo_a/reranker.int8.onnx   （在版控）
+train/out_homo_a/vocab.json           （在版控；預訓練的字表，與 train/out/ 的不同）
 ```
 
 兩台機器請用同一個 commit：候選由引擎產生，引擎版本不同時學生看到的候選分布會不一樣。
@@ -113,7 +130,7 @@ train/out_pair_r2/vocab.json           （在版控；預訓練的字表，與 t
 
 - 立法院公報的發言（經 LYAPI 整理，CC BY 4.0）加進 bigram.tsv，散布時註明出處
 - 維基百科內容 CC-BY-SA 4.0：bigram.tsv 與訓練資料不進版控；散布時標示來源並以 CC-BY-SA 提供。
-  學生權重在說明文件標示資料來源：`train/out_pair_r2/` 的模型以中文維基百科
+  學生權重在說明文件標示資料來源：`train/out_homo_a/` 的模型以中文維基百科
   （HF `wikimedia/wikipedia` 20231101.zh，CC-BY-SA 4.0）與立法院公報的發言（LYAPI，CC BY 4.0）訓練，散布時須標示這兩個來源
 - 老師 Qwen2.5（Apache-2.0）只用來評分，不隨產品散布
 - 巴哈姆特論壇資料**不用於訓練**，只用來評測
