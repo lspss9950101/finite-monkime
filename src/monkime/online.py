@@ -75,9 +75,7 @@ def _unscaled(engine, keys: str, seg) -> float:
     symbols typed in another order on the syllables that were not corrected. Found on the syllable path the lattice used."""
     from .bopomofo import format_syllable
 
-    descs = tuple(d for d in seg.typo if d[0] != "tone")
-    if not descs:
-        return 0.0
+    descs = tuple(d for d in seg.typo if d[0] != "tone")  # () for a wrong tone alone: its syllables can still be in another order
     syl = engine.syllable_edges(keys)
     n = len(seg.reading)
     best = None

@@ -123,8 +123,10 @@ class EngineConfig:
     raw_cost: float = 25.0  # cost of a raw keystroke edge
     join_weight: float = 0.5  # a segment that forms a word with the text next to the composition area (see _join_neighbours)
     en_join_weight: float = 0.5  # the same for English letters typed into a word in the document (see _join_english)
-    beam: int = 8  # how many paths to keep at each node
-    max_words_per_span: int = 4  # at most how many homophone words for the same keystrokes enter decoding
+    beam: int = 16  # how many paths to keep at each node (8 -> 16 with max_words_per_span, see there)
+    # At most how many homophone words for the same keystrokes enter decoding. With 4 the right character was often never a candidate
+    # (docs/evaluation.md, 2026-12-18); 8 needs the wider beam and reranker.top_k = 12 to pay off
+    max_words_per_span: int = 8
     # English
     en_penalty: float = 2.0  # extra cost per English word (the price of switching language)
     en_oov_base: float = 14.0  # lowercase English fragments that are not in the word list
