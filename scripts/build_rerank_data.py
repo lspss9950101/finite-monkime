@@ -9,7 +9,9 @@ so training always sees the correct answer. Pieces with only one candidate are s
 
 Output user_data/rerank/data-XXXX.jsonl (not in version control; Wikipedia content is CC-BY-SA), one line each:
     {"ctx": preceding text (up to 32 characters), "cands": [candidates...], "gold": index of the correct answer in cands,
-     "gold_in_topk": bool, "mode": "tone" | "toneless" | "noise"}
+     "gold_in_topk": bool, "mode": "tone" | "toneless" | "noise",
+     "costs": the engine's cost of each candidate (null for a correct answer put in place of the last one)}
+The engine costs are for fine-tuning the reranker against the ranking the input method really makes (train/rl_finetune.py).
 The forum data (Bahamut) is not used here: it is only for evaluation.
 """
 
@@ -60,7 +62,7 @@ def pieces(sentence: str) -> list[tuple[int, str]]:
 def work(args: tuple[list[str], int, int]) -> list[dict]:
     assert _W is not None
     engine, d = _W
-    lines, k, seed = args
+    lines, k, seed, need = args
     rng = random.Random(seed)
     typist = Typist(0.03, seed=seed)
     out = []
@@ -68,6 +70,8 @@ def work(args: tuple[list[str], int, int]) -> list[dict]:
     for line in lines:
         line = line.rstrip("\n")
         for start, piece in pieces(line):
+            if need and not any(ch in piece for ch in need):
+                continue
             r = rng.random()
             mode = "tone" if r < 0.6 else "toneless" if r < 0.85 else "noise"
             try:
@@ -78,10 +82,11 @@ def work(args: tuple[list[str], int, int]) -> list[dict]:
                 continue
             keys = "".join(kk for _, kk in units)
             ctx = (prev_line + line[:start])[-CTX_CHARS:]
-            cands = []
+            cands, costs = [], []
             for c in engine.convert(keys, n=k):
                 if c.text not in cands:
                     cands.append(c.text)
+                    costs.append(round(c.cost, 3))
             if len(cands) < 2:
                 continue
             gold_text = piece
@@ -90,8 +95,10 @@ def work(args: tuple[list[str], int, int]) -> list[dict]:
                 gold, in_topk = norm.index(gold_text.replace(" ", "")), True
             else:
                 cands[-1] = gold_text
+                costs[-1] = None
                 gold, in_topk = len(cands) - 1, False
-            out.append({"ctx": ctx, "cands": cands, "gold": gold, "gold_in_topk": in_topk, "mode": mode})
+            out.append({"ctx": ctx, "cands": cands, "gold": gold, "gold_in_topk": in_topk, "mode": mode,
+                        "costs": costs})
         prev_line = line
     return out
 
@@ -107,7 +114,11 @@ def main() -> None:
     ap.add_argument("--shard", type=int, default=200_000, help="number of records per output file")
     ap.add_argument("--skip-lines", type=int, default=0, help="skip the first N lines (to keep apart from other datasets)")
     ap.add_argument("--stride", type=int, default=5, help="take 1 batch out of every stride batches, so the data spreads over the whole Wikipedia dump")
+    ap.add_argument("--stop-line", type=int, default=0, help="stop before this line (0 = the end of the file)")
+    ap.add_argument("--exclude", default="", help="skip the lines a-b (e.g. the validation shard's source lines)")
+    ap.add_argument("--need", default="", help="keep only pieces containing one of these characters (e.g. 再, to have more of them)")
     args = ap.parse_args()
+    exclude = tuple(int(x) for x in args.exclude.split("-")) if args.exclude else None
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
@@ -120,12 +131,17 @@ def main() -> None:
             for _ in range(args.skip_lines):
                 next(f, None)
             i = 0
+            line_no = args.skip_lines
             while True:
                 lines = [ln for _, ln in zip(range(args.batch), f)]
-                if not lines:
+                if not lines or (args.stop_line and line_no >= args.stop_line):
                     return
+                lo, line_no = line_no, line_no + len(lines)
+                if exclude and lo < exclude[1] and line_no > exclude[0]:
+                    i += 1
+                    continue
                 if i % args.stride == 0:
-                    yield (lines, args.k, i)
+                    yield (lines, args.k, i, args.need)
                 i += 1
 
     with ProcessPoolExecutor(args.jobs, initializer=_init) as pool:

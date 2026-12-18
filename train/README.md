@@ -25,7 +25,8 @@ uv run python pipeline.py --jobs 32
 | charfreq | 中文單字頻率 | `data/chinese/char_freq.tsv` | 1 分鐘 |
 | wiki | HF `wikimedia/wikipedia` 20231101.zh -> OpenCC 台灣繁體 -> 句子 | `user_data/wiki/sentences.txt` | 30–60 分鐘 |
 | newwords | 新詞發現（次數、結合度、自由度；頻率依既有詞換算） | `data/chinese/wiki_words.tsv` | 10–20 分鐘 |
-| bigram | 用本專案詞庫斷詞，統計詞 bigram | `data/chinese/bigram.tsv` | 10–20 分鐘 |
+| bigram | 用本專案詞庫斷詞，統計詞 bigram | `data/chinese/bigram_wiki.tsv` | 10–20 分鐘 |
+| mix | 加進立法院公報的發言次數（先跑 `scripts/fetch_ly_gazette.py`、`scripts/build_ly_corpus.py`） | `data/chinese/bigram.tsv` | 1 分鐘 |
 | data | 維基句子模擬打字（完整聲調、省略聲調、打錯），引擎取前 8 名候選 | `user_data/rerank/` | 依 CPU 核心數，約數小時 |
 | teacher | Qwen2.5-7B 替每個候選算 log P(候選 \| 前文) | `user_data/rerank_teacher/` | 1–3 小時 |
 | student | 訓練學生（老師分布 KL + 正解 CE + 語言模型損失） | `train/out/student.pt` | 約 1 小時 |
@@ -37,7 +38,25 @@ uv run python pipeline.py --jobs 32
 - 資料量：`--examples 3000000`
 - 只重跑某一步：`--only student`；從某一步開始：`--from teacher`；強制重跑：`--force`
 
-## 目前的模型（`train/out_pt_s13/`）
+## 目前的模型（`train/out_pair_r2/`）
+
+在 `out_pt_s13`（下一節）之後再微調兩次，大小與介面不變。2026-12-18 起使用；評測見 docs/evaluation.md「重排模型微調」。
+
+1. **期望風險微調**（`rl_finetune.py --init out_pt_s13/student.pt --out out_rl2`）：直接降低輸入法實際排序的期望扣分
+   （錯幾個字，常混淆的字加倍）。候選資料由 `scripts/build_rerank_data.py` 從維基與公報各產生 60 萬筆，放 `user_data/rerank_rl2/`
+2. **只差一字的成對題目**：
+   ```
+   python build_pairs.py          # 約 10 萬題：七成是在／再，其餘是是／事、對／隊等 15 對
+   python teacher_score.py --in-dir ../user_data/rerank_pairs --out-dir ../user_data/rerank_pairs_teacher --batch 256
+   python pair_finetune.py --init out_rl2/student.pt --out out_pair_r2 --ratio 2
+   python export_onnx.py --out out_pair_r2
+   ```
+   目標是老師對兩個字的偏好；老師明顯反對原文的題目不用。同時用一般候選題約束，讓其他判斷不變差。
+   `--ratio` 是「在」比「再」的權重：題目兩者各半，不加權會過度偏向「再」
+
+文字來自維基與公報的早期會議，不含評測發言者；論壇文字只用來選版本與評測。
+
+## 起點模型（`train/out_pt_s13/`）
 
 `pipeline.py` 之外多做了兩件事，結果比只蒸餾好：
 
@@ -84,16 +103,17 @@ int8 與 fp32 首選一致 99.0%（2000 筆），正確率相同；7.4 MB，單�
 ```
 data/chinese/wiki_words.tsv
 data/chinese/bigram.tsv
-train/out_pt_s13/reranker.int8.onnx   （已在版控）
-train/out_pt_s13/vocab.json           （已在版控；預訓練的字表，與 train/out/ 的不同）
+train/out_pair_r2/reranker.int8.onnx   （在版控）
+train/out_pair_r2/vocab.json           （在版控；預訓練的字表，與 train/out/ 的不同）
 ```
 
 兩台機器請用同一個 commit：候選由引擎產生，引擎版本不同時學生看到的候選分布會不一樣。
 
 ## 資料與授權
 
+- 立法院公報的發言（經 LYAPI 整理，CC BY 4.0）加進 bigram.tsv，散布時註明出處
 - 維基百科內容 CC-BY-SA 4.0：bigram.tsv 與訓練資料不進版控；散布時標示來源並以 CC-BY-SA 提供。
-  學生權重以維基訓練，在說明文件標示資料來源：`train/out_pt_s13/` 的模型以中文維基百科
-  （HF `wikimedia/wikipedia` 20231101.zh，CC-BY-SA 4.0）訓練，散布時須標示此來源
+  學生權重在說明文件標示資料來源：`train/out_pair_r2/` 的模型以中文維基百科
+  （HF `wikimedia/wikipedia` 20231101.zh，CC-BY-SA 4.0）與立法院公報的發言（LYAPI，CC BY 4.0）訓練，散布時須標示這兩個來源
 - 老師 Qwen2.5（Apache-2.0）只用來評分，不隨產品散布
 - 巴哈姆特論壇資料**不用於訓練**，只用來評測

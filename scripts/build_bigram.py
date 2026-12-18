@@ -6,7 +6,8 @@ Usage: uv run python scripts/build_bigram.py [--max-chars 200000000] [--min-coun
 - Non-Chinese characters (punctuation, digits, English) act as breakpoints: bigrams are counted only for adjacent words within one run of Chinese, plus the run start <s>
 - Keep only bigrams that occur at least min-count times (to control size)
 
-Output data/chinese/bigram.tsv (CC-BY-SA 4.0: computed from Wikipedia, not in version control):
+Output data/chinese/bigram_wiki.tsv (CC-BY-SA 4.0: computed from Wikipedia, not in version control); scripts/mix_bigram.py adds
+spoken text and writes the data/chinese/bigram.tsv the engine reads. Format of both:
     #total<TAB>total word count
     word<TAB><TAB>count          (unigram)
     previous word<TAB>word<TAB>count    (bigram; previous word <s> means the start of a run)
@@ -29,7 +30,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from monkime.dictionary import Dictionary  # noqa: E402
 
 SENTENCES = ROOT / "user_data" / "wiki" / "sentences.txt"
-OUT = ROOT / "data" / "chinese" / "bigram.tsv"
+OUT = ROOT / "data" / "chinese" / "bigram_wiki.tsv"
 _HAN_RUN = re.compile(r"[一-鿿]+")
 BOS = "<s>"
 

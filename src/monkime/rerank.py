@@ -1,6 +1,6 @@
 """Candidate reranking (stage 6): uses the distilled small character-level language model to re-sort the engine's top candidates according to the preceding text.
 
-The model is trained and exported by train/ on a GPU machine. It looks in data/reranker/ first; if that is missing it uses the copy under version control at train/out_pt_s13/.
+The model is trained and exported by train/ on a GPU machine. It looks in data/reranker/ first; if that is missing it uses the copy under version control at train/out_pair_r2/.
 Optional dependencies: uv sync --extra rerank (onnxruntime, numpy). Without a model or the dependencies, load() returns None and the engine works as usual.
 
 Final cost = engine cost - weight * student score (the sum of the log probabilities of the candidate characters given the preceding text).
@@ -16,7 +16,7 @@ from pathlib import Path
 log = logging.getLogger("monkime.pime")
 
 ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_pt_s13")
+MODEL_DIRS = (ROOT / "data" / "reranker", ROOT / "train" / "out_pair_r2")
 DEFAULT_MODEL = next((d / "reranker.int8.onnx" for d in MODEL_DIRS if (d / "reranker.int8.onnx").exists()),
                      MODEL_DIRS[0] / "reranker.int8.onnx")
 DEFAULT_VOCAB = DEFAULT_MODEL.parent / "vocab.json"
@@ -31,8 +31,8 @@ class Reranker:
         self.share_prefix = share_prefix
         self.margin: float | None = 4.0  # evaluation: accuracy is the same for 3-6; 4 has the lowest median latency
         # Length compensation: per extra Chinese character (in log-probability units), see length_bonus. The s6 model
-        # uses 4 (many-to-one sentences); for the s13 model 0-8 evaluate the same, but the Bahamut simulation with 4
-        # gets one more sentence wrong, so it is off (re-measure when the model changes)
+        # uses 4 (many-to-one sentences); for the s13 model 0-8 evaluate the same, so it is off. pair_r2, forum's fitting users, 0 -> 4: no difference with
+        # full tones or 10% typos, 1153 -> 1160 of 1680 with 30% of the tones left out (re-measure when the model changes)
         self.cjk_bonus = 0.0
         self.stoi = {c: i for i, c in enumerate(itos)}
         self.weight = weight
