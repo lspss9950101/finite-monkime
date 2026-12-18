@@ -150,7 +150,7 @@ def _rivals(lines: list[str]) -> tuple[list[dict], list[int]]:
     return rows, n
 
 
-def write_homophone_pairs(out: Path, rng: random.Random, most: int, jobs: int) -> None:
+def write_homophone_pairs(sets: Path, out: Path, rng: random.Random, most: int, jobs: int) -> None:
     from concurrent.futures import ProcessPoolExecutor
     from itertools import batched
 
@@ -160,7 +160,7 @@ def write_homophone_pairs(out: Path, rng: random.Random, most: int, jobs: int) -
             rows, seen = defaultdict(list), set()
             for d in dirs:
                 total = [0] * 4
-                for path in sorted((HOMO / d).glob("data-*.jsonl")):
+                for path in sorted((sets / d).glob("data-*.jsonl")):
                     with path.open(encoding="utf-8") as f:
                         for got, n in pool.map(_rivals, (list(b) for b in batched(f, 2000))):
                             total = [x + y for x, y in zip(total, n)]
@@ -185,10 +185,12 @@ def main() -> None:
     ap.add_argument("--candidates", type=int, default=0, metavar="N", help="pairs from the engine's candidates, at most N of 在 and of 再")
     ap.add_argument("--homophones", type=int, default=0, metavar="N", help="pairs with the strongest rival, at most N of a confusion")
     ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--sets", type=Path, default=HOMO, help="--homophones: the candidate sets")
+    ap.add_argument("--out", type=Path, default=ROOT / "user_data" / "rerank_homo_pairs", help="--homophones: where the pairs go")
     args = ap.parse_args()
     rng = random.Random(0)
     if args.homophones:
-        write_homophone_pairs(ROOT / "user_data" / "rerank_homo_pairs", rng, args.homophones, args.jobs)
+        write_homophone_pairs(args.sets, args.out, rng, args.homophones, args.jobs)
         return
     if args.candidates:
         write_candidate_pairs(ROOT / "user_data" / "rerank_cand_pairs", rng, args.candidates)
