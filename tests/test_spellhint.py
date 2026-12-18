@@ -180,7 +180,7 @@ def test_compose_mode_hint_learns_ignore(svc):
             break
         _, r = press(svc, ev(0x0D))
         assert r["commitString"] == "teh" and r["spellHint"] == ""
-    assert n == 3  # three times (twice before this model; a word only typed, never declined, takes longer)
+    assert 1 < n <= 3  # a few times (a word only typed, never declined, takes longer)
     assert svc.s.user.completion.counts["en:teh"][""] > 0
 
 

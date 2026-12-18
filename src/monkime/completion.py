@@ -36,8 +36,10 @@ Whether a suggestion was useful (accepted, ignored but right, wrong) is counted 
 one and how often they come true, which decide when one is shown (Guess.score). Seeing the suggestion and typing it out by hand
 counts as right, not as accepted.
 
-Learning to suggest again must be quicker than learning to stop (docs: adaptive features): positive evidence for a word at a key
-first shrinks that key's STOP count by REENABLE.
+K, STOP_PRIOR, STOP_SHRINK and MAX_N are the likeliest on text the evaluation does not use (scripts/fit_completion_prior.py: each
+outcome's probability before it is counted, the forum's other users for Chinese, WikiText-2's training articles for English). A
+STOP count once shrunk whenever a word came after it (REENABLE, so that hints came back quicker than they went away): the
+likeliest shrink was none, and it is gone.
 """
 
 from __future__ import annotations
@@ -58,19 +60,20 @@ DEFAULT_PAIRS = ROOT / "data" / "chinese" / "pairs.tsv"  # word pairs, the prior
 # (the input method uses Lexicon.from_english and, for Chinese, Lexicon.from_dictionary)
 
 STOP = ""
-K = 4.0  # prior strength: how many of the user's own words weigh as much as the word list (measured in step 5)
-STOP_PRIOR = 0.15  # prior share of STOP beyond the words in the list that end here (words the list does not have), at MIN_PREFIX ...
-STOP_SHRINK = 0.7  # ... times this for each letter / character more: the longer the start that matches the list, the likelier a listed word
-REENABLE = 0.5  # positive evidence first multiplies the key's STOP count by this
+K = 1.5  # prior strength: how many of the user's own words weigh as much as the word list (fit_completion_prior.py)
+STOP_PRIOR = {"en": 0.005, "zh": 0.05}  # prior share of STOP beyond the words in the list that end here (words the list does not have), at MIN_PREFIX ...
+STOP_SHRINK = {"en": 0.7, "zh": 1.2}  # ... times this for each letter / character more (English: the longer the start that matches the
+# list, the likelier a listed word; Chinese: the longer what was typed, the likelier a run the dictionary does not have)
+UNKNOWN_MAX = 0.9  # computation cap: the share of unlisted words never takes all the prior (STOP_SHRINK above 1)
 # The session layer (a hierarchical Dirichlet over the user's counts): in a typing session P_s(w | key) = (n_s(key, w) + gamma P(w | key))
 # / (n_s(key) + gamma), n_s what this session turned out to type at the key. Its weight 1 / gamma is learned per user
 # (CompletionModel.session_ll): over SESSION_WEIGHTS (a computation grid), from SESSION_PRIOR (pretrained on the forum's other users:
 # scripts/fit_session_layer.py --prior), with the likelihood of each outcome before it is counted
 SESSION_WEIGHTS = (0.0, 0.03, 0.1, 0.3, 1.0, 3.0)
-SESSION_PRIOR = (0.533, 0.350, 0.080, 0.034, 0.002, 0.002)
+SESSION_PRIOR = (0.682, 0.310, 0.002, 0.002, 0.002, 0.002)
 SESSION_LIMIT = 64  # sessions kept in memory
 DECLINED = 1.0  # a hint seen and the word kept as typed: this much more STOP than just typing the word (the user said no to it)
-MAX_N = 30.0  # a key's counts are scaled down to this total: old habits fade, new ones can take over
+MAX_N = 15.0  # a key's counts are scaled down to this total: old habits fade, new ones can take over (fit_completion_prior.py)
 TOP = 8  # prior words kept per key (the rest still have their prior when the user types them)
 MIN_PREFIX = {"en": 3, "zh": 2}  # letters / characters typed before a completion is offered
 MIN_EXTRA = {"en": 1, "zh": 1}  # letters / characters a completion must add (whether one is worth a Tab is the threshold's business)
@@ -91,18 +94,18 @@ OWN_COST = 6.0  # -log P of a project word or the user's English word (about a t
 KINDS = ("zh", "zh_own", "chain", "en", "en_own", "en_fix")
 BINS = 10
 CALIBRATION: dict[str, tuple[float, ...]] = {
-    "chain 2": (0.050, 0.004, 0.129, 0.335, 0.475, 0.525, 0.650, 0.750, 0.850, 0.950),
-    "chain 3": (0.002, 0.010, 0.041, 0.157, 0.150, 0.550, 0.650, 0.750, 0.850, 0.950),
-    "chain 4": (0.002, 0.004, 0.036, 0.219, 0.317, 0.367, 0.650, 0.750, 0.850, 0.950),
-    "chain 5": (0.050, 0.020, 0.024, 0.350, 0.450, 0.550, 0.650, 0.750, 0.850, 0.950),
-    "en 0": (0.025, 0.162, 0.220, 0.310, 0.322, 0.455, 0.551, 0.697, 0.801, 0.601),
-    "en_own 0": (0.003, 0.090, 0.166, 0.233, 0.299, 0.393, 0.426, 0.569, 0.699, 0.883),
-    "zh 3": (0.032, 0.121, 0.183, 0.252, 0.333, 0.407, 0.553, 0.565, 0.841, 0.950),
-    "zh 4": (0.009, 0.077, 0.116, 0.152, 0.246, 0.333, 0.428, 0.497, 0.677, 0.950),
-    "zh 5": (0.001, 0.004, 0.016, 0.029, 0.016, 0.074, 0.039, 0.100, 0.092, 0.153),
-    "zh_own 3": (0.016, 0.106, 0.338, 0.481, 0.612, 0.693, 0.847, 0.903, 0.965, 0.976),
-    "zh_own 4": (0.005, 0.056, 0.279, 0.467, 0.605, 0.675, 0.614, 0.898, 0.853, 0.790),
-    "zh_own 5": (0.001, 0.012, 0.056, 0.047, 0.091, 0.052, 0.209, 0.214, 0.850, 0.380),
+    "chain 2": (0.003, 0.075, 0.023, 0.058, 0.101, 0.436, 0.460, 0.625, 0.850, 0.950),
+    "chain 3": (0.033, 0.001, 0.017, 0.047, 0.033, 0.243, 0.217, 0.750, 0.850, 0.950),
+    "chain 4": (0.011, 0.004, 0.003, 0.039, 0.032, 0.339, 0.329, 0.500, 0.850, 0.950),
+    "chain 5": (0.050, 0.037, 0.071, 0.350, 0.043, 0.550, 0.650, 0.750, 0.850, 0.950),
+    "en 0": (0.026, 0.152, 0.185, 0.255, 0.308, 0.408, 0.484, 0.599, 0.724, 0.802),
+    "en_own 0": (0.004, 0.093, 0.156, 0.194, 0.301, 0.392, 0.482, 0.601, 0.738, 0.904),
+    "zh 3": (0.028, 0.112, 0.163, 0.241, 0.299, 0.386, 0.506, 0.564, 0.618, 0.886),
+    "zh 4": (0.010, 0.070, 0.111, 0.136, 0.235, 0.335, 0.388, 0.534, 0.620, 0.708),
+    "zh 5": (0.005, 0.003, 0.020, 0.016, 0.037, 0.068, 0.070, 0.135, 0.133, 0.217),
+    "zh_own 3": (0.017, 0.068, 0.156, 0.238, 0.426, 0.676, 0.726, 0.872, 0.881, 0.968),
+    "zh_own 4": (0.004, 0.034, 0.089, 0.207, 0.315, 0.642, 0.715, 0.766, 0.893, 0.840),
+    "zh_own 5": (0.002, 0.012, 0.042, 0.121, 0.150, 0.220, 0.575, 0.312, 0.425, 0.613),
 }
 CALIBRATION_N = 100.0
 HINT_COST = 2.0  # default of the setting hint_keys: what a wrong hint costs, in keys (the user's choice: higher, fewer and surer hints)
@@ -408,7 +411,7 @@ class Lexicon:
 
     def unknown(self, typed: str) -> float:
         """Prior share of a word the list does not have."""
-        return STOP_PRIOR * STOP_SHRINK ** max(0, units(self.lang, typed) - MIN_PREFIX[self.lang])
+        return min(UNKNOWN_MAX, STOP_PRIOR[self.lang] * STOP_SHRINK[self.lang] ** max(0, units(self.lang, typed) - MIN_PREFIX[self.lang]))
 
 
 class _Toned(Lexicon):
@@ -935,8 +938,6 @@ class CompletionModel:
 
     def _add(self, key: str, outcome: str, amount: float = 1.0, scope: str = "") -> None:
         c = self.counts.setdefault(key, {})
-        if outcome != STOP and STOP in c:
-            c[STOP] *= REENABLE
         c[outcome] = c.get(outcome, 0.0) + amount
         n = sum(c.values())
         if n > MAX_N:

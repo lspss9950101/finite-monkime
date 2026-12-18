@@ -85,7 +85,7 @@ def test_collocations_typed_are_completed(engine):
             learn_chinese(u.completion, s.zh_lexicon(), zh_segments(segs))
         return 99
 
-    cheap, dear = first_shown(2.0), first_shown(8.0)
+    cheap, dear = first_shown(2.0), first_shown(16.0)
     assert 1 < cheap < dear < 99  # (not before it was typed)
 
 
@@ -97,7 +97,7 @@ def test_session_layer_of_completion(engine):
 
     u = UserModel()
     u.completion.session_ll = [0.0] * (len(SESSION_WEIGHTS) - 1) + [5.0]  # (as if the user's evidence said: a strong layer)
-    u.completion.hint_cost = 8.0  # (three times is not enough for the user's counts alone at this cost)
+    u.completion.hint_cost = 16.0  # (twice is not enough for the user's counts alone at this cost)
     s = Session(engine, u)
 
     def hint() -> str | None:

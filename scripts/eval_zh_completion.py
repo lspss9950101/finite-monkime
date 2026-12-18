@@ -82,6 +82,7 @@ def run_user(args: tuple[str, int]) -> dict:
     first = sentences = 0  # conversion: right the first time
     model = UserModel()
     model.completion.session_layer = not OPTIONS.get("no_session")
+    steps = record_steps(model.completion, engine.zh_words) if OPTIONS.get("steps_out") else None
     if OPTIONS.get("hint_cost") is not None:
         model.completion.hint_cost = OPTIONS["hint_cost"]
     sittings = None
@@ -160,9 +161,25 @@ def run_user(args: tuple[str, int]) -> dict:
         if session.last_commit is not None:
             learn_chinese(model.completion, engine.zh_words, zh_segments(session.last_commit.segments),
                           left.values() if OPTIONS["declined"] else ())
+    if steps is not None:
+        (OPTIONS["steps_out"] / f"{user}.json").write_text(json.dumps(steps, ensure_ascii=False), encoding="utf-8")
     return {"user": user, "syllables": syllables, "detail": detail, "first": first, "sentences": sentences,
             "session_ll": list(model.completion.session_ll), "session_w": model.completion.weight(),
             "calib": getattr(model.completion, "calib", {}), **out}
+
+
+def record_steps(model, lex) -> list:
+    """Every (key, outcome, amount, whether it has a word list) the model learns, in order (fit_completion_prior.py)."""
+    steps: list = []
+    learn = model._learn
+
+    def recording(batch, lx, scope=""):
+        assert lx is None or lx is lex
+        steps.append([[k, o, a, lx is not None] for k, o, a in batch])
+        return learn(batch, lx, scope)
+
+    model._learn = recording
+    return steps
 
 
 def _init(options: dict) -> None:
@@ -202,10 +219,15 @@ def main() -> None:
     ap.add_argument("--no-session", action="store_true", help="without the completion's session layer")
     ap.add_argument("--hint-cost", type=float, help="what a wrong hint costs, in keys (the setting hint_keys)")
     ap.add_argument("--calib-out", type=Path, help="write each user's hint calibration counts here (fit_hint_calibration.py)")
+    ap.add_argument("--steps-out", type=Path, help="write what each user's completion learns, in order, into this folder "
+                    "(fit_completion_prior.py)")
     ap.add_argument("--session-ll", type=Path, help="write each user's completion session_ll here (fit_session_layer.py --prior)")
     args = ap.parse_args()
     OPTIONS.update(declined=not args.no_declined, chewing_freq=args.chewing_freq, wiki=args.wiki, chars=args.chars,
-                   sittings=args.sittings, no_session=args.no_session, mix=args.mix, hint_cost=args.hint_cost, one_session=args.one_session)
+                   sittings=args.sittings, no_session=args.no_session, mix=args.mix, hint_cost=args.hint_cost, one_session=args.one_session,
+                   steps_out=args.steps_out)
+    if args.steps_out:
+        args.steps_out.mkdir(parents=True, exist_ok=True)
     if args.mix:
         users = list(mixed_articles(args.mix == "fit"))[: args.users]
     elif args.wiki:
