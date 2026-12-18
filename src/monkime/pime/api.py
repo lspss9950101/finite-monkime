@@ -283,7 +283,7 @@ class Api:
 
         user_words = [
             {"word": e.word, "reading": list(bases), "auto": e.word in u.grown, "freq": e.freq, "source": source(e.word)}
-            for bases, entries in u.words.items() for e in entries if query in e.word
+            for bases, entries in u.words.items() for e in entries if query in e.word and e.word not in u.triggers
         ]
         owned = {w.lower() for w in u.term_owned if w.isascii()}
         user_words += [{"word": w, "reading": [], "auto": False, "freq": None, "source": "project" if w in owned else "en"}

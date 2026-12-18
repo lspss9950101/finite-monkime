@@ -222,6 +222,8 @@ class Engine:
         self._memo: dict = {}
         self.quiet_words: frozenset[str] = frozenset()  # more words that are English, but not suggested anywhere
         self.project_words: frozenset[str] = frozenset()  # user / project English words (lowercase; UserModel.en_words)
+        self.triggers: frozenset[str] = frozenset()  # triggers of quick phrases in letters, digits and symbols (pime/phrases.py); also in project_words
+        self._words_set: frozenset[str] = frozenset()  # project_words as given to set_project_words
         self.core = None  # Rust version of the dictionary (monkime_core.Lexicon)
         if _core is not None:
             cost = dictionary.cost
@@ -234,7 +236,8 @@ class Engine:
 
     def set_project_words(self, words, quiet=()) -> None:
         """English words in the project (pime, monkime, typinglog): even if they are not in the word list they count as English, so typing them in Chinese text does not convert them to Bopomofo."""
-        words = frozenset(w.lower() for w in words)
+        self._words_set = frozenset(w.lower() for w in words)
+        words = self._words_set | self.triggers
         if words != self.project_words:
             self.project_words = words
             self.speller.set_extra(words)
@@ -242,6 +245,14 @@ class Engine:
         quiet = frozenset(quiet)
         if quiet != self.quiet_words:
             self.quiet_words = quiet
+            self._memo_keys = None
+
+    def set_triggers(self, words) -> None:
+        """Triggers of quick phrases (email1) are words of this user's: not converted to Bopomofo, and completed. Any ASCII string."""
+        words = frozenset(w.lower() for w in words)
+        if words != self.triggers:
+            self.triggers = words
+            self.set_project_words(self._words_set, self.quiet_words)
             self._memo_keys = None
 
     def set_typo_options(self, off=(), fuzzy_off=()) -> None:
@@ -654,9 +665,17 @@ class Engine:
         English word not in the list (the prior), which the user's counts then make cheap (UserModel._gain), as their words."""
         out: list[list[Segment]] = [[] for _ in range(len(keys))]
         runs = getattr(scorer, "typed_runs", None)
+        cfg = self.config
+        low = keys.lower() if self.triggers else keys
+        for w in self.triggers:
+            if not w.isalpha():  # (letters are English edges already)
+                i = low.find(w)
+                while i >= 0:
+                    typed = keys[i : i + len(w)]
+                    out[i].append(Segment(i, i + len(w), typed, "en", (), self._en_cost(w) + cfg.en_penalty))
+                    i = low.find(w, i + 1)
         if runs is None:
             return out
-        cfg = self.config
         for w in runs():
             i = keys.find(w)
             while i >= 0:

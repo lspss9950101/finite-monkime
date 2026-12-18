@@ -249,6 +249,7 @@ def test_habitual_misspelling_is_learned(svc):
         svc.s.select(next(i for i, c in enumerate(svc.s.candidates) if c.text == "tumor"))
         _, r = press(svc, ev(0x0D))
         assert r["commitString"] == "tumor"
+        assert not press(svc, ev(0x0D))[0]  # sent: the next word is not a continuation
     assert svc.s.user.completion.counts["en:tomo"]["tumor"] == 2.0
     english(svc)
     for _ in range(2):  # English mode: the correction after the space, taken with Tab
@@ -281,10 +282,12 @@ def test_ghost_completion_in_composition(svc):
     eaten, r = press(svc, ev(VK_TAB))
     assert eaten and r["compositionString"] == "tomorrow" and "compositionGhost" not in r
     press(svc, ev(0x0D))
+    press(svc, ev(0x0D))  # to the program: the next word is not a continuation
     r = compose(svc, "tomor")
     assert r["compositionGhost"] == 5
     _, r = press(svc, ev(0x0D))
     assert r["commitString"] == "tomor"  # only what was typed (a hint left alone: it may not come back)
+    press(svc, ev(0x0D))
     r = compose(svc, "teh")
     assert r["spellHint"] == "teh → the　Tab" and "compositionGhost" not in r
 

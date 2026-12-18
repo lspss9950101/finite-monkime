@@ -61,7 +61,7 @@ class WordAsk:
             return False
         w = word.lower()
         e = self.engine
-        if e.english.cost(w) is not None or w in e.speller.words or w in self.user.active_en_words():
+        if e.english.cost(w) is not None or w in e.speller.words or w in self.user.active_en_words() or w in e.triggers:
             return False
         return e.speller.correction(word) is None
 

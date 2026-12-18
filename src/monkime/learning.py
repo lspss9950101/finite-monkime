@@ -340,6 +340,8 @@ class UserModel:
         self._relevance: tuple[int, dict[str, tuple[float, float]]] = (-1, {})  # (version, word -> relevance)
         # user / project English words (lowercase; treated as English even if not in the word list, so typing them in Chinese text does not convert them to Bopomofo). Added, forgotten and removed with projects, the same as Chinese words
         self.en_words: set[str] = set()
+        self.triggers: dict[str, tuple[str, ...]] = {}  # Chinese triggers of quick phrases that are words only for that: word -> syllables (not saved)
+        self._phrase_triggers: tuple[str, ...] = ()  # what phrases.add_to_words last set
         self.symbol_picks: dict[str, int] = {}  # symbols and emoji that were picked: counts (bonus for candidate-list ordering)
         # symbol habits (emoji and other symbols counted separately): [times shown on the first page, times picked]; decides how many are shown on the first page (symbol_slots)
         self.symbol_stats: dict[str, list[int]] = {}
@@ -882,9 +884,23 @@ class UserModel:
         """A word the user adds in the settings: the word, and one sighting of it as if picked by hand (with only the prior of
         composing it, adding it would change nothing)."""
         added = self.add_word(word, reading)
+        if self.triggers.pop(word, None) is not None:  # now a word of the user's own
+            added = True
         if added:
             self.uni.add(word, ("", ""), self.config.manual_weight, self.clock, self.decay)
         return added
+
+    def set_triggers(self, words: dict[str, tuple[str, ...]], freq: float) -> None:
+        """Chinese triggers of quick phrases (pime/phrases.py), word -> its syllables: words while they are triggers, not saved (the
+        settings file has them). freq: how common they are taken to be."""
+        for w in [w for w in self.triggers if w not in words]:
+            del self.triggers[w]
+            self.remove_user_word(w)
+        for w, bases in words.items():
+            if w not in self.triggers and self.add_word(w, bases):
+                b = next(b for b, es in self.words.items() if any(e.word == w for e in es))
+                self.words[b] = [Entry(e.word, e.tones, max(freq, e.freq)) if e.word == w else e for e in self.words[b]]
+                self.triggers[w] = b
 
     def set_composer(self, composer: Callable[[str, tuple[str, ...]], float],
                      prior_cost: Callable[[str, tuple[str, ...]], float] | None = None,
@@ -902,7 +918,7 @@ class UserModel:
             return
         self.composer = composer
         for bases, entries in self.words.items():
-            entries[:] = [Entry(e.word, e.tones, composer(e.word, bases)) for e in entries]
+            entries[:] = [e if e.word in self.triggers else Entry(e.word, e.tones, composer(e.word, bases)) for e in entries]
         self.version += 1
 
     def symbol_bonus(self, sym: str) -> float:
@@ -1342,7 +1358,8 @@ class UserModel:
             "config": asdict(self.config),
             "clock": self.clock,
             "tables": {n: dump(getattr(self, n)) for n in TABLE_NAMES},
-            "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es],
+            "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in self.words.items() for e in es
+                      if e.word not in self.triggers],
             "term_sources": {w: sorted(p) for w, p in self.term_sources.items()},
             "term_owned": sorted(self.term_owned),
             "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in self.grown.items()],

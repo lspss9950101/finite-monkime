@@ -82,6 +82,8 @@ def test_ask_word_in_service(engine):
         type_keys(svc, "Zorbex")
         _, r = press(svc, ev(VK_RETURN))
         assert r["commitString"] == "Zorbex"
+        if i == 0:
+            press(svc, ev(VK_RETURN))  # to the program: the next one is not typed on to it
     assert "記住英文字「Zorbex」" in r["showMessage"]["message"]
     eaten, r = press(svc, ev(0x70))  # F1 remember
     assert eaten and r["showMessage"]["message"] == "記住了"
