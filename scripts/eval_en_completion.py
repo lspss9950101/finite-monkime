@@ -87,9 +87,10 @@ def main() -> None:
     ap.add_argument("--per-user", type=int, default=3000, help="lines of each user")
     ap.add_argument("--hint-cost", type=float)
     ap.add_argument("--calib-out", type=Path)
+    ap.add_argument("--steps-out", type=Path, help="write what each user's completion learns into this folder (fit_completion_prior.py)")
     ap.add_argument("--wikitext", choices=["train", "test"], help="WikiText-2 articles instead of the forum's users")
     args = ap.parse_args()
-    from eval_zh_completion import train_users, user_file
+    from eval_zh_completion import record_steps, train_users, user_file
     from monkime import simulate
     from monkime.dictionary import Dictionary
     from monkime.engine import Engine
@@ -116,7 +117,11 @@ def main() -> None:
         m = CompletionModel()
         if args.hint_cost is not None:
             m.hint_cost = args.hint_cost
+        steps = record_steps(m, engine.en_words) if args.steps_out else None
         r = run(m, engine.en_words, engine.speller, words)
+        if steps is not None:
+            args.steps_out.mkdir(parents=True, exist_ok=True)
+            (args.steps_out / f"{u}.json").write_text(json.dumps(steps), encoding="utf-8")
         for k in total:
             total[k] += r[k]
         calibs[u] = getattr(m, "calib", {})

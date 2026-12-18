@@ -8,8 +8,9 @@
 
 **補完（#7 已關，後續）**
 1. 補完模型的參數改成有來源：✅ SHOW_P、WRONG（12/18：改成期望省鍵；猜對的機率按種類、長度、機率區間校準，論壇與 WikiText 預先訓練、
-   每人 Beta 更新；採用比例每人學；猜錯的代價是使用者設定 hint_keys，預設 2；英文拼字修正還沒有含打錯的資料可校準），K、STOP_PRIOR、STOP_SHRINK、TONE_SLIP、
-   REENABLE、DECLINED、MAX_N 用論壇貼文（排除評測使用者）預先訓練；計算上限在程式裡標明（見「補完」「引擎參數的來源」）
+   每人 Beta 更新；採用比例每人學；猜錯的代價是使用者設定 hint_keys，預設 2；英文拼字修正還沒有含打錯的資料可校準）；✅ K、STOP_PRIOR、STOP_SHRINK、MAX_N
+   （12/18：非評測論壇與 WikiText 上的預測概似，scripts/fit_completion_prior.py；REENABLE 最佳是不縮，拿掉）。還沒有來源：DECLINED
+   （模擬使用者不會拒絕對的提示）、TONE_SLIP、TYPO、TOTAL_*（要有使用者真的打錯的資料）；計算上限在程式裡標明
 2. 舊的搭配補完（complete.py 的 Phrases、complete_zh）併進同一個模型，用同一套門檻。12/17 決定的做法（分四步，每步和基準比）：
    - (1) 完成：詞表頻率改用維基次數（libchewing 讓長詞太常見：交通 → 交通大學 七成）；顯示過沒被採用的提示在送出時學
      （打成單字的開頭如 亞＋特 以前學不到，錯的提示每次回來）。新的補完：論壇 14×300 對 66.8% → 71.7%、錯 0.62 → 0.52、
@@ -38,7 +39,7 @@
      ✅ 中文補完（12/18，同樣每位使用者學權重；交錯文章評測 --mix）
    - 新參數都要有來源：P(片段是詞)、使用者次數換算到詞庫的比例、接續比例的先驗用論壇預先訓練；工作階段層與分程式層的強度、
      淡出速度用貝氏更新（起始值預先訓練）；片段長度、開頭數、短期表大小是計算上限
-   - 中文補完在「打 2 音、補 2 音」仍然高估（論壇：p ≥ 0.5 的只對約四成）：STOP_PRIOR、STOP_SHRINK 是手調的，第 1 項預先訓練時一起看
+   - 中文補完在「打 2 音、補 2 音」仍然高估（論壇：p ≥ 0.5 的只對約四成）（STOP_PRIOR、STOP_SHRINK 已預先訓練，提示的機率另有校準：第 1 項）
 3. 中文補完：最後一個音節打到一半（ㄆㄛ ㄅㄨ ㄐ）與簡拼也能補
 4. 並列結構（越…越…）的內建初始表（Wiktionary 約 80 條，濾掉粗話與大陸用語）
 5. 設定視窗：外觀頁加淡色補字的 ghostText／ghostBg／ghostLine／ghostLineStyle 與預覽，補完說明改成「淡色字接在游標後面」
@@ -371,7 +372,7 @@ engine.py、learning.py、typo.py、spell.py 約一百個設定值要逐一盤�
 - 中文（12/17）：照讀音補詞（Session.chinese_hint；詞表從輸入法詞庫建，Lexicon.from_dictionary）。「好幾個詞連在一起」的機率算進
   STOP（Lexicon.multi），打了的聲調是證據（Lexicon.toned）。論壇評測 14×300（scripts/eval_zh_completion.py）：新方法準確率 66%、
   每 100 音省 1.25 音、錯 0.61 次；舊的搭配補完 37%、省 1.05、錯 0.80。兩者目前都開著（提示的時機不同，效果大致相加）
-- 參數都要有來源（12/17 原則）：補完模型的 SHOW_P、WRONG、K、STOP_PRIOR、STOP_SHRINK、TONE_SLIP、REENABLE、DECLINED、MAX_N、
-  TYPO、OWN_COST、TOTAL_* 目前是手調，要改成貝氏更新或預先訓練（下一步）。TOP、ROUTE_TOP、MAX_KEYS、ZH_MAX_TYPED、MIN_PREFIX 是計算上限
+- 參數都要有來源（12/17 原則）：補完模型的 SHOW_P、WRONG、K、STOP_PRIOR、STOP_SHRINK、REENABLE、MAX_N 已處理（12/18）；TONE_SLIP、
+  DECLINED、TYPO、OWN_COST、TOTAL_* 仍是手調（要真實打錯與拒絕的資料）。TOP、ROUTE_TOP、MAX_KEYS、ZH_MAX_TYPED、MIN_PREFIX 是計算上限
 - 設定視窗要改（12/17 記下）：淡色補字的外觀目前只能在 settings.json 的 style 改（ghostText、ghostBg、ghostLine、ghostLineStyle），
   設定視窗的外觀頁要加上這幾項與預覽；補完相關的說明文字也要跟著改成「淡色字接在游標後面」

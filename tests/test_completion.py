@@ -40,7 +40,9 @@ def test_typed_words_take_over():
     assert m.counts["en:additi"]["addition"] > 0  # every start of the word
 
 
-def test_ending_right_away_turns_it_off_and_back_on_faster():
+def test_ending_right_away_turns_it_off_and_back_on():
+    """Both ways by the counts alone (a STOP once shrank when a word came after it, to turn hints back on quicker: on the
+    forum and WikiText that only made the outcomes less likely, fit_completion_prior.py)."""
     m = CompletionModel()
     m.session_layer = False  # (the user's counts alone)
     for _ in range(4):
@@ -51,7 +53,7 @@ def test_ending_right_away_turns_it_off_and_back_on_faster():
     while m.guess(EN, "addi").p < 0.5:
         m.observe_word(EN, "additional")
         back_on += 1
-    assert back_on <= 2  # 4 words to learn it off, at most 2 to learn it back on
+    assert back_on <= 4  # 4 words to learn it off, no more to learn it back on
 
 
 def test_word_not_in_the_list():
