@@ -14,6 +14,12 @@ scored next by teacher_score.py --in-dir ... --out-dir user_data/rerank_pairs_te
 (在家 / 再加, 再交易 / 在教義). Such a candidate can be just as good as what was written: the teacher's preference is the target, not the text.
 Only candidates within MARGIN of the engine's first are used (the others are never reranked), at most two of a set. "dc": how much
 more the swapped one costs in the engine.
+
+--homophones N: the same for every word that sounds alike -> user_data/rerank_homo_pairs/, from the sets in user_data/rerank_homo/ (made with
+build_rerank_data.py --k 12, the engine's present width). What was written is paired with its strongest rival: the candidate the present
+reranker (rerank.py) puts first among the others, as the input method orders them. Left out: rivals more than LEAD behind (already
+learned), spelling variants, and more than N of the same confusion (first differing character -> its replacement). "lead": how far what
+was written is ahead of the rival now, in cost (negative: the input method gets it wrong).
 """
 from __future__ import annotations
 
@@ -93,13 +99,97 @@ def write_candidate_pairs(out: Path, rng: random.Random, most: int) -> None:
         print(name, {p: len(v) for p, v in rows.items()}, "kept", len(kept), "differing in more than 在/再:", sum(r["n"] > 1 for r in kept))
 
 
+HOMO = ROOT / "user_data" / "rerank_homo"
+LEAD = 3.0
+# Only the spelling differs (台灣 / 臺灣), in any position
+SPELLING = VARIANTS + ("周週", "占佔", "布佈", "秘祕", "污汙", "份分", "采採", "并並", "并併", "台檯", "游遊", "托託", "回迴", "干乾", "吃喫", "群羣", "峰峯", "床牀", "線綫")
+_HAN = re.compile(r"[\u4e00-\u9fff]+")
+_R = None
+
+
+def _load_reranker() -> None:
+    global _R
+    import sys
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from monkime.rerank import Reranker
+
+    _R = Reranker.load()
+
+
+def _rivals(lines: list[str]) -> tuple[list[dict], list[int]]:
+    """One pair per set, and [sets, right first now, what was written within reach, right first of these]."""
+    from types import SimpleNamespace
+
+    rows, n = [], [0, 0, 0, 0]
+    for line in lines:
+        r = json.loads(line)
+        n[0] += 1
+        gi = r["gold"]
+        costs = [1e9 if c is None else c for c in r["costs"]]
+        if costs[gi] > min(costs) + _R.margin:
+            continue
+        cands = sorted((SimpleNamespace(text=t, cost=c, raw=c, rerank=None, gold=k == gi) for k, (t, c) in enumerate(zip(r["cands"], costs))), key=lambda c: c.cost)
+        order = _R.rerank(r["ctx"], cands)
+        g = next(c for c in order if c.gold)
+        n[1] += order[0].gold
+        n[2] += 1
+        n[3] += order[0].gold
+        a = g.text.replace(" ", "")
+        for c in order:
+            b = c.text.replace(" ", "")
+            if c.gold or c.rerank is None or len(b) != len(a) or b == a:
+                continue
+            diff = [(x, y) for x, y in zip(a, b) if x != y]
+            if not all(_HAN.fullmatch(x + y) for x, y in diff) or all(any({x, y} == set(v) for v in SPELLING) for x, y in diff):
+                continue
+            if c.cost - g.cost <= LEAD:
+                rows.append({"ctx": r["ctx"][-CTX:], "cands": [g.text, c.text], "gold": 0, "pair": "".join(diff[0]), "dc": round(c.raw - g.raw, 3),
+                             "lead": round(c.cost - g.cost, 3), "n": len(diff), "mode": r["mode"]})
+            break
+    return rows, n
+
+
+def write_homophone_pairs(out: Path, rng: random.Random, most: int, jobs: int) -> None:
+    from concurrent.futures import ProcessPoolExecutor
+    from itertools import batched
+
+    out.mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(jobs, initializer=_load_reranker) as pool:
+        for name, dirs, cap in (("data-0001", ("val_ly", "val_wiki"), 20), ("data-0000", ("ly", "wiki"), most)):
+            rows, seen = defaultdict(list), set()
+            for d in dirs:
+                total = [0] * 4
+                for path in sorted((HOMO / d).glob("data-*.jsonl")):
+                    with path.open(encoding="utf-8") as f:
+                        for got, n in pool.map(_rivals, (list(b) for b in batched(f, 2000))):
+                            total = [x + y for x, y in zip(total, n)]
+                            for r in got:
+                                k = (r["ctx"], *r["cands"])
+                                if k not in seen:
+                                    seen.add(k)
+                                    rows[r["pair"]].append(r)
+                print(f"{d}: {total[0]} sets, right first {total[1] / max(1, total[0]):.1%}; within reach {total[2]}, right first of these {total[3] / max(1, total[2]):.1%}", flush=True)
+            kept = [r for v in rows.values() for r in rng.sample(v, min(cap, len(v)))]
+            rng.shuffle(kept)
+            with (out / f"{name}.jsonl").open("w", encoding="utf-8") as f:
+                f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+            print(name, sum(map(len, rows.values())), "pairs of", len(rows), "confusions; kept", len(kept), "wrong now:", sum(r["lead"] <= 0 for r in kept),
+                  "several characters:", sum(r["n"] > 1 for r in kept), flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--zai", type=int, default=70000)
     ap.add_argument("--other", type=int, default=30000)
     ap.add_argument("--candidates", type=int, default=0, metavar="N", help="pairs from the engine's candidates, at most N of 在 and of 再")
+    ap.add_argument("--homophones", type=int, default=0, metavar="N", help="pairs with the strongest rival, at most N of a confusion")
+    ap.add_argument("--jobs", type=int, default=6)
     args = ap.parse_args()
     rng = random.Random(0)
+    if args.homophones:
+        write_homophone_pairs(ROOT / "user_data" / "rerank_homo_pairs", rng, args.homophones, args.jobs)
+        return
     if args.candidates:
         write_candidate_pairs(ROOT / "user_data" / "rerank_cand_pairs", rng, args.candidates)
         return
