@@ -33,6 +33,7 @@ from ..spacing import SpacingPolicy, render
 from . import phrases
 from .modes import ModeMemory
 from .settings import Settings
+from .spellhint import once_only
 from .wordask import WordWatch
 from .keys import (
     VK_BACK,
@@ -89,6 +90,9 @@ MENU_PAGES = {ID_SETTINGS: "", ID_TUTORIAL: "tutorial", ID_KEYS: "keys"}
 # side. Page n of the one-column list is column n of the table, so the highlight stays where it was
 GRID_COLS = 6
 PUNCT = frozenset("[]'")
+_CARET_KEYS = frozenset({VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE})
+LAG = 4  # letters a program may be behind in showing what was typed
+TAIL = 64  # characters of the text before the caret that are followed (_typed)
 
 
 @dataclass
@@ -162,7 +166,9 @@ class MonkimeService:
         self.on_answer: Callable | None = None
         self.on_english_word: Callable[[str], None] | None = None  # a word finished in English mode
         self._watch = WordWatch()
-        self._before: str | None = None  # document text before the caret, if the program shows it (only sent with keys that can end a word)
+        self._before: str | None = None  # document text before the caret, if the program shows it (sent with characters)
+        self._shows = False  # the program has shown text before the caret
+        self._deleted = False  # the last key that went to the program was Backspace
         self.open_settings: Callable[[str], None] | None = None  # Server.open_settings
         self.on_words: Callable[[list[str]], None] | None = None  # committed English segments (to ask whether to remember a word not seen before)
 
@@ -175,16 +181,22 @@ class MonkimeService:
         success = True
         if method == "filterKeyDown":
             if msg.get("caretMoved"):  # mouse click, another window, a pause in a terminal, a password field: what was typed may not be before the caret any more
+                unsure = bool(self.spell.word)  # (a pause in a terminal in the middle of a word)
                 self._watch.reset()
                 self.spell.reset()
                 self._forget_typed()
+                self._unsure(unsure)
                 if not self.composing:
                     self.s.left_position()
             self._before = msg.get("textBefore")
+            if not self.composing and isinstance(self._before, str):
+                self._program_shows(self._before)
             ret = self._safe_filter(KeyEvent.from_msg(msg))
         elif method == "onKeyDown":
             if not self.composing and isinstance(msg.get("textBefore"), str) and isinstance(msg.get("textAfter"), str):
                 self.s.set_surroundings(msg["textBefore"], msg["textAfter"])
+            if not self.composing and not self.s.adjacent and self._typed:  # the program does not tell: what was typed there
+                self.s.follow(self._typed)
             ret = self._safely(self.on_key_down, KeyEvent.from_msg(msg))
         elif method == "filterKeyUp":
             if msg.get("mouseClicked"):  # Shift+click (or Ctrl+click) selects text: not a tap (finite-monkime DLL, issue #3)
@@ -209,6 +221,7 @@ class MonkimeService:
             # the program ended the composition itself (e.g. clicked elsewhere): the text is already left in the document, not learned
             self.s.reset()
             self.s.left_position()
+            self._forget_typed()
             self.page = 0
         elif method == "onCommand":
             # clicked the language-bar Chinese/English icon: PIME has no edit session at this point, so text cannot be committed or messages shown
@@ -292,6 +305,7 @@ class MonkimeService:
                 self._clean_reply()
                 text = typed[0]
         self.s.reset()
+        self._forget_typed()
         self._reply.update(commitString=text, compositionString="", compositionCursor=0, showCandidates=False)
         return True
 
@@ -410,14 +424,14 @@ class MonkimeService:
             if g == "undo_learn" and self._just_committed:
                 return True
             if self.english or ev.toggled(VK_CAPITAL):
-                self._carry_on()
                 self._follow_caret(ev)
                 self.s.left_position()
                 return self._english_key(ev)
             self._spell_off()
-            self._forget_typed()
+            self._phrase_en = None
             if self._input_char(ev):
                 return True
+            self._track(ev)
             self._follow_caret(ev)
             if ev.key_code == VK_BACK and not (ev.ctrl or ev.alt or ev.shift):
                 self.s.deleted_before()
@@ -447,42 +461,84 @@ class MonkimeService:
 
     # ---- spelling hints in English mode (see spellhint.py) ----
 
-    def _carry_on(self) -> None:
-        """The first key in English mode right after a commit: the word may have begun in what was committed (tomor, then row)."""
-        if not self.s.adjacent or self.spell.word or self.spell.sep or self._typed:
+    def _resume(self) -> None:
+        """English mode, before a key is counted: the word being typed may have begun earlier (after a Backspace over the space, a
+        commit, a switch of modes, a click): taken from the text before the caret, as the program tells it or as it was typed."""
+        sp = self.spell
+        if sp.sep or sp.unsure and not self._before:
             return
-        self.spell.word = self._watch.word = self.s.letters_before()
-        self._typed = self.s.context_text[-phrases.MAX_TRIGGER :]
+        word = _last_word(self._typed)
+        if not sp.unsure and (word == sp.word or not self._typed):
+            return
+        sp.unsure, sp.word = False, word
+        sp.resumed = bool(word) and sp.finished is not None and sp.finished[0].lower() == word.lower()
+        self._watch.word = re.search(r"[^ .,;:!?)\"]*$", self._typed).group()  # type: ignore[union-attr]
+
+    def _program_shows(self, text: str) -> None:
+        """The text before the caret as the program has it (DLL: with every character typed while nothing is composed). What was
+        followed stays when the program is only some letters behind; otherwise (a click, text changed by the program) it is this."""
+        text = text.replace("\xa0", " ").replace("\r", "\n")
+        mine = self._typed.replace("\r", "\n")
+        if not text:  # an empty field, or a program that does not really tell (it never showed anything)
+            if self._shows and len(mine) > 2:
+                self._shows = False
+                self._forget_typed()
+                self.spell.reset()
+                self._watch.reset()
+            return
+        self._shows = True
+        for behind in range(min(LAG, len(mine)) + 1):
+            for ahead in (0, 1) if self._deleted else (0,):  # (Backspace not shown yet)
+                a, b = mine[: len(mine) - behind], text[: len(text) - ahead]
+                n = min(len(a), len(b))
+                if n and (n > 1 or not behind or a == b) and a[-n:] == b[-n:]:
+                    return
+        self._typed = text[-TAIL:]
+
+    def _track(self, ev: KeyEvent) -> None:
+        """A key goes to the program: follow the text before the caret."""
+        if ev.key_code in (VK_SHIFT, VK_CONTROL, VK_MENU, VK_CAPITAL):
+            return
+        if ev.key_code == VK_BACK and not (ev.ctrl or ev.alt):
+            self._typed, self._deleted = self._typed[:-1], True
+        else:
+            self._deleted = False
+            self._typed = (self._typed + ev.char)[-TAIL:] if ev.char and not (ev.ctrl or ev.alt) else ""
+
+    def _unsure(self, unsure: bool) -> None:
+        """The caret may be in the middle of a word now: no hints until the next one, rather than wrong ones."""
+        if unsure:
+            self.spell.unsure = True
+            self._watch.word = "\0"  # (not a word: not learned)
 
     def _forget_typed(self) -> None:
         self._typed, self._phrase_en = "", None
 
     def _english_key(self, ev: KeyEvent) -> bool:
         """Returns whether the key is taken: Tab, when there is something for it to replace."""
-        if not (self.cfg.phrases and self.custom_dll):
-            self._forget_typed()
-            return self._english_word(ev)
         if self._phrase_en is not None and _is_tab(ev):
             return True
-        eaten = self._english_word(ev)
-        if eaten:  # Tab takes a completion or a correction (on_key_down: _typed_replaced)
+        if ev.key_code in (VK_MENU, VK_CAPITAL):
+            return False
+        self._resume()
+        busy = bool(self.spell.word)
+        if self._english_word(ev):  # Tab takes a completion or a correction (on_key_down: _typed_replaced)
             return True
-        if ev.key_code not in (VK_SHIFT, VK_CAPITAL):
-            if ev.key_code == VK_BACK and not (ev.ctrl or ev.alt):
-                self._typed = self._typed[:-1]
-            else:
-                self._typed = (self._typed + ev.char)[-2 * phrases.MAX_TRIGGER :] if ev.char and not (ev.ctrl or ev.alt) else ""
+        self._track(ev)
+        if ev.key_code in _CARET_KEYS or busy and (ev.ctrl or ev.alt):
+            self._unsure(True)
         self._offer_phrase()
         return False
 
     def _typed_replaced(self, cmd: dict) -> None:
         """Tab put a completion or a correction in: it may be a trigger now (ema → email)."""
-        if self.cfg.phrases and self._typed.endswith(cmd["expect"]):
+        if self._typed.endswith(cmd["expect"]):
             self._typed = self._typed[: -len(cmd["expect"])] + cmd["text"]
             self._offer_phrase()
 
     def _offer_phrase(self) -> None:
-        self._phrase_en = phrases.in_text(self.cfg.phrases, self._typed) if self._typed else None
+        on = self.cfg.phrases and self.custom_dll and self._typed and not self.spell.unsure
+        self._phrase_en = phrases.in_text(self.cfg.phrases, self._typed) if on else None
         if self._phrase_en is not None:  # instead of a completion or a correction
             self.spell.shown = self._reply["spellHint"] = phrases.hint(*self._phrase_en)
             if self.ghost:
@@ -801,13 +857,17 @@ class MonkimeService:
                     and not final.lower().startswith(raw.lower())):
                 u._undo.append(model.observe_typed(lex, raw, final))
         hint, self._en_hint = self._en_hint, None
+        start = len(u._undo)
         for w in words:
             if w.replace("'", "").isalpha() and w.isascii():
-                u._undo.append(model.observe_word(lex, w))
+                start = len(u._undo)
+                u._undo.append(model.observe_word(lex, w, hint is not None and hint[2] and hint[0] == w))
         if hint is not None and hint[1] not in words:
             u._undo.append(model.shown(hint[1], False, words[-1] if words else ""))
             if hint[0] in words:  # kept as typed
                 u._undo.append(model.observe_declined(lex, hint[0]))
+        u._undo[start:] = [once_only(f) for f in u._undo[start:]]
+        self.spell.finished = (words[-1], u._undo[start:]) if words else None  # (it may go on: environ, then ment)
 
     def _learn_chinese(self, segments: list[tuple[int, list[str] | None]], before: list[str]) -> None:
         """After a commit: what the Chinese completion learns (completion.learn_chinese; undone with the commit), with every
@@ -839,6 +899,7 @@ class MonkimeService:
             log.exception("Learning from a commit failed")
             self.s.reset()
         self._reply["commitString"] = text
+        self._typed = self.s.text_before()[-TAIL:]
         self._just_committed = learn
         self.page = 0
         if not learn:
@@ -846,6 +907,8 @@ class MonkimeService:
             self._zh_shown = {}
             return
         try:
+            if left and en and en[0][0]:
+                self.spell.take_back(left)
             self._learn_english(words, typed)
             self._learn_chinese(zh, zh_before)
         except Exception:
@@ -854,7 +917,12 @@ class MonkimeService:
             if self.on_commit is not None:
                 self.on_commit()
             if words and self.on_words is not None:
+                undo, done = self.s.user._undo if self.s.user is not None else [], self.spell.finished
+                start = len(undo)
                 self.on_words(words)
+                if len(words) == 1 and done is not None:  # (how often it was seen: wordask.py)
+                    undo[start:] = [once_only(f) for f in undo[start:]]
+                    done[1].extend(undo[start:])
         except Exception:
             log.exception("Follow-up of a commit failed")
 
@@ -870,6 +938,7 @@ class MonkimeService:
         self._reply["commitString"] = self._reply.get("commitString", "") + text
         self._just_committed = False
         s.left_position()
+        self._forget_typed()
         s.recent.lost()  # what was committed before is no longer right before the caret
 
     # ---- spelling hints during composition ----
@@ -1012,13 +1081,14 @@ class MonkimeService:
         """Leaving the input method or closing the keyboard: after composition ends the text stays in the document; not learned (the user did not confirm it)."""
         self.s.reset()
         self._zh_shown = {}
+        self._forget_typed()
         self.page = 0
 
     def _toggle_english(self, notify: bool = True) -> None:
         if self.composing:
             self._commit()
         self.english = not self.english
-        self._forget_typed()
+        self._phrase_en = None
         self._watch.reset()
         self._spell_off()
         if self.modes is not None and self.app_lookup is not None:
@@ -1169,6 +1239,12 @@ class MonkimeService:
         ui = self._reply.setdefault("customizeUI", {})
         ui["candUseCursor"] = cursor
         ui["candPerRow"] = per_row
+
+
+def _last_word(text: str) -> str:
+    """The English word at the end of text, as spellhint.SpellHint counts one."""
+    m = re.search(r"[A-Za-z][A-Za-z0-9_']*$", text)
+    return m.group() if m else ""
 
 
 def _is_tab(ev: KeyEvent) -> bool:

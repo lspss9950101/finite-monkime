@@ -543,6 +543,7 @@ class Guess:
     fix: bool = False  # the suggestion changes what was typed (not only adds to it)
 
 
+ONCE_LIMIT = 500  # words seen once that are remembered (CompletionModel.once)
 _IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]*$")
 
 
@@ -628,6 +629,7 @@ class CompletionModel:
         self.sessions: dict[object, dict[str, dict[str, float]]] = {}
         self.session_of: Callable[[], object] = lambda: None
         self.session_layer = True
+        self.once: dict[str, None] = {}  # English words not in the list but the start of one there, finished once so far (observe_word); the oldest first
         self.session_ll: list[float] = [0.0] * len(SESSION_WEIGHTS)
         self._weight: float | None = None
 
@@ -846,11 +848,20 @@ class CompletionModel:
         """Chinese: after the run (a reading), the user typed the run after (STOP: nothing Chinese)."""
         return self._learn([(CHAIN + run, after, 1.0)], None)
 
-    def observe_word(self, lex: Lexicon, word: str) -> Callable[[], None]:
+    def observe_word(self, lex: Lexicon, word: str, sure: bool = False) -> Callable[[], None]:
         """A finished word: at each of its starts, the outcome was this word (STOP at the word itself).
         Returns a function that takes it back (undo of the commit)."""
         lang = lex.lang
         word = word.lower() if lang == "en" else word
+        if not sure and lang == "en" and lex.p(word) <= 0 < lex.mass(word) and word not in self.once and not self.mine(key_of(lang, word)).get(STOP):
+            # not in the list, but words there start with it: maybe an unfinished one (environ, then ment). The first time it is only noted;
+            # other new words (names) count at once: waiting costs a sixth of the keys saved (scripts/eval_en_completion.py)
+            # (sure: a correction of it was shown and not taken, so it is meant as it is)
+            self.once[word] = None
+            while len(self.once) > ONCE_LIMIT:
+                del self.once[next(iter(self.once))]
+            return lambda: self.once.pop(word, None)
+        self.once.pop(word, None)
         return self._learn([(key_of(lang, start), word if start != word else STOP, 1.0) for start in starts(lang, word)], lex)
 
     def observe_run(self, lex: Lexicon, run: str, stop: bool, text: str | None = None) -> Callable[[], None]:
@@ -891,6 +902,8 @@ class CompletionModel:
 
     def observe_declined(self, lex: Lexicon, typed: str) -> Callable[[], None]:
         """A hint was shown for typed and the word was kept as typed: extra evidence for STOP there (on top of observe_word)."""
+        if lex.lang == "en" and typed.lower() in self.once:  # (not counted yet)
+            return lambda: None
         return self._learn([(key_of(lex.lang, typed.lower() if lex.lang == "en" else typed), STOP, DECLINED)], lex)
 
     def observe_outcome(self, lex: Lexicon, typed: str, outcome: str) -> Callable[[], None]:
@@ -1037,7 +1050,7 @@ class CompletionModel:
         texts = {r: c for r, c in self.texts.items() if r in outcomes}  # characters of outcomes still kept
         return {"counts": {k: {w: round(v, 3) for w, v in c.items()} for k, c in keys.items()}, "useful": {k: u.counts for k, u in self.useful.items()},
                 "calib": self.calib,
-                "texts": texts, "session_ll": list(self.session_ll)}
+                "once": list(self.once), "texts": texts, "session_ll": list(self.session_ll)}
 
     @classmethod
     def from_dump(cls, data: dict | None) -> CompletionModel:
@@ -1049,6 +1062,7 @@ class CompletionModel:
                 m.useful = {k: Usefulness(useful.get(k)) for k in ("en", "zh")}
             m.calib = {k: list(v) for k, v in data.get("calib", {}).items()}
             m.texts = {r: dict(c) for r, c in data.get("texts", {}).items()}
+            m.once = dict.fromkeys(data.get("once", ()))
             ll = data.get("session_ll")
             if ll and len(ll) == len(SESSION_WEIGHTS):
                 m.session_ll = list(ll)

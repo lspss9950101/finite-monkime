@@ -67,6 +67,8 @@ def test_lesson_reaches_its_target(engine, lesson):  # noqa: F811
             assert seen[-1].replace(" ", "") == lesson["target"]
         svc.s.recent.lost()
         svc.s.left_position()
+        svc._forget_typed()
+        svc.spell.reset()
         svc.s.prev_context, svc.s.context_text = None, ""
     assert json.dumps(u.to_json(), sort_keys=True) == before and not words
 
