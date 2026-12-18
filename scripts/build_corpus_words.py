@@ -4,6 +4,8 @@ Usage: uv run python scripts/build_corpus_words.py [--rounds 6]
 
 Text: forum posts (user_data/corpus/bahamut/threads) of authors that are neither the evaluation's (manifest.json) nor the ones the
 scale is fitted on (train_users/, build_bahamut_corpus.py --train), so both stay fair. Repeated lines count once.
+--ly adds spoken text from the Legislative Yuan Gazette (user_data/corpus/ly/train_users: speakers other than its evaluation users,
+scripts/build_ly_corpus.py), up to that many characters spread over the speakers.
 
 Each run of Han characters is cut with the dictionary (sentence_to_words: readings with tones). A bigram model over the units:
     Pu(c) = (n(c) + alpha P0(c)) / (N + alpha),   P0 = exp(-prior_cost): composing the unit from dictionary words
@@ -43,6 +45,7 @@ from monkime.learning import MAX_GROWN, MAX_PHRASE, LearnConfig  # noqa: E402
 from monkime.reverse import ReverseLookupError, sentence_to_words  # noqa: E402
 
 CORPUS = ROOT / "user_data" / "corpus" / "bahamut"
+LY = ROOT / "user_data" / "corpus" / "ly"
 OUT = ROOT / "data" / "chinese" / "corpus_words.tsv"
 EXCLUDED = ROOT / "data" / "chinese" / "excluded_words.txt"
 HAN = re.compile(r"[\u4e00-\u9fff]+")
@@ -50,28 +53,42 @@ MAX_READINGS = 4  # tone variants written for one word (a computation cap)
 S, E = ("<s>", ()), ("</s>", ())
 
 
-def load_runs(d: Dictionary) -> list[list[tuple[str, tuple, tuple]]]:
+def ly_lines(limit: int) -> list[str]:
+    """Up to limit characters of the gazette's non-evaluation speakers (-1: all), the same share of each speaker's pieces."""
+    if not limit:
+        return []
+    per = [[ln.split("\t", 2)[2] for ln in f.read_text(encoding="utf-8").splitlines()]
+           for f in sorted((LY / "train_users").glob("*.tsv"))]
+    total = sum(len(x) for p in per for x in p)
+    share = 1.0 if limit < 0 else min(1.0, limit / max(total, 1))
+    rng = random.Random(0)
+    return [x for p in per for x in p if share >= 1.0 or rng.random() < share]
+
+
+def load_runs(d: Dictionary, ly: int = 0) -> list[list[tuple[str, tuple, tuple]]]:
     """Runs of Han characters cut into (word, bases, tones)."""
     skip = {x["user"] for x in json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))["sim"]}
     skip |= {p.stem for p in (CORPUS / "train_users").glob("*.tsv")}
     seen: set[str] = set()
     runs = []
+    texts = []
     for f in sorted((CORPUS / "threads").glob("*.jsonl")):
         for line in f.read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
-            if r.get("user") in skip:
+            if r.get("user") not in skip:
+                texts += r["text"].splitlines()
+    texts += ly_lines(ly)
+    for text in texts:
+        text = text.strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        for run in HAN.findall(text):
+            try:
+                ws = sentence_to_words(run, d)
+            except ReverseLookupError:
                 continue
-            for text in r["text"].splitlines():
-                text = text.strip()
-                if not text or text in seen:
-                    continue
-                seen.add(text)
-                for run in HAN.findall(text):
-                    try:
-                        ws = sentence_to_words(run, d)
-                    except ReverseLookupError:
-                        continue
-                    runs.append([(w, tuple(b for b, _ in rd), tuple(t for _, t in rd)) for w, rd in ws])
+            runs.append([(w, tuple(b for b, _ in rd), tuple(t for _, t in rd)) for w, rd in ws])
     return runs
 
 
@@ -80,13 +97,14 @@ def main() -> None:
     ap.add_argument("--rounds", type=int, default=6)
     ap.add_argument("--min-k", type=int, default=2, help="pairs seen fewer times are not looked at (a computation cap)")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--ly", type=int, default=0, help="characters of gazette text to add (-1: all of it)")
     args = ap.parse_args()
 
     d = Dictionary.load(corpus_words=None)
     e = Engine(d, EnglishLexicon.load())
     pi = LearnConfig().grow_prior
     excluded = set(EXCLUDED.read_text(encoding="utf-8").split())
-    runs = load_runs(d)
+    runs = load_runs(d, args.ly)
     # (word, bases) -> its tones: every reading with these sounds as frequent as the most frequent (覺得 is ㄉㄜˊ and ㄉㄜ˙ alike)
     tones: dict[tuple, list[tuple]] = {}
     sents = []

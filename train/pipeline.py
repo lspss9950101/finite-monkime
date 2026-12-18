@@ -11,7 +11,8 @@ Steps (outputs are in the repo's user_data/, data/, train/out/, not in version c
     charfreq    Chinese character frequency data/chinese/char_freq.tsv (wordfreq)
     wiki        Wikipedia -> Taiwanese Traditional sentences user_data/wiki/sentences.txt (HF wikimedia/wikipedia)
     newwords    new word discovery data/chinese/wiki_words.tsv (words not in the dictionary, e.g. 賽季、聲優)
-    bigram      word bigrams data/chinese/bigram.tsv
+    bigram      word bigrams data/chinese/bigram_wiki.tsv
+    mix         + spoken text from the Legislative Yuan Gazette -> data/chinese/bigram.tsv
     data        simulated typing + the engine's top-K candidates user_data/rerank/
     teacher     teacher scoring user_data/rerank_teacher/
     student     training the student train/out/student.pt
@@ -53,6 +54,9 @@ def steps(args) -> list[tuple[str, list[str], Path, object]]:
         ("newwords", [py, "scripts/build_new_words.py", "--jobs", j, "--max-chars", str(args.newword_chars)], ROOT,
          done_if(ROOT / "data/chinese/wiki_words.tsv")),
         ("bigram", [py, "scripts/build_bigram.py", "--jobs", j, "--max-chars", str(args.bigram_chars)], ROOT,
+         done_if(ROOT / "data/chinese/bigram_wiki.tsv")),
+        # needs the gazette corpus (scripts/fetch_ly_gazette.py, build_ly_corpus.py)
+        ("mix", [py, "scripts/mix_bigram.py", "write", "--jobs", j], ROOT,
          done_if(ROOT / "data/chinese/bigram.tsv")),
         ("data", [py, "scripts/build_rerank_data.py", "--jobs", j, "--examples", str(args.examples)], ROOT,
          done_if(ROOT / "user_data/rerank")),

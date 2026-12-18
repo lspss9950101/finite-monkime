@@ -30,7 +30,8 @@ from .bopomofo import KEY_TO_TONE
 from .typo import Typist
 from .session import PAGE_SIZE, Session
 
-CORPUS = Path(__file__).resolve().parents[2] / "user_data" / "corpus" / "bahamut"
+CORPORA = Path(__file__).resolve().parents[2] / "user_data" / "corpus"
+CORPUS = CORPORA / "bahamut"  # the forum (main); ly = Legislative Yuan Gazette speakers (scripts/build_ly_corpus.py)
 
 
 @dataclass
@@ -394,12 +395,13 @@ class SimOptions:
     agent: bool = False  # an agent has registered for the project named like the board
     sittings: bool = False  # the session layer's sessions from users/<code>.sessions (scripts/build_bahamut_sessions.py) instead of threads
     online: bool = False  # learn a few engine weights per user from each commit (online.py; replaces adapt)
+    corpus: str = "bahamut"  # user_data/corpus/<corpus>/
     overrides: tuple = ()  # for parameter sweeps: (("engine" | "rerank", field, value), ...); see --set
 
 
 def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) -> tuple[Totals, list[bool], float]:
     totals = Totals()
-    lines = (CORPUS / "users" / f"{user}.tsv").read_text(encoding="utf-8").splitlines()
+    lines = (CORPORA / opts.corpus / "users" / f"{user}.tsv").read_text(encoding="utf-8").splitlines()
     if opts.per_user:
         lines = lines[: opts.per_user]
     model = UserModel(opts.config) if opts.learn else None
@@ -441,9 +443,9 @@ def simulate_user(engine: Engine, d: Dictionary, user: str, opts: SimOptions) ->
     seq = []
     sittings = None
     if opts.sittings and model is not None:
-        path = CORPUS / "users" / f"{user}.sessions"
+        path = CORPORA / opts.corpus / "users" / f"{user}.sessions"
         if not path.exists():  # one of the forum's other users (train_users/, for fitting)
-            path = CORPUS / "train_users" / f"{user}.sessions"
+            path = CORPORA / opts.corpus / "train_users" / f"{user}.sessions"
         sittings = path.read_text(encoding="utf-8").split()
     t0 = time.perf_counter()
     for n_line, line in enumerate(lines):
@@ -573,6 +575,8 @@ def run_users(users: list[str], opts: SimOptions, jobs: int = 1, verbose: bool =
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="User simulation evaluation (learning curve)")
     ap.add_argument("--split", choices=["sim", "holdout"], default="sim")
+    ap.add_argument("--corpus", default="bahamut",
+                    help="user_data/corpus/<name>/: bahamut (forum, main) or ly (Legislative Yuan Gazette speakers)")
     ap.add_argument("--users", type=int, default=0, help="only run the first N users (0 = all)")
     ap.add_argument("--per-user", type=int, default=0, help="only run the first K sentences of each user (0 = all)")
     ap.add_argument("--quick", action="store_true", help="for development: at most 1000 sentences per user")
@@ -599,7 +603,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="number of parallel processes")
     args = ap.parse_args(argv)
 
-    manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((CORPORA / args.corpus / "manifest.json").read_text(encoding="utf-8"))
     # Largest sentence counts first, so that the big users are not left to the end, where they would hold up the parallel run
     users = [x["user"] for x in sorted(manifest[args.split], key=lambda x: -x["chunks"])]
     if args.users:
@@ -616,7 +620,7 @@ def main(argv: list[str] | None = None) -> None:
         SimOptions(learn, per_user, not args.no_separator, args.abbrev, None, args.noise, args.habits, not args.no_typo,
                    not args.no_lm, not args.no_rerank, args.typo_scale, args.adapt, project_words, args.no_tone,
                    overrides=tuple(args.overrides), tone_drop=args.tone_drop, lazy_tone=args.lazy_tone,
-                   context=not args.no_context, online=args.online)
+                   context=not args.no_context, online=args.online, corpus=args.corpus)
         for _, learn in runs
     ]
     totals = run_many(users, opts, jobs=args.jobs)
