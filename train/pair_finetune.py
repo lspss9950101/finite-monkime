@@ -8,7 +8,7 @@ Here, per batch:
   pairs  -log P(as written) between the two (build_pairs.py, scored by teacher_score.py): strongest where the model is wrong, no KL.
          The target is the teacher's own preference; pairs where the teacher prefers the swapped one by DROP or more are left out
          (typing errors in the text, or really undecidable). Both see the text before the piece.
-         The pairs hold as many 在 as 再, text does not: --ratio weights them back to 在 : 再 = RATIO : 1. (Equal weights overshoot:
+         The pairs hold about as many 在 as 再, text does not: --ratio weights them to 在 : 再 = RATIO : 1. (Equal weights overshoot:
          再 right 398 -> 448 of 593, but 在 2107 -> 2087 of 2163 on the forum's fitting users.)
   sets   rl_finetune.py's expected risk + KL to the starting model, on ordinary candidate sets
 Kept: the model with the lowest pair loss among those whose mean risk on the ordinary validation sets is not above the start's.
@@ -58,7 +58,7 @@ def pair_loss(m, rows):
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--pairs", type=Path, default=PAIRS)
+    ap.add_argument("--pairs", type=Path, nargs="+", default=[PAIRS], help="one or more directories of scored pairs (build_pairs.py, also --candidates)")
     ap.add_argument("--sets", type=Path, default=R.DATA)
     ap.add_argument("--init", type=Path, default=HERE / "out_rl2" / "student.pt")
     ap.add_argument("--out", type=Path, default=HERE / "out_pair")
@@ -69,11 +69,13 @@ def main() -> None:
     ap.add_argument("--ratio", type=float, default=3.6, help="how many 在 to a 再 (3.6 in the forum's fitting users' text, 5.8 in the gazette)")
     ap.add_argument("--eval-every", type=int, default=200)
     args = ap.parse_args()
-    WEIGHTS.update({"在再": 2 * args.ratio / (1 + args.ratio), "再在": 2 / (1 + args.ratio)})
     random.seed(0)
     torch.manual_seed(0)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    pairs, val = pair_rows(args.pairs / "data-0000.jsonl", args.limit), pair_rows(args.pairs / "data-0001.jsonl", args.limit)
+    pairs, val = ([r for d in args.pairs for r in pair_rows(d / f, args.limit)] for f in ("data-0000.jsonl", "data-0001.jsonl"))
+    n = Counter(r["pair"] for r in pairs)
+    both, share = n["在再"] + n["再在"], args.ratio / (1 + args.ratio)
+    WEIGHTS.update({"在再": share * both / max(1, n["在再"]), "再在": (1 - share) * both / max(1, n["再在"])})
     raw = [r for d in ("wiki", "ly") for r in R.read_rows(sorted((args.sets / d).glob("data-*.jsonl"))[:1], args.limit)]
     confused = {tuple(x.split("\t")[:2]) for x in (args.init.parent / "confused.tsv").read_text(encoding="utf-8").splitlines()}
     sets = R.prepare(raw, confused, keep_all=False)

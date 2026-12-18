@@ -26,7 +26,7 @@ MAX_LEN = 72
 
 
 class Reranker:
-    def __init__(self, session, itos: list[str], weight: float = 0.3, top_k: int = 8, share_prefix: bool = True):
+    def __init__(self, session, itos: list[str], weight: float = 0.3, top_k: int = 12, share_prefix: bool = True):
         self.session = session
         self.share_prefix = share_prefix
         self.margin: float | None = 4.0  # evaluation: accuracy is the same for 3-6; 4 has the lowest median latency
