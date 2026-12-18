@@ -7,6 +7,8 @@ composition (Session), so nothing is learned or logged from them, and the diagno
 
 from __future__ import annotations
 
+import math
+
 from ..bopomofo import KEY_TO_TONE
 
 MAX_PHRASES, MAX_TRIGGER, MAX_TEXT = 100, 20, 500
@@ -32,6 +34,27 @@ def problem(phrases: object) -> str | None:
     return None
 
 
+def add_to_words(engine, user, phrases: list[dict]) -> None:
+    """The triggers are words: typed whole they are not converted to something else (email1 was email不), and a start of one is
+    completed. English or symbols: Engine.set_triggers; Chinese: the user model's words, as likely as a project word. Called at
+    every key (Server.sync_engine), so it returns at once when nothing changed."""
+    triggers = tuple(p["trigger"] for p in phrases)
+    if user._phrase_triggers == triggers and getattr(engine, "_phrase_triggers", ()) == triggers:
+        return
+    from ..reverse import ReverseLookupError, sentence_to_syllables
+
+    engine.set_triggers(t for t in triggers if t.isascii())
+    chinese = {}
+    for t in triggers:
+        if not any(c.isascii() for c in t) and t not in engine.dict.word_freq:
+            try:
+                chinese[t] = tuple(base for base, _ in sentence_to_syllables(t, engine.dict))
+            except ReverseLookupError:
+                pass  # a character without a reading: it still works when it is on the screen
+    user.set_triggers(chinese, math.exp(engine.dict.log_total - engine.config.en_project_cost))
+    user._phrase_triggers = engine._phrase_triggers = triggers
+
+
 def hint(typed: str, text: str) -> str:
     return f"{typed} → {text if len(text) <= SHOWN else text[:SHOWN] + '…'}　Tab"
 
@@ -47,23 +70,32 @@ def in_text(phrases: list[dict], typed: str) -> tuple[str, str] | None:
 
 def in_composition(phrases: list[dict], keys: str, segments: list) -> tuple[int, str, str] | None:
     """The trigger just finished at the end of the composition: (start keystroke, trigger as typed or shown, what it stands for).
-    An ASCII trigger is compared with the keys (as Bopomofo it may look like anything), any other with whole words as shown."""
+    An ASCII trigger is looked for in the keys (as Bopomofo it may look like anything), with English words as shown, so one that a
+    completion or a correction finished counts too (ema → email, then 1); any other one is compared with whole words as shown."""
     starts = {s.start for s in segments}
+    typed = [(keys[s.start : s.end], s.start, True) for s in segments]
+    shown = [(s.text, s.start, False) if s.kind in ("en", "code") else t for s, t in zip(segments, typed)]
     for p in sorted(phrases, key=lambda p: -len(p["trigger"])):
         trigger, n = p["trigger"], len(p["trigger"])
         if trigger.isascii():
-            at = len(keys) - n
-            if at < 0 or keys[at:].lower() != trigger.lower():
-                continue
-            before = keys[at - 1 : at]
-            if at == 0 or at in starts or before in KEY_TO_TONE or not (before.isalnum() and trigger[0].isalnum()):
-                return at, keys[at:], p["text"]
+            for pieces in (typed, shown):
+                text = "".join(x for x, _, _ in pieces)
+                at = len(text) - n
+                if at < 0 or text[at:].lower() != trigger.lower():
+                    continue
+                before, start, passed = text[at - 1 : at] if at else "", None, 0
+                for x, k, exact in pieces:
+                    if passed <= at < passed + len(x):
+                        start = k + at - passed if exact or x == keys[k : k + len(x)] else k if at == passed else None
+                    passed += len(x)
+                if start is not None and (at == 0 or start in starts or before in KEY_TO_TONE or not (before.isalnum() and trigger[0].isalnum())):
+                    return start, text[at:], p["text"]
         else:
-            shown = ""
+            tail = ""
             for s in reversed(segments):
-                shown = s.text + shown
-                if len(shown) >= n:
-                    if shown == trigger:
+                tail = s.text + tail
+                if len(tail) >= n:
+                    if tail == trigger:
                         return s.start, trigger, p["text"]
                     break
     return None

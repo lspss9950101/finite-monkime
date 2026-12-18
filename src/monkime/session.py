@@ -845,9 +845,15 @@ class Session:
     select_word_phrases = 6
     near_typos = True  # list dictionary words one Bopomofo symbol or tone away from what was typed, after the usual words (Engine.near_candidates)
 
-    def english_hint(self, fix: bool = True, complete: bool = True) -> tuple[str, str, bool] | None:
+    def letters_before(self) -> str:
+        """The English letters in the document right before the composition (or the caret): the start of the word typed on now."""
+        m = re.search(r"[A-Za-z]{1,24}$", self.context_text) if self.adjacent else None
+        return m.group() if m else ""
+
+    def english_hint(self, fix: bool = True, complete: bool = True) -> tuple[str, str, bool, str] | None:
         """What the English word at the end will be (completion.py: completion and correction in one model):
-        (the word typed, the segment text with it replaced, whether it is a correction), or None.
+        (the word typed, the segment text with it replaced, whether it is a correction, the word it becomes), or None. A word begun in
+        the document (tomor, then row) counts as a whole; only what is being composed can change.
         In a code snippet only its last identifier is completed (corrections there: spelling_fix)."""
         from .completion import en_prefix
 
@@ -858,12 +864,16 @@ class Session:
             return None
         seg = segs[-1]
         typed = seg.text if seg.kind == "en" else en_prefix(seg.text)
+        left = self.letters_before() if seg.kind == "en" and seg.start == 0 else ""
+        if self.adjacent and self.after_text[:1].isascii() and self.after_text[:1].isalpha():
+            return None  # typed into the middle of a word
+        typed = left + typed
         own = set(self.engine.project_words) | self.user.active_en_words()
         g = self.user.completion.suggest(self.engine.en_words, typed, self.engine.speller, own,
                                          fix=fix and seg.kind == "en", complete=complete)
-        if g is None:
+        if g is None or not g.word.startswith(left):
             return None
-        return typed, seg.text[: len(seg.text) - len(typed)] + g.word, g.fix
+        return typed, seg.text[: len(left) + len(seg.text) - len(typed)] + g.word[len(left):], g.fix, g.word
 
     def spelling_fix(self, ignored=None) -> tuple[str, str] | None:
         """If the current segment is a misspelled English word: (the misspelled word, the corrected segment text) (spelling hint: shown next to the cursor, adopted with Tab); None if there is none.
@@ -883,9 +893,69 @@ class Session:
 
     ZH_MAX_TYPED = 6  # Chinese completion: the word being typed starts at most this many syllables back
 
-    def chinese_hint(self) -> tuple[int, str, str, str, str, float] | None:
+    def zh_before(self) -> list[tuple[str, str, bool]]:
+        """The Chinese right before the composition, in the document: (character, syllable without tone, whether a word starts there),
+        at most ZH_MAX_TYPED. The sounds are those typed, if it was typed here; otherwise the dictionary's most frequent."""
+        if not self.adjacent:
+            return []
+        m = re.search(r"[一-鿿]+$", self.context_text[-12:])
+        if m is None:
+            return []
+        text, cells = m.group(), self.recent.cells[: self.recent.caret or 0][-12:]
+        key = (text, tuple((c.char, c.sound) for c in cells))
+        cached = getattr(self, "_zh_before", None)
+        if cached is None or cached[0] != key:
+            from .reverse import ReverseLookupError, sentence_to_words
+
+            try:
+                out = [(ch, base, i == 0) for w, syls in sentence_to_words(text, self.engine.dict) for i, (ch, (base, _)) in enumerate(zip(w, syls))]
+            except ReverseLookupError:
+                out = []
+            for k in range(1, min(len(out), len(cells)) + 1):
+                if cells[-k].char != out[-k][0]:
+                    break
+                if cells[-k].sound is not None:
+                    out[-k] = (out[-k][0], cells[-k].sound, out[-k][2])
+            self._zh_before = cached = (key, out[-self.ZH_MAX_TYPED :])
+        return cached[1]
+
+    def _guess_after(self, lex, bases: list[str], tones: list[int | None]) -> tuple[tuple | None, bool]:
+        """The word being typed may have started in the document (迫不 sent, now 及): ((the best guess, how many syllables of it are
+        there, reading typed, the word's characters) or None, whether the composition goes on with a word rather than starting one)."""
+        from .completion import AfterText, reading
+
+        ctx, model = self.zh_before(), self.user.completion
+        mine = self.user.words
+        words_of = lambda b: [(e.word, e.freq) for e in (*self.engine.dict.by_bases.get(b, ()), *mine.get(b, ()))]  # noqa: E731
+        best, goes_on = None, False
+        for i, (_, _, first) in enumerate(ctx):
+            there = ctx[i:]
+            if not first or len(there) + len(bases) > self.ZH_MAX_TYPED:
+                continue
+            before = "".join(c for c, _, _ in there)
+            typed = reading([b for _, b, _ in there] + bases)
+            after = AfterText(lex, (None,) * len(there) + tuple(tones), before, words_of, model.texts)
+            if after.mass(typed) <= 0:  # most starts: no word goes on from what is there
+                if not any(o and after.fits(o) for o in model.mine("zh:" + typed)):
+                    continue
+            else:
+                goes_on = goes_on or after.one_word(typed)
+            g = model.suggest_zh(after, typed)
+            if g is None or best is not None and g.score <= best[0].score:
+                continue
+            texts = [(w, f) for w, f in words_of(tuple(g.word.split())) if w.startswith(before)]
+            texts = texts or [(t, f) for t, f in model.texts.get(g.word, {}).items() if t.startswith(before)]
+            pair = lex.text_of(g.word)
+            texts = texts or ([(pair, 1.0)] if pair is not None and pair.startswith(before) else [])
+            if texts:
+                best = (g, len(there), typed, max(texts, key=lambda x: x[1])[0])
+        return best, goes_on
+
+    def chinese_hint(self) -> tuple[int, str, str, str, str, float, int] | None:
         """What the Chinese word at the end will be (completion.py, by reading): (keystroke where the word starts, its text now,
-        the whole word, the reading typed, the reading completed, P(right)), or None. The word starts at a segment boundary among the last
+        the whole word, the reading typed, the reading completed, P(right), 0), or None. A word that starts in the document, before the
+        composition: (0, what is composed, what it should be, the whole reading typed, the whole reading completed, P(right), how many
+        syllables are in the document). The word starts at a segment boundary among the last
         Chinese segments; of those starts the one saving most is taken. The text now may differ from the word (迫不 shown as 破布):
         then Tab changes it (the small window), otherwise it only adds (faint text)."""
         from .bopomofo import TONE_MARKS, parse_syllable
@@ -904,6 +974,15 @@ class Session:
         tail.reverse()
         lex, model = self.zh_lexicon(), self.user.completion
         best = None
+        joined = None  # a word that starts in the document
+        if tail and tail[0].start == 0 and self.adjacent:
+            syls = [r for s in tail for r in s.reading]
+            parsed = [parse_syllable(r) for r in syls]
+            if all(p is not None for p in parsed):
+                marks = [p[1] if r[-1:] in TONE_MARK_CHARS or r[:1] == "˙" else None for r, p in zip(syls, parsed)]  # type: ignore[index]
+                joined, goes_on = self._guess_after(lex, [p[0] for p in parsed], marks)  # type: ignore[index]
+                if goes_on:  # no word starts inside it (交通 sent, 大學 typed: not 大學生)
+                    tail = []
         for i in range(len(tail)):
             part = tail[i:]
             syls = [r for s in part for r in s.reading]
@@ -925,9 +1004,12 @@ class Session:
             g = model.suggest_chain(reading(b[0] for b in bases))  # type: ignore[index]
             if g is not None and (chain is None or g.score > chain.score):
                 chain = g
+        if joined is not None and all(x is None or joined[0].score >= x.score for x in (best and best[0], chain)):
+            g, n_there, typed, word = joined
+            return 0, self.text, word[n_there:], typed, g.word, g.p, n_there
         if chain is not None and (best is None or chain.score > best[0].score):
             word = model.text_of(chain.word) or self._zh_word(tuple(chain.word.split()), "") or lex.text_of(chain.word)
-            return None if word is None else (len(self.keys), "", word, "", chain.word, chain.p)
+            return None if word is None else (len(self.keys), "", word, "", chain.word, chain.p, 0)
         if best is None:
             return None
         g, part, typed = best
@@ -935,7 +1017,7 @@ class Session:
         word = self._zh_word(tuple(g.word.split()), shown) or model.text_of(g.word) or lex.text_of(g.word)
         if word is None:
             return None
-        return part[0].start, shown, word, typed, g.word, g.p
+        return part[0].start, shown, word, typed, g.word, g.p, 0
 
     def zh_lexicon(self):
         """The Chinese completion's word list: the dictionary's (Engine.zh_words) and the user's words (Lexicon.with_words), one
@@ -968,8 +1050,14 @@ class Session:
             return
         self.type(keys)
         end = len(self.keys)
-        self.constraints = [c for c in self.constraints if c.end <= start] + [Constraint(start, end, word)]
-        self.manual.add((start, end))
+        self.constraints = [c for c in self.constraints if c.end <= start]
+        units = [u for u in self.units() if u >= start]
+        if word not in self.engine.dict.word_freq and not (self.user is not None and self.user.has_word(word)) and len(units) == len(word) + 1:
+            # the end of a word that starts in the document (及待 of 迫不及待) is not a word: one character at a time, nothing new is learned
+            self.constraints += [Constraint(a, b, ch) for a, b, ch in zip(units, units[1:], word)]
+        else:
+            self.constraints.append(Constraint(start, end, word))
+            self.manual.add((start, end))
         self._changed()
 
     def _keys_of(self, text: str) -> str | None:

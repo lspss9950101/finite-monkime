@@ -156,7 +156,8 @@ class UserStore:
                 "schema": SCHEMA_VERSION,
                 "clock": m.clock,
                 "config": asdict(m.config),
-                "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in m.words.items() for e in es],
+                "words": [[list(b), e.word, list(e.tones), e.freq] for b, es in m.words.items() for e in es
+                          if e.word not in m.triggers],
                 "term_sources": {w: sorted(p) for w, p in m.term_sources.items()},
                 "term_owned": sorted(m.term_owned),
                 "grown": [[w, list(ps), list(bs)] for w, (ps, bs) in m.grown.items()],

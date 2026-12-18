@@ -31,7 +31,7 @@ from ..learning import UserModel
 from ..lm import BigramLM
 from ..session import Session
 from ..store import UserStore, open_user_model
-from . import winctx
+from . import phrases, winctx
 from .agents import AgentRegistry
 from .askrate import CONSENT
 from .althook import VK_F24, AltHook
@@ -326,6 +326,7 @@ class Server:
         """The settings that affect the engine (typo correction details); if unchanged, nothing is done."""
         s = self.settings
         self.shared.engine.set_typo_options(s.typo_off, s.fuzzy_off)
+        phrases.add_to_words(self.shared.engine, self.shared.user, s.phrases)
         self.shared.user.history_on = s.learn_history  # learning history (history.py)
         self.shared.user.spacing_mode = s.zh_en_space  # spaces at Chinese-English boundaries (spacing.py)
         self.shared.user.completion.hint_cost = float(s.hint_keys)  # what a wrong hint costs (completion.py)

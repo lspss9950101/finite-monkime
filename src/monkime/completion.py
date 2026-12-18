@@ -483,6 +483,56 @@ class _Toned(Lexicon):
         return self.mass(word) * self.total * (1.0 - self.unknown(typed)) / pr.total
 
 
+class AfterText(_Toned):
+    """Chinese: the list for a word whose first characters (`before`) are already in the document and the rest is being typed (迫不 was
+    sent, now 及): every reading counts only as far as its words have those characters there. `words_of`: syllables -> [(word,
+    frequency)]; `texts`: the characters the user typed for a reading of several segments (CompletionModel.texts)."""
+
+    def __init__(self, lex: Lexicon, tones: tuple[int | None, ...], before: str, words_of, texts: dict[str, dict[str, float]]):
+        super().__init__(lex, tones)
+        self.before, self.words_of, self.texts_typed = before, words_of, texts
+        self._shares: dict[str, float] = {}
+
+    def _share(self, r: str, offset: int) -> float:
+        """Of the uses of the reading r, starting at syllable `offset`: the share written with the characters that are there."""
+        want = self.before[offset:]
+        if not want:
+            return 1.0
+        key = f"{offset}|{r}"
+        s = self._shares.get(key)
+        if s is None:
+            fits = lambda w: all(a == b for a, b in zip(want, w))  # noqa: E731
+            entries = [(w, f + 0.5) for w, f in self.words_of(tuple(r.split()))]
+            if entries:
+                s = sum(f for w, f in entries if fits(w)) / sum(f for _, f in entries)
+            else:
+                text = self.base.text_of(r)
+                s = 1.0 if text is not None and fits(text) else 0.0
+            self._shares[key] = s
+        return s
+
+    def _weight(self, r: str, offset: int = 0) -> float:
+        share = self._share(r, offset)
+        if not share:
+            return 0.0
+        if all(t is None for t in self.typed_tones[offset:]):
+            return share * self.base.freq.get(r, 0.0)
+        return share * super()._weight(r, offset)
+
+    def _mass_at(self, word: str, offset: int) -> float:
+        if offset >= len(self.before) and all(t is None for t in self.typed_tones[offset:]):
+            return self.base.mass(word)
+        return super()._mass_at(word, offset)
+
+    def fits(self, r: str) -> bool:
+        """Can the outcome r be written with the characters that are there?"""
+        return self._share(r, 0) > 0 or any(t.startswith(self.before) for t in self.texts_typed.get(r, ()))
+
+    def one_word(self, typed: str) -> bool:
+        """Is what was typed likelier one word (or its start) than several?"""
+        return self.mass(typed) > self.multi(typed)
+
+
 @dataclass
 class Guess:
     word: str  # the completion (whole word), "" when nothing can be suggested
@@ -670,8 +720,10 @@ class CompletionModel:
         if z <= 0:
             return Guess("", 0.0, 1.0, 0.0)
         mine = self.mine(key_of(lang, typed))
-        n = sum(mine.values())
         here, w = self._here(key_of(lang, typed))
+        if isinstance(lex, AfterText):  # the first characters are there: outcomes written otherwise are out
+            mine, here = ({o: x for o, x in c.items() if o == STOP or lex.fits(o)} for c in (mine, here))
+        n = sum(mine.values())
         s_n = w * sum(here.values())
         # STOP: typed is meant as it is (the route u = typed covers it as a finished word, or the list does not have it)
         stop = (mine.get(STOP, 0.0) + K * (ch.own + ch.unknown) / z) / (n + K)
@@ -1015,13 +1067,14 @@ def zh_segments(segments) -> list[tuple[int, list[str] | None, str]]:
     return out
 
 
-def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], hints: Iterable[tuple[int, str, str]] = ()
-                  ) -> list[Callable[[], None]]:
+def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], hints: Iterable[tuple[int, str, str]] = (),
+                  before: Iterable[str] = ()) -> list[Callable[[], None]]:
     """After a commit (pime/service.py, and the evaluation the same way): what the Chinese completion learns. Returns the undos.
 
     segments: every segment committed, in order: (its first keystroke, its syllables without tones (None for one that is not
     Chinese), its text (optional)). hints: the completions shown and not taken, (first keystroke of the word, reading typed,
-    reading completed).
+    reading completed); the first keystroke is -n for a word that starts n syllables before the composition, in the text already in
+    the document (before: its last syllables).
     - from each Chinese segment: what was typed on from there, whole segments up to MAX_RUN syllables (or the one segment when it
       is longer): observe_run. STOP at its end when nothing Chinese came after it, or when it is one segment (a word ended)
     - after each such run: the run learned from where it ended (observe_chain), or STOP when nothing Chinese came after it
@@ -1053,7 +1106,8 @@ def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], h
         elif j in runs:
             undo.append(model.observe_chain(runs[i], runs[j]))
     for start, typed, completed in hints:
-        i = next((k for k, s in enumerate(segs) if s[0] == start), None)
+        i = next((k for k, s in enumerate(segs) if s[0] == max(start, 0)), None)
+        head = list(before)[start:] if start < 0 else []  # already in the document
         if not typed:  # a chain (nothing typed of it): what came after is learned by observe_chain above; how it was received here
             after = []
             for _, b, _ in segs[i:] if i is not None else ():
@@ -1065,7 +1119,7 @@ def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], h
         if i is None:
             continue  # what was typed from there was deleted
         n = units("zh", typed)
-        after: list[str] = []  # the Chinese typed from there on
+        after: list[str] = head  # the Chinese from there on
         outcome = None
         for _, b, _ in segs[i:]:
             if b is None:
@@ -1077,7 +1131,7 @@ def learn_chinese(model: CompletionModel, lex: Lexicon, segments: list[tuple], h
         undo.append(model.shown(completed, False, reading(after)))
         if right or outcome is None or reading(after[:n]) != typed:
             continue  # right (typed out by hand), or what was typed there changed
-        if not runs.get(i, "").startswith(typed):  # no run covers this key
+        if start < 0 or not runs.get(i, "").startswith(typed):  # no run covers this key
             undo.append(model.observe_outcome(lex, typed, outcome))
         if outcome == STOP:
             undo.append(model.observe_declined(lex, typed))

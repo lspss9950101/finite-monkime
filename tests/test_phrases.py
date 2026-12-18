@@ -176,3 +176,85 @@ def test_not_in_the_diagnostics_file(tmp_path):
     assert json.loads(files["settings.json"])["font_size"] == 14 and "3 left out" in files["settings.json"]
     path.write_text(path.read_text(encoding="utf-8")[:-4], encoding="utf-8")  # a broken file
     assert "secret" not in "".join(collect(tmp_path, tmp_path).values())
+
+
+def test_after_a_completion(engine):  # noqa: F811
+    """A word finished by Tab (a completion or a correction) is a trigger as if it had been typed."""
+    if not engine.en_words.words:
+        pytest.skip("no English word list")
+    st = Settings()
+    assert not apply(st, {"phrases": [{"trigger": "tomorrow", "text": MAIL}, {"trigger": "tomorrow;", "text": "x"}]})
+    svc = MonkimeService(Session(engine, UserModel()), settings=st, app_lookup=lambda: "t.exe")
+    type_keys(svc, "ji3 tomor")
+    _, r = tab(svc)
+    assert r["compositionString"].endswith("tomorrow") and r["spellHint"].startswith("tomorrow → someone")
+    _, r = tab(svc)
+    assert r["commitString"].startswith("我") and r["commitString"].endswith(MAIL) and "tomor" not in r["commitString"]
+    english(svc)
+    to_program(svc, "a tomor")
+    _, r = tab(svc)
+    assert r["replaceBeforeCaret"]["text"] == "tomorrow" and r["spellHint"].startswith("tomorrow → someone")
+    _, r = tab(svc)
+    assert r["replaceBeforeCaret"] == {"expect": "tomorrow", "text": MAIL}
+    assert not tab(svc)[0]
+
+
+def test_triggers_are_words(engine):  # noqa: F811
+    """email1 stays email1, a start of a trigger is completed, and it all goes with the setting (nothing is saved)."""
+    from monkime.pime.phrases import add_to_words
+
+    user = UserModel()
+    st = Settings()
+    rows = [{"trigger": t, "text": MAIL} for t in ("email1", ";addr", "homeaddr", "寶寶家址")]
+    assert not apply(st, {"phrases": rows})
+    svc = MonkimeService(Session(engine, user), settings=st, app_lookup=lambda: "t.exe")
+    before = type_keys(svc, "email1")["compositionString"]
+    svc.s.reset()
+    try:
+        add_to_words(engine, user, st.phrases)
+        assert before != "email1" and type_keys(svc, "email1")["compositionString"] == "email1"
+        svc.s.reset()
+        assert type_keys(svc, "ji3 homeaddr")["compositionString"].replace(" ", "") == "我homeaddr"
+        svc.s.reset()
+        assert type_keys(svc, "su3")["compositionString"] == "你"  # Chinese is converted as before
+        svc.s.reset()
+        type_keys(svc, "homead")  # completed, and then replaced: Tab, Tab
+        assert svc._en_hint[1] == "homeaddr"
+        tab(svc)
+        assert tab(svc)[1]["commitString"] == MAIL
+        from monkime.reverse import sentence_to_keys
+
+        type_keys(svc, sentence_to_keys("寶寶家址", engine.dict))
+        assert svc.s.text == "寶寶家址" and tab(svc)[1]["commitString"] == MAIL
+        assert "寶寶家址" not in repr(user.to_json()["words"]) and "homeaddr" not in repr(user.to_json()["en_words"])
+        add_to_words(engine, user, rows[:1])
+        assert not user.triggers and not user.has_word("寶寶家址") and engine.project_words == {"email1"}
+    finally:
+        add_to_words(engine, user, [])
+    assert not engine.project_words
+    assert type_keys(svc, "email1")["compositionString"] == before
+
+
+def test_triggers_through_the_server(engine, tmp_path):  # noqa: F811
+    """The setting is applied to the words, survives a replaced user model (import, restore), and is not saved or listed."""
+    from monkime.pime.server import Server, Shared
+    from monkime.store import UserStore
+
+    st = Settings()
+    assert not apply(st, {"phrases": [{"trigger": "寶寶家址", "text": MAIL}, {"trigger": "email1", "text": MAIL}]})
+    shared = Shared(engine, UserModel(), None)
+    server = Server(shared, settings=st)
+    try:
+        server.sync_engine()
+        assert shared.user.has_word("寶寶家址") and "email1" in engine.project_words
+        store = UserStore(tmp_path / "u.db")
+        store.save(shared.user)
+        assert not store.load().has_word("寶寶家址")
+        store.close()
+        shared.replace_user(UserModel())
+        server.sync_engine()
+        assert shared.user.has_word("寶寶家址") and "email1" in engine.project_words
+    finally:
+        st.phrases = []
+        server.sync_engine()
+    assert not shared.user.has_word("寶寶家址") and "email1" not in engine.project_words
