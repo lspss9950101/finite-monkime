@@ -74,7 +74,7 @@ WEIGHTS: dict[str, Weight] = {
     "user_punct_form": Weight("learn", "punct_scale", "user", "full/half-width habit"),
     "user_punct_bi": Weight("learn", "bi_scale", "user", "punctuation after this word"),
     # context: this conversion only
-    "join": Weight("engine", "join_weight", "context", "forms a word with the text next to the composition (value −saving)"),
+    "join": Weight("engine", "join_weight", "context", "forms a word with the text after the composition (value −saving)"),
     "en_join": Weight("engine", "en_join_weight", "context", "English letters that form a word with the letters next to the composition (value −saving)"),
     "avoid": Weight("engine", "avoid_cost", "context", "the text just deleted, typed again"),
     "rerank": Weight("rerank", "weight", "context", "−student LM log-probability given the text before (N-best only)"),
@@ -87,6 +87,7 @@ FIXED = {
     "user_gain": "−log P_user(w|prev)/P(w): Bayesian, prior_words / prior_after inside",
     "user_typo_habit": "−offset of a correction the user often makes (clipped to its cost)",
     "code": "code snippet / number pattern (costs in code.py, number.py; code_split, code_unknown_tail)",
+    "begun": "the rest of a word begun in the document: what the whole word costs more than the text there (Engine.joined)",
     "smart_punct": "smart punctuation adjustment (Engine._smart_punct)",
     "const": "constant offsets written into the code (e.g. a quoted 'word' costs literal − 0.5)",
     "forced": "cost of a segment fixed by a constraint that matched no edge",
@@ -360,11 +361,14 @@ def explain(
     text = ""
     p = prev
     head = None
+    begun = engine.joined(keys, before, scorer, prev) if before else {}
+    rivals = {end for end, _ in begun} if prev else set()
     for seg in cand.segments:
         # neighbours and avoid are already in seg.cost (Engine.convert replaces the segment): take them out to find the lattice's own cost
         own = seg.cost
+        whole = begun.get((seg.end, seg.text)) if seg.start == 0 and seg.kind == "zh" else None
         if seg.kind == "zh":
-            j = _join_gain(engine, seg, before if seg.start == 0 else "", after if seg.end == size else "", scorer)
+            j = _join_gain(engine, seg, after, scorer) if seg.end == size else 0.0
             if j:
                 out["join"] = out.get("join", 0.0) - j
                 own += cfg.join_weight * j
@@ -376,7 +380,14 @@ def explain(
         if seg.start not in forced and (seg.start, seg.text) in avoid:
             out["avoid"] = out.get("avoid", 0.0) + 1
             own -= cfg.avoid_cost
-        _add(out, segment_features(engine, keys, replace(seg, cost=own) if own != seg.cost else seg, scorer))
+        if whole is not None and abs(own - whole.cost) < 1e-9:
+            out["begun"] = out.get("begun", 0.0) + own
+        else:
+            if whole is None and seg.start == 0 and seg.kind == "zh" and seg.end in rivals and lm is not None:
+                r = lm.log_ratio(prev, seg.text, cfg.join_rival_floor, 0.0)
+                out["lm_bigram"] = out.get("lm_bigram", 0.0) - r
+                own += lm.config.weight * r
+            _add(out, segment_features(engine, keys, replace(seg, cost=own) if own != seg.cost else seg, scorer))
         if scorer is not None or lm is not None or seg.text in PUNCT_FINALS:
             if scorer is not None:
                 _add(out, scorer.adjust_parts(p, seg))
@@ -403,28 +414,10 @@ def _en_join_gain(engine: Engine, seg: Segment, before: str, after: str) -> floa
     return engine._en_join_gain(a, seg.text, b) if a or b else 0.0
 
 
-def _join_gain(engine: Engine, seg: Segment, before: str, after: str, scorer) -> float:
-    """What Engine._join_neighbours took off this segment, divided by join_weight."""
-    freq = engine.dict.word_freq
-    mine = {e.word: e.freq for es in getattr(scorer, "words", {}).values() for e in es} if scorer is not None else {}
-
-    def gain(a: str, b: str) -> float:
-        f = freq.get(a + b)
-        if f is None:
-            f = mine.get(a + b)
-        if f is None or a not in freq or b not in freq:
-            return 0.0
-        return max(0.0, engine.dict.cost(freq[a]) + engine.dict.cost(freq[b]) - engine.dict.cost(f))
-
-    g = 0.0
-    for side, text in (("before", before), ("after", after)):
-        if not text:
-            continue
-        parts = [text[-k:] if side == "before" else text[:k] for k in range(1, min(3, len(text)) + 1)]
-        parts = [q for q in parts if _HAN_ONLY.match(q)]
-        if parts:
-            g += max(gain(q, seg.text) if side == "before" else gain(seg.text, q) for q in parts)
-    return g
+def _join_gain(engine: Engine, seg: Segment, after: str, scorer) -> float:
+    """What Engine._join_neighbours took off the last segment for the text after it, divided by join_weight."""
+    parts = [q for q in (after[:k] for k in range(1, min(3, len(after)) + 1)) if _HAN_ONLY.match(q)]
+    return max((engine._join_gain(seg.text, q, scorer) for q in parts), default=0.0)
 
 
 def _repeats(segs: list[Segment], avoid) -> bool:

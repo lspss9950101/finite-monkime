@@ -83,6 +83,9 @@ class Scorer(Protocol):
 # Sentence-final punctuation and the particles that often come right before it (built-in prior; the user model learns personal collocations separately).
 # Punctuation only appears after a word, so putting the bonus on the punctuation segment amounts to "if ？ follows, look back and prefer 嗎"
 _HAN_ONLY = re.compile(r"^[一-鿿]+$")
+MAX_BEGUN = 4  # characters in the document that a word typed on may begin with
+FIXED = 8  # characters in the document decoded with what is typed (joined)
+_HAN_END = re.compile(r"[一-鿿]+$")
 _LETTERS_END = re.compile(r"[A-Za-z]{1,24}$")  # the English letters right before the composition (part of a word)
 _LETTERS_START = re.compile(r"^[A-Za-z]{1,24}")
 
@@ -121,7 +124,8 @@ def _one_edit(a: str, b: str) -> bool:
 class EngineConfig:
     toneless_penalty: float = 2.0  # penalty for each syllable typed without a tone (a value tuned by evaluation)
     raw_cost: float = 25.0  # cost of a raw keystroke edge
-    join_weight: float = 0.5  # a segment that forms a word with the text next to the composition area (see _join_neighbours)
+    join_weight: float = 0.5  # a last segment that forms a word with the text after the composition area (see _join_neighbours)
+    join_rival_floor: float = -4.0  # see _unlikely_after
     en_join_weight: float = 0.5  # the same for English letters typed into a word in the document (see _join_english)
     beam: int = 16  # how many paths to keep at each node (8 -> 16 with max_words_per_span, see there)
     # At most how many homophone words for the same keystrokes enter decoding. With 4 the right character was often never a candidate
@@ -224,6 +228,8 @@ class Engine:
         self.project_words: frozenset[str] = frozenset()  # user / project English words (lowercase; UserModel.en_words)
         self.triggers: frozenset[str] = frozenset()  # triggers of quick phrases in letters, digits and symbols (pime/phrases.py); also in project_words
         self._words_set: frozenset[str] = frozenset()  # project_words as given to set_project_words
+        self._by_first: dict[str, list[str]] | None = None  # first character -> dictionary words (_rests)
+        self._rests_memo: tuple | None = None
         self.core = None  # Rust version of the dictionary (monkime_core.Lexicon)
         if _core is not None:
             cost = dictionary.cost
@@ -744,13 +750,17 @@ class Engine:
         end: int | None = None,
         scorer: Scorer | None = None,
         prev: str | None = None,
+        before: str = "",
     ) -> list[Segment]:
         """Candidate list: candidates starting at start. If end is given, only those that exactly cover [start, end) are listed.
 
         Sorted first by length (longest first), then by cost (including the user model's adjustments), lowest first.
+        before: the text before the composition, as in convert: the rest of a word begun there comes first (joined).
         """
         syl = self.syllable_edges(keys)
         segs = list(self._words_from(keys, syl, start, None, scorer))
+        if before and start == 0:
+            segs += self.joined(keys, before, scorer, prev).values()
         segs += [s for s in self.english_edges(keys)[start]]
         segs += self.abbrev_edges(keys, cap=None, extra=scorer)[start]
         segs += self.code_edges(keys)[start]
@@ -1028,40 +1038,151 @@ class Engine:
         f = max((e.freq for e in self.dict.by_bases.get(bases, ()) if e.word == word), default=None)
         return self.dict.cost(f) if f is not None else self.composed_cost(word, bases)
 
-    def _join_neighbours(self, outs: list, before: str, after: str, scorer: Scorer | None) -> None:
-        """A word typed in two parts: the part already in the document plus this segment is a known word -> the segment costs
-        join_weight of what one word saves over two. Measured on cut sentences: docs/learning.md, 「接上前後文」."""
+    def _join_gain(self, a: str, b: str, scorer: Scorer | None = None) -> float:
+        """What a + b as one known word saves over a and b as words of their own (0: not all known)."""
+        freq, d = self.dict.word_freq, self.dict
+        f = freq.get(a + b)
+        if f is None:
+            f = next((e.freq for es in getattr(scorer, "words", {}).values() for e in es if e.word == a + b), None)
+        if f is None or a not in freq or b not in freq:
+            return 0.0
+        return max(0.0, d.cost(freq[a]) + d.cost(freq[b]) - d.cost(f))
+
+    def _rests(self, tail: str, scorer: Scorer | None) -> tuple[dict, set]:
+        """The words begun by the end of tail (1 to MAX_BEGUN characters): the sounds of the rest -> [(rest, its tones, how many
+        characters are there, -log P of the word)], and the beginnings of those sounds. Kept for the last tail: it is the same at
+        every key."""
+        key = (tail, id(scorer), getattr(scorer, "version", None))
+        if self._rests_memo is not None and self._rests_memo[0] == key:
+            return self._rests_memo[1]
+        if self._by_first is None:
+            self._by_first = defaultdict(list)
+            for w in self.dict.readings:
+                if len(w) > 1:
+                    self._by_first[w[0]].append(w)
+        best: dict[tuple, float] = {}
+        mine = getattr(scorer, "words", None) or {}
+        for k in range(1, min(MAX_BEGUN, len(tail)) + 1):
+            a = tail[-k:]
+            found = [(w, *r) for w in self._by_first.get(a[0], ()) if len(w) > k and w.startswith(a) for r in self.dict.readings[w]]
+            found += [(e.word, b, e.tones, e.freq) for b, es in mine.items() if len(b) > k for e in es if e.word.startswith(a)]
+            for w, bases, tones, f in found:
+                rest = (bases[k:], w[k:], tuple(tones[k:]), k)
+                best[rest] = min(best.get(rest, math.inf), self.dict.cost(f))
+        rests: dict[tuple, list] = defaultdict(list)
+        starts: set = set()
+        for (bases, text, tones, k), cost in best.items():
+            rests[bases].append((text, tones, k, cost))
+            starts.update(bases[:n] for n in range(1, len(bases) + 1))
+        self._rests_memo = (key, (rests, starts))
+        return rests, starts
+
+    def _adjusted(self, prev: str | None, seg: Segment, scorer: Scorer | None) -> float:
+        """What decoding adds to a segment after prev: the user's counts and the bigram."""
+        return (scorer.adjust(prev, seg) if scorer is not None else 0.0) + (self.lm.adjust(prev, seg) if self.lm is not None else 0.0)
+
+    def _decode_fixed(self, text: str, scorer: Scorer | None) -> list[dict[str | None, float]]:
+        """The characters in the document, as decoding sees them (the dictionary's words, the user's counts, the bigram), only that
+        the text is given: at each position, the last word -> the lowest cost up to there."""
+        freq, d = self.dict.word_freq, self.dict
+        at: list[dict[str | None, float]] = [{None: 0.0}] + [{} for _ in text]
+        for i in range(len(text)):
+            for j in range(i + 1, min(len(text), i + d.max_word_len) + 1):
+                w = text[i:j]
+                f = freq.get(w, 0 if j == i + 1 else None)
+                if f is None:
+                    continue
+                seg = Segment(i, j, w, "zh", (), d.cost(f))
+                cost = min(c + self._adjusted(p, seg, scorer) for p, c in at[i].items()) + seg.cost
+                at[j][w] = min(at[j].get(w, math.inf), cost)
+        return at
+
+    def joined(self, keys: str, before: str, scorer: Scorer | None = None, prev: str | None = None) -> dict[tuple[int, str], Segment]:
+        """Words typed in two parts: the end of before is in the document, the keys spell the rest (有 + 事, 迫不 + 及待). What the
+        document has is fixed text decoded together with the keys: (end, rest) -> the segment, at what the whole word costs more
+        than the document's own best reading, so typed in two parts a word costs what it costs typed at once."""
+        m = _HAN_END.search(before[-FIXED:])
+        out: dict[tuple[int, str], Segment] = {}
+        if m is None:
+            return out
+        rests, starts = self._rests(m.group()[-MAX_BEGUN:], scorer)
+        if not rests:
+            return out
+        syl, cfg = self.syllable_edges(keys), self.config
+        at: list[dict[str | None, float]] | None = None
+        stack: list[tuple[int, tuple]] = [(0, ())]
+        while stack:
+            pos, path = stack.pop()
+            for edge in syl[pos] if pos < len(keys) else ():
+                if edge[4] is not None:
+                    continue
+                new = (*path, edge)
+                bases = tuple(e[1] for e in new)
+                if bases not in starts:
+                    continue
+                stack.append((edge[0], new))
+                for rest, tones, k, cost in rests.get(bases, ()):
+                    if any(e[2] is not None and t and e[2] != t for e, t in zip(new, tones)):
+                        continue
+                    text = m.group()
+                    if at is None:
+                        at = self._decode_fixed(text, scorer)
+                    word = Segment(0, edge[0], text[-k:] + rest, "zh", (), cost)
+                    cost += min(c + self._adjusted(p, word, scorer) for p, c in at[-1 - k].items()) - min(at[-1].values())
+                    cost += sum(e[3] + cfg.toneless_penalty * (e[2] is None) for e in new)
+                    seg = Segment(0, edge[0], rest, "zh", tuple(format_syllable(e[1], e[2]) for e in new), 0.0)
+                    seg = replace(seg, cost=cost - self._adjusted(prev, seg, scorer))  # (decoding adds it: the rest is no word after prev)
+                    old = out.get((edge[0], rest))
+                    if old is None or seg.cost < old.cost:
+                        out[edge[0], rest] = seg
+        return out
+
+    def _join_neighbours(self, outs: list, keys: str, before: str, after: str, scorer: Scorer | None, prev: str | None = None,
+                         free: bool = True) -> None:
+        """Words typed in two parts. With the text before: joined(). free: the first segment is not fixed, so rests the lattice left
+        out (too many homophones more common than 樂 in 音樂, or no word of their own: 及待) are added. With the text after: the last
+        segment costs join_weight of what one word saves over two. Measured: docs/learning.md, 「接上前後文」."""
         if not before and not after:
             return
-        freq = self.dict.word_freq
-        mine = {e.word: e.freq for es in getattr(scorer, "words", {}).values() for e in es}
-
-        def gain(a: str, b: str) -> float:
-            f = freq.get(a + b)
-            if f is None:
-                f = mine.get(a + b)
-            if f is None or a not in freq or b not in freq:
-                return 0.0
-            return max(0.0, self.dict.cost(freq[a]) + self.dict.cost(freq[b]) - self.dict.cost(f))
-
         size = len(outs)
-        for side, text in (("before", before), ("after", after)):
-            if not text:
-                continue
-            parts = [text[-k:] if side == "before" else text[:k] for k in range(1, min(3, len(text)) + 1)]
-            parts = [p for p in parts if _HAN_ONLY.match(p)]
-            memo: dict[str, float] = {}
-            for pos in range(1 if side == "before" else size):
-                for i, s in enumerate(outs[pos] or ()) if parts else ():
-                    if s.kind != "zh" or (side == "after" and s.end != size):
-                        continue
-                    if s.text not in memo:
-                        memo[s.text] = max(gain(p, s.text) if side == "before" else gain(s.text, p) for p in parts)
-                    if memo[s.text]:
-                        if not isinstance(outs[pos], list):
-                            outs[pos] = list(outs[pos])
-                        outs[pos][i] = replace(s, cost=s.cost - self.config.join_weight * memo[s.text])
+        found = self.joined(keys, before, scorer, prev) if before and outs[0] is not None else {}
+        if found:
+            rivals = {end for end, _ in found} if prev else ()
+            have, new = set(), []
+            for s in outs[0]:
+                whole = found.get((s.end, s.text)) if s.kind == "zh" else None
+                if whole is not None:
+                    have.add((s.end, s.text))
+                    if whole.cost < s.cost:
+                        s = replace(s, cost=whole.cost, typo=(), typo_cost=0.0)
+                elif s.kind == "zh" and s.end in rivals:
+                    s = replace(s, cost=s.cost + self._unlikely_after(prev, s.text))
+                new.append(s)
+            if free:
+                new += [s for k, s in found.items() if k not in have and (s.end == size or outs[s.end] is not None)]
+            outs[0] = new
+        parts = [after[:k] for k in range(1, min(3, len(after)) + 1)]
+        parts = [p for p in parts if _HAN_ONLY.match(p)]
+        memo: dict[str, float] = {}
+        for pos in range(size) if parts else ():
+            for i, s in enumerate(outs[pos] or ()):
+                if s.kind != "zh" or s.end != size:
+                    continue
+                if s.text not in memo:
+                    memo[s.text] = max(self._join_gain(s.text, p, scorer) for p in parts)
+                if memo[s.text]:
+                    if not isinstance(outs[pos], list):
+                        outs[pos] = list(outs[pos])
+                    outs[pos][i] = replace(s, cost=s.cost - self.config.join_weight * memo[s.text])
         self._join_english(outs, before, after)
+
+    def _unlikely_after(self, prev: str, word: str) -> float:
+        """What a first segment that forms no word with the text before costs more, when another reading of its keys does (有 + 是
+        against 有事): how much rarer it is after prev than in general. Without such a rival rare pairs cost nothing (LMConfig.floor)."""
+        lm = self.lm
+        if lm is None:
+            return 0.0
+        return -lm.config.weight * lm.log_ratio(prev, word, self.config.join_rival_floor, 0.0)
 
     def _join_english(self, outs: list, before: str, after: str) -> None:
         """An English word typed in parts (#12): the letters right before the composition (appl) plus an English segment at its start
@@ -1157,6 +1278,8 @@ class Engine:
                     # Single-character corrections (only shown in the candidate list): if picked, or the segment is changed to just its length
                     fixes = self.single_typo_candidates(keys, c.start, c.end, limit=50)
                     out += [s for s in fixes if c.text is None or s.text == c.text][: 1 if c.text is None else None]
+                if not out and c.text is not None and pos == 0 and before:  # the rest of a word begun in the document (及待)
+                    out = [s for k, s in self.joined(keys, before, scorer, prev).items() if k == (c.end, c.text)]
                 if not out and c.text is not None:
                     kind = (
                         "sym" if c.text in self.symbols.all_symbols
@@ -1173,7 +1296,7 @@ class Engine:
                        and not any(s.start < p < s.end for p in cuts)]
             outs[pos] = out
 
-        self._join_neighbours(outs, before, after, scorer)
+        self._join_neighbours(outs, keys, before, after, scorer, prev, 0 not in forced and not cuts)
         for pos in {p for p, _ in avoid if p < size}:  # already here, so that other results get into the beam
             if pos not in forced and outs[pos]:
                 outs[pos] = [replace(s, cost=s.cost + self.config.avoid_cost) if (pos, s.text) in avoid else s for s in outs[pos]]  # type: ignore[union-attr]
