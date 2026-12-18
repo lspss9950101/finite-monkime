@@ -123,6 +123,7 @@ class Session:
     after_text: str = ""  # a few characters of the document right after the composition area (only if the program tells)
     adjacent: bool = False  # context_text directly precedes the insertion point (no key that moves the caret since the last commit)
     here: int = 64  # how many characters at the end of context_text are known to be one piece of text (the caret may have moved in between)
+    _toned_en: tuple[str, int] | None = None  # the last tone key was typed when the keys before it ended in an English word: they, its start
     last_commit: Committed | None = None
     recent: Recent = field(default_factory=Recent)  # follows deletions in the document after a commit
     looked: set[tuple[int, int]] = field(default_factory=set)  # ranges whose candidate list was opened
@@ -275,6 +276,9 @@ class Session:
         if not self.keys:
             self.recent.cut_selection()  # typing replaces what is selected in the document
         at = self.caret_pos()
+        if key in KEY_TO_TONE and self.caret is None and self._best is not None and self._best.segments:
+            seg = self._best.segments[-1]
+            self._toned_en = (self.keys, seg.start) if seg.kind == "en" else None
         self.keys = self.keys[:at] + key + self.keys[at:]
         self._shift(at, at, len(key))
         self._set_caret(at + len(key))
@@ -300,6 +304,7 @@ class Session:
 
     def backspace(self) -> None:
         """At the end: delete the previous character. A syllable whose tone has been typed is deleted whole (like ordinary Bopomofo); a syllable still being typed (no tone key yet) is deleted keystroke by keystroke.
+        A tone key that did not end a syllable (envi3: it turned English into Bopomofo; s3: ㄋˇ is none) is deleted alone, so what was there comes back.
         In the middle of a sentence: with the insertion point at a word boundary (where the arrow keys stop), delete the previous word; with Ctrl+arrow stopped in the middle of a word, delete one character."""
         if not self.keys:
             return
@@ -309,7 +314,7 @@ class Session:
         at = self.caret_pos()
         if at == 0:
             return
-        if self.caret is None and self.keys[at - 1] not in KEY_TO_TONE:
+        if self.caret is None and (self.keys[at - 1] not in KEY_TO_TONE or self._stray_tone(at)):
             start = at - 1  # a half-typed syllable or English: one keystroke
         else:
             bounds = self._word_bounds()
@@ -322,6 +327,14 @@ class Session:
             else:
                 self._rep.mid_deletes += 1
         self._delete(start, at)
+
+    def _stray_tone(self, at: int) -> bool:
+        """The tone key before at was not the end of a syllable typed on purpose."""
+        start = max(u for u in self.units() if u < at)
+        if self._toned_en is not None and self._toned_en[0] == self.keys[: at - 1] and self._toned_en[1] < start:
+            return True  # in the middle of an English word (a whole syllable that happens to look like one, sup4, is a syllable)
+        base = KEY_TO_SYMBOL.get(self.keys[start]) if at - start == 2 else None
+        return base is not None and base not in self.engine.dict.syllables
 
     def delete_forward(self) -> None:
         """Delete: delete the word after the insertion point (in the middle of a word, delete one character)."""

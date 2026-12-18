@@ -136,6 +136,7 @@ class MonkimeService:
         # English mode as a composition of its own (ghostHint; the DLL uses spellHint instead in terminals). Otherwise the small window
         self.ghost = False
         self._ghost: str | None = None  # composing: the completion drawn after the composition
+        self._ghost_cleared = False  # Shift or Ctrl alone was pressed: the DLL cleared the faint text; shown again at its release
         self._ghost_en = ""  # English mode: the ghostHint sent
         self._en_hint: tuple[str, str, bool] | None = None  # the English hint shown: (word typed, what it becomes, a correction)
         # the Chinese completion shown (Session.chinese_hint): (start keystroke, text now, whole word, reading typed, reading completed)
@@ -398,7 +399,9 @@ class MonkimeService:
         km = self.keymap
         if ev.key_code in (VK_SHIFT, VK_CONTROL):
             self._shift_tap = self._is_tap_down(ev)
+            self._ghost_cleared = bool(self._ghost_en) and not self.composing
             return False
+        self._ghost_cleared = False
         if self._answer_held is not None:
             if ev.key_code == self._answer_held:  # auto-repeat of the answer key: the question is gone, but the key must not reach the program
                 return True
@@ -470,8 +473,7 @@ class MonkimeService:
         word = _last_word(self._typed)
         if not sp.unsure and (word == sp.word or not self._typed):
             return
-        sp.unsure, sp.word = False, word
-        sp.resumed = bool(word) and sp.finished is not None and sp.finished[0].lower() == word.lower()
+        sp.resume(word)
         self._watch.word = re.search(r"[^ .,;:!?)\"]*$", self._typed).group()  # type: ignore[union-attr]
 
     def _program_shows(self, text: str) -> None:
@@ -525,6 +527,10 @@ class MonkimeService:
         if self._english_word(ev):  # Tab takes a completion or a correction (on_key_down: _typed_replaced)
             return True
         self._track(ev)
+        if ev.key_code == VK_BACK and not self.spell.word and not self.spell.unsure and _last_word(self._typed):
+            self._before = None  # (from before this key)
+            self._resume()  # the space after a word was deleted: its hint is back
+            self._spell_hint()
         if ev.key_code in _CARET_KEYS or busy and (ev.ctrl or ev.alt):
             self._unsure(True)
         self._offer_phrase()
@@ -581,7 +587,7 @@ class MonkimeService:
         text = self.spell.hint_update()
         if self.ghost:
             ghost = self.spell.ghost_text()
-            if text is not None or ghost != self._ghost_en:  # sent together: the DLL picks one (spellHint in terminals)
+            if text is not None or ghost or self._ghost_en:  # sent together: the DLL picks one (spellHint in terminals); again at every key, because it clears the faint text at every key
                 self._ghost_en = self._reply["ghostHint"] = ghost
                 self._reply["spellHint"] = self.spell.shown
         elif text is not None:
@@ -817,6 +823,9 @@ class MonkimeService:
             return True
         if ev.key_code == self.cfg.pick_key and self.s.picking:
             return True  # eat the Alt release, so the menu bar of the launched program does not open
+        if ev.key_code in (VK_SHIFT, VK_CONTROL) and self._ghost_cleared and self._ghost_en:
+            self._ghost_cleared = False
+            self._reply["ghostHint"], self._reply["spellHint"] = self._ghost_en, self.spell.shown
         return False
 
     def on_key_up(self, ev: KeyEvent) -> bool:
