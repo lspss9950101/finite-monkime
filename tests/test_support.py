@@ -159,6 +159,33 @@ def test_runtime_data_is_packaged():
         assert p.relative_to(ROOT).as_posix() in DATA_FILES
 
 
+def test_installer_checks_the_generated_data(tmp_path, monkeypatch):
+    """Missing or other versions of the files that are not in git stop the build, and every such file the program reads is listed."""
+    import hashlib
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_installer as B
+
+    from monkime import completion, dictionary, english
+
+    read = (completion.DEFAULT_COUNTS, completion.DEFAULT_PAIRS, dictionary.DEFAULT_CHAR_FREQ, english.DEFAULT_FILES[0])
+    assert {p.relative_to(ROOT).as_posix() for p in read} == set(B.generated())
+    for rel in [*B.DATA_FILES, *B.generated()]:
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x", encoding="utf-8") if p.suffix else p.mkdir(exist_ok=True)
+    good = hashlib.sha256(b"x").hexdigest()
+    (tmp_path / "h").write_text("".join(f"{good}  {rel}\n" for rel in B.generated()), encoding="utf-8")
+    monkeypatch.setattr(B, "HASHES", tmp_path / "h")
+    assert B.data_problems(tmp_path) == []
+    (tmp_path / "data/english/words.tsv").unlink()
+    (tmp_path / "data/chinese/bigram.tsv").write_text("old", encoding="utf-8")
+    problems = B.data_problems(tmp_path)
+    assert len(problems) == 2 and "another version: data/chinese/bigram.tsv" in problems[0] + problems[1]
+    assert any(p.startswith("missing: data/english/words.tsv") for p in problems)
+
+
 def test_project_terms_stay_inside_the_project(tmp_path):
     import subprocess
 

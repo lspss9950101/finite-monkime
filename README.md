@@ -90,7 +90,7 @@
 
 ## 安裝
 
-下載 `finite-monkime-setup-0.1.0-alpha.exe` 執行，裝好後按 Win＋空白鍵切到「有限猴子輸入法」。
+下載最新的 `finite-monkime-setup-<版本>.exe` 執行，裝好後按 Win＋空白鍵切到「有限猴子輸入法」。
 需要的東西都在安裝檔裡。支援 Windows 10／11 x64（不支援 ARM64）。
 
 - 已經裝了官方 PIME：兩者不能並存，安裝時會先問，同意才移除
@@ -220,6 +220,7 @@ uv run pytest                                        # 單元測試
 ```
 
 建置安裝檔：`uv run python scripts/build_installer.py`（另外需要 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 與下方「資料來源」產生的檔案），輸出在 `build/installer/`。
+開始前會先檢查：不在版控的資料檔缺了、或和 `data/generated.sha256` 記的版本不同就停下來。重新產生資料後用 `--write-hashes` 更新這份清單，一起 commit。
 
 ## 授權
 

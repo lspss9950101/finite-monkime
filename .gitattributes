@@ -1,2 +1,3 @@
 frontend/pime/patches/*.patch -text
 frontend/pime/upstream/*.patch -text
+data/generated.sha256 text eol=lf
