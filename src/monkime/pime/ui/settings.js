@@ -26,9 +26,24 @@ function setConn() {
   $("#conn-text").textContent = S.online ? "輸入法連線中" : "輸入法沒在跑：只能改設定";
   $("#conn").title = S.info || "";
 }
-function go(page) {
-  document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + page));
-  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.page === page));
+// Pages with tabs; go() takes a tab's name too (the start menu and earlier shortcuts use those)
+const TABS = {mydata: ["words", "history", "stats", "data"], about: ["update", "diag"]};
+const PAGE_NAMES = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "快捷輸入": "phrases", "中英模式": "modes", "Agent": "agent",
+  "我的資料": "mydata", "我的詞": "words", "學習紀錄": "history", "打字狀況": "stats", "資料": "data", "更新與診斷": "about", "更新": "update", "診斷": "diag"};
+const lastTab = {};
+function place(name) {  // [page, tab]
+  const parent = Object.keys(TABS).find(p => TABS[p].includes(name));
+  if (parent) return [parent, lastTab[parent] = name];
+  return [name, TABS[name] ? lastTab[name] || TABS[name][0] : null];
+}
+function go(name) {
+  const [shown, tab] = place(name), page = tab || shown;
+  document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + shown));
+  if (tab) {
+    TABS[shown].forEach(t => $("#tab-" + t).classList.toggle("on", t === tab));
+    document.querySelectorAll(`#page-${shown} .tabs button`).forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  }
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.page === shown));
   if (page === "keys") renderKeys();
   if (page !== "keys") recording = null;
   if (page === "agent") loadProjects();
@@ -48,6 +63,7 @@ let pending = {}, saveTimer = 0;
 function setValue(key, value) {
   S.values[key] = value === null ? S.defaults[key] : value;
   pending[key] = value;
+  if (CHOICE_KEYS.has(key)) renderChoices();
   clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400);
   if (["accent_color", "theme", "style", "font", "font_size", "sel_keys"].includes(key)) refreshStyle();
 }
@@ -314,6 +330,34 @@ function renderSymbolCats() {
     `<button class="cat" data-cat="${k}" aria-pressed="${!off.has(k)}"><b>${esc(name)}</b><small>${esc(ex)}</small></button>`).join("");
 }
 
+// ---- One choice for several settings (the details under it are the settings themselves) ----
+const HINTS_ON = {spell_tab: true, complete_en: true, complete_zh: true};
+const CHOICES = {
+  hints: {off: () => ({spell_tab: false, complete_en: false, complete_zh: false}),
+    few: () => ({...HINTS_ON, hint_keys: 4}), normal: () => ({...HINTS_ON, hint_keys: 2}), many: () => ({...HINTS_ON, hint_keys: 1})},
+  words: {both: () => ({learn_en_words: true, ask_words: true}), auto: () => ({learn_en_words: true, ask_words: false}),
+    ask: () => ({learn_en_words: false, ask_words: true}), none: () => ({learn_en_words: false, ask_words: false})},
+  typo: {all: () => ({typo_off: []}), fuzzy: () => ({typo_off: S.typoKinds.map(k => k[0]).filter(k => k !== "fuzzy")}),
+    off: () => ({typo_off: S.typoKinds.map(k => k[0])})},
+};
+const CHOICE_KEYS = new Set(["spell_tab", "complete_en", "complete_zh", "hint_keys", "learn_en_words", "ask_words", "typo_off"]);
+const sameValue = (a, b) => Array.isArray(a) ? a.length === (b || []).length && a.every(x => b.includes(x)) : a === b;
+/** The option the settings match now; null: the details were set another way ("自訂"). */
+function choiceOf(id) {
+  return Object.keys(CHOICES[id]).find(v => Object.entries(CHOICES[id][v]()).every(([k, x]) => sameValue(x, S.values[k]))) ?? null;
+}
+function renderChoices() {
+  for (const id of Object.keys(CHOICES)) {
+    const now = choiceOf(id);
+    document.querySelectorAll(`#choice-${id} button`).forEach(b => b.classList.toggle("on", b.dataset.v === now));
+    $(`#choice-${id} em`).hidden = now !== null;
+  }
+}
+function choose(id, v) {
+  for (const [k, x] of Object.entries(CHOICES[id][v]())) setValue(k, x);
+  fillForm();
+}
+
 // ---- Typo correction details ----
 function renderTypoSwitches() {
   const off = new Set(S.values.typo_off || []), foff = new Set(S.values.fuzzy_off || []);
@@ -350,7 +394,7 @@ const SETUP = [
    opts: [["yes", "會", "讓 agent 加入專案用詞"], ["no", "不會", "不讓 agent 連到輸入法"]]},
 ];
 const setupQs = () => SETUP.filter(q => !q.when || q.when(setupAns));
-const SETUP_NAMES = {mcp_enabled: "允許 agent 呼叫輸入法", default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "小視窗提示、Tab 直接替換",
+const SETUP_NAMES = {mcp_enabled: "允許 agent 呼叫輸入法", default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "拼字與符號提示",
   fuzzy_off: "關掉的模糊音", sel_keys: "選字鍵", zh_en_space: "中英之間的空格", symbols: "選字清單列出符號", symbol_off: "關掉的符號類別",
   typing_log: "記錄打字狀況", ask_rating: "出問題時問我感覺"};
 let setupStep = 0, setupAns = {};
@@ -633,7 +677,7 @@ async function loadUpdate() {
   $("#update-actions").hidden = !u.latest;
   $("#update-install").disabled = !u.ready;
   $("#update-check").disabled = u.busy;
-  $("#nav-update").textContent = u.ready ? "新" : "";
+  $("#nav-update").textContent = $("#tab-new").textContent = u.ready ? "新" : "";
   if (u.busy) updatePoll = setTimeout(loadUpdate, 1500);
 }
 function renderUpdateSettings() {
@@ -651,69 +695,54 @@ const DACHEN = [
 const ZHU = Object.fromEntries(DACHEN.flat());
 // JSON between the markers: tests/test_tutorial.py types every lesson into the real input method.
 // seq: keys to press; "選字鍵" = the number in front of `pick` (it depends on what was learned, so it is not fixed). again: typed twice, the second text differs.
-// tip: shown when the lesson is done
+// goal: what has to be done to pass; target: what check() looks for in the box. tip: shown when the lesson is done
 const LESSONS = /*lessons*/[
   {"id": "first", "glyph": "我", "name": "第一個詞", "target": "我們", "seq": ["j", "i", "3", "a", "p", "Enter"],
+   "goal": "打出「我們」，按 Enter 送出",
    "text": "照著亮起來的鍵打「ㄨㄛˇ ㄇㄣ」，打完按 Enter 送出。",
    "tip": "不用選字，它會自己組成詞。"},
   {"id": "mixed", "glyph": "開", "name": "中英混打", "target": "開meeting", "seq": ["d", "9", "m", "e", "e", "t", "i", "n", "g", "Enter"],
+   "goal": "不切換模式，打出「開meeting」並送出",
    "text": "英文直接接著打，不用切換模式。前面的字會跟著後面打的內容自己改對。",
    "tip": "檔名、路徑和網址也可以這樣直接打。"},
   {"id": "tone", "glyph": "你", "name": "省略聲調", "target": "你好", "seq": ["s", "u", "c", "l", "Enter"],
+   "goal": "不打聲調，打出「你好」並送出",
    "text": "聲調可以不打。只打 ㄋㄧ ㄏㄠ，照樣轉成「你好」。",
    "tip": "打聲調會更準，轉錯時再補也可以。"},
-  {"id": "initials", "glyph": "今", "name": "只打聲母", "target": "今天", "seq": ["r", "w", "Enter"],
-   "text": "常用的詞可以只打每個字的第一個注音。打 ㄐ ㄊ 就是「今天」。",
-   "tip": "越常用的詞越容易猜中。"},
-  {"id": "typo", "glyph": "錯", "name": "打錯沒關係", "target": "我們", "seq": ["j", "i", "3", "a", ";", "p", "Enter"],
-   "text": "這次「們」的 ㄇ 和 ㄣ 中間多按了一個 ㄤ。照打就好，輸入法會自己校正。",
-   "tip": "按到隔壁鍵、漏按、順序顛倒也會試著校正。"},
   {"id": "pick", "glyph": "事", "name": "自己選字", "target": "事", "pick": "事", "seq": ["g", "4", "↓", "選字鍵", "Enter"],
+   "goal": "從候選清單選「事」，送出",
    "text": "ㄕˋ 有很多同音字。按 ↓ 打開候選，找到「事」，按它前面的數字。",
    "tip": "平常選過的字會記住，下次排前面。"},
   {"id": "fix", "glyph": "妳", "name": "回頭改字", "target": "妳好我們", "pick": "妳好", "seq": ["s", "u", "3", "c", "l", "3", "j", "i", "3", "a", "p", "←", "↓", "選字鍵", "Enter"],
+   "goal": "先打「你好我們」，不要刪掉，把前面改成「妳好」，送出「妳好我們」",
    "text": "打完「你好我們」才想到要「妳好」。按 ← 回到「你好」後面，按 ↓ 打開候選，再選「妳好」。",
    "tip": "← → 一次移動一個詞，加 Ctrl 一次一個字。"},
-  {"id": "retype", "glyph": "啊", "name": "刪掉重打", "target": "你好啊", "seq": ["s", "u", "3", "c", "l", "3", "a", "8", "7", "Backspace", "8", "7", "Enter"],
-   "text": "打完「你好嗎」想改成「你好啊」。按退格刪掉最後的字，再打 ㄚ˙。",
-   "tip": "打完聲調的字一次刪一個；還沒打聲調時，一次刪一個注音。"},
-  {"id": "midword", "glyph": "們", "name": "句中換詞", "target": "你們今天", "seq": ["j", "i", "3", "a", "p", "r", "u", "p", "w", "u", "0", " ", "←", "Backspace", "s", "u", "3", "a", "p", "Enter"],
-   "text": "打完「我們今天」想改成「你們今天」。按 ← 回到「我們」後面，退格刪掉整個「我們」，再打 ㄋㄧˇ ㄇㄣ。",
-   "tip": "在句子中間，退格和 Delete 一次刪一個詞。"},
   {"id": "range", "glyph": "有", "name": "自己選範圍", "target": "有事", "pick": "有事", "seq": ["u", ".", "3", "g", "4", "Shift＋←", "Shift＋←", "↓", "選字鍵", "Enter"],
+   "goal": "先打出「有是」，用 Shift＋← 選起來改成「有事」，送出",
    "text": "打 ㄧㄡˇ ㄕˋ 會變成「有是」，因為它被當成兩個詞。按兩次 Shift＋← 把兩個字一起選起來，再按 ↓ 選「有事」。",
    "tip": "斷詞斷錯時都可以這樣改；Shift＋→ 往右選。"},
   {"id": "after", "glyph": "她", "name": "送出後才改", "target": "另一個ㄊㄚ", "again": ["他", "她", "它", "牠", "祂"], "seq": ["w", "8", " ", "Enter", "Backspace", "w", "8", " ", "Enter"],
+   "goal": "送出一個 ㄊㄚ，用退格刪掉再打一次，第二次送出的字要和第一次不同",
    "text": "打 ㄊㄚ 送出後，才發現不是要這個字？用退格刪掉，再打一次同樣的音，它會換一個字給你。",
    "tip": "平常這樣改，它也會知道剛才選錯了。"},
-  {"id": "split", "glyph": "事", "name": "分兩次打", "target": "同事", "seq": ["w", "j", "/", "6", "Enter", "g", "4", "Enter"],
-   "text": "先打「同」送出，再打 ㄕˋ。它會看前面已經送出的字，所以出來的是「事」，不是「是」。",
-   "tip": "常常分兩次打的詞，也會記成一個詞。"},
-  {"id": "hold", "glyph": "Alt", "name": "按住 Alt 選字", "target": "事", "pick": "事", "seq": ["g", "4", "按住 Alt", "選字鍵", "放開 Alt", "Enter"],
-   "text": "打 ㄕˋ，按住 Alt 打開候選，按「事」前面的數字，再放開 Alt。",
-   "tip": "按住時也可以用方向鍵挑，放開就選定。直接放開就是不改。"},
-  {"id": "symbol", "glyph": "→", "name": "打出符號", "target": "→", "pick": "→", "seq": ["r", "u", "0", "4", "w", ".", "6", "↓", "選字鍵", "Enter"],
-   "text": "打符號的名字就找得到符號。打「箭頭」，按 ↓ 打開候選，選「→」。",
-   "tip": "表情符號也可以，例如「讚」。同一個選過兩次後，打到名稱旁邊就會提示，按 Tab 直接換。"},
-  {"id": "spell", "glyph": "the", "name": "Tab 修正拼字", "target": "the", "seq": ["t", "e", "h", "Tab", "Enter"],
-   "text": "英文拼錯時，旁邊會出現修正。打 teh，再按 Tab 換成 the。",
-   "tip": "單字打到一半，出現提示時也是按 Tab 補完。"},
   {"id": "complete", "glyph": "env", "name": "Tab 補完", "target": "environment", "seq": ["e", "n", "v", "i", "r", "o", "n", "Tab", "Enter"],
+   "goal": "只打到 environ，按 Tab 補成「environment」，送出",
    "text": "長的字不用打完。打 environ，後面出現淡色的 ment 時，按 Tab 補完。",
-   "tip": "中文的詞也會補。不要的話不用理它，繼續打就好。"},
-  {"id": "phrase", "glyph": "速", "name": "快捷輸入", "target": "台北市中正區練習路一號", "seq": ["a", "d", "d", "r", ";", "Tab", "Enter"],
-   "text": "常打的地址或 Email 可以用短短的觸發詞代替。這裡先準備好一個：打 addr;，再按 Tab。",
-   "tip": "到「快捷輸入」頁加入你自己的。"},
+   "tip": "中文的詞也會補。英文拼錯（例如 teh）時，提示的是修正，一樣按 Tab。不要的話不用理它，繼續打就好。"},
   {"id": "raw", "glyph": "原", "name": "Tab 換回原文", "target": "5j/", "seq": ["5", "j", "/", "Tab", "Enter"],
+   "goal": "打出「中」之後按 Tab 換回「5j/」，送出",
    "text": "想打「5j/」卻被轉成「中」？旁邊沒有提示時，按 Tab 會換回原本按的鍵。",
    "tip": "再按一次 Tab 可以換成注音符號。"},
-  {"id": "dots", "glyph": "..", "name": "連續標點", "target": "a..b", "seq": ["a", ".", ".", "b", "Tab", "Enter"],
-   "text": "連打的標點算一個詞。夾在字母中間、被轉成中文時，旁邊會提示原本的樣子，按 Tab 就換回來。",
-   "tip": "../src、./run.sh、main..dev 不用按 Tab，直接打就對。"},
-  {"id": "ellipsis", "glyph": "……", "name": "刪節號", "target": "……", "pick": "……", "seq": [".", ".", ".", "↓", "選字鍵", "Enter"],
-   "text": "連打三個點，按 ↓ 打開候選，就能換成中文的刪節號「……」。",
-   "tip": "連打兩個 - 可以換成破折號「——」。選過的寫法會記住。"},
+  {"id": "symbol", "glyph": "→", "name": "打出符號", "target": "→", "pick": "→", "seq": ["r", "u", "0", "4", "w", ".", "6", "↓", "選字鍵", "Enter"],
+   "goal": "打「箭頭」，從候選清單選「→」，送出",
+   "text": "打符號的名字就找得到符號。打「箭頭」，按 ↓ 打開候選，選「→」。",
+   "tip": "表情符號也可以，例如「讚」。同一個選過兩次後，打到名稱旁邊就會提示，按 Tab 直接換。"},
+  {"id": "phrase", "glyph": "速", "name": "快捷輸入", "target": "有限猴子輸入法", "seq": ["m", "o", "n", "k", "i", "m", "e", "Tab"],
+   "goal": "打 monkime，按 Tab 換成「有限猴子輸入法」",
+   "text": "常打的內容可以用一個短短的觸發詞代替。已經預設一筆：打 monkime，旁邊出現提示時按 Tab。",
+   "tip": "到「快捷輸入」頁加入自己的 Email、地址，也可以改掉或刪掉預設的這筆。"},
   {"id": "shift", "glyph": "A", "name": "Shift 切英數", "target": "su3", "seq": ["Shift", "s", "u", "3", "Shift"],
+   "goal": "按一下 Shift，打出「su3」（不是「你」），再按一下 Shift 切回中文",
    "text": "要打一整段英文或代碼時，單按一下 Shift 切到英數模式，打 su3。打完再按一次 Shift 切回中文。",
    "tip": "記得再按一次 Shift 切回中文。每個程式會各自記住上次用的模式。"}
 ]/*end*/;
@@ -737,7 +766,7 @@ function renderLesson() {
   $("#lesson-no").textContent = `第 ${cur + 1} 關`;
   $("#lesson-title").textContent = l.name;
   $("#lesson-text").textContent = l.text;
-  $("#lesson-target").textContent = l.target;
+  $("#lesson-goal").textContent = l.goal;
   $("#feedback").textContent = ""; $("#feedback").className = "feedback";
   $("#practice").value = "";
   $("#lesson-seq").innerHTML = l.seq.map((k, i) => `<span class="sk" data-i="${i}"><em>${i + 1}</em><b>${esc(keyLabel(k))}</b>${ZHU[k] ? `<span>${ZHU[k]}</span>` : ""}</span>`).join("");
@@ -763,9 +792,10 @@ function demo() {
   }, 520);
 }
 function check() {
-  if (won || composing) return;
+  if (won) return;
   const l = LESSONS[cur], got = $("#practice").value.replace(/\s+/g, "");
   const fb = $("#feedback");
+  if (composing) { fb.textContent = "還沒送出：打完按 Enter"; fb.className = "feedback"; return; }  // (the box also holds the faint completion now: no verdict yet)
   if (!got) { fb.textContent = ""; return; }
   if (l.again) {  // the same sounds twice: done when another character came out
     if (!l.again.includes(got)) { fb.textContent = `目前是「${got}」，按「重來」再試一次`; fb.className = "feedback warn"; return; }
@@ -775,7 +805,8 @@ function check() {
     return;
   }
   if (got.includes(l.target)) return win();
-  if (got.length >= l.target.length) { fb.textContent = `目前是「${got}」，按「重來」再試一次`; fb.className = "feedback warn"; }
+  if (got.length >= l.target.length) { fb.textContent = `還沒過關：送出的是「${got}」，要的是「${l.target}」。按「重來」再試一次`; fb.className = "feedback warn"; }
+  else { fb.textContent = `還差一點：要的是「${l.target}」`; fb.className = "feedback"; }
 }
 async function win() {
   won = true;
@@ -800,6 +831,7 @@ function bind() {
   });
   $("#wc-close").addEventListener("click", async () => { clearTimeout(saveTimer); await flush(); api.win_close(); });
   $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(b.dataset.page); });
+  document.querySelectorAll(".tabs").forEach(t => t.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab); }));
   // appearance
   $("#swatches").addEventListener("click", e => { const b = e.target.closest(".sw"); if (b) setValue("accent_color", b.dataset.c); });
   $("#swatches").addEventListener("change", e => { if (e.target.id === "accent-custom") setValue("accent_color", e.target.value.toLowerCase()); });
@@ -849,6 +881,7 @@ function bind() {
   $("#history-clear").addEventListener("click", async () => { await api.call("history.clear"); loadHistory(); });
   $("#learn-en-words").addEventListener("change", e => setValue("learn_en_words", e.target.checked));
   $("#ask-words").addEventListener("change", e => setValue("ask_words", e.target.checked));
+  for (const id of Object.keys(CHOICES)) $(`#choice-${id}`).addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) choose(id, b.dataset.v); });
   $("#symbol-cats").addEventListener("click", e => {
     const b = e.target.closest("[data-cat]"); if (!b) return;
     const off = new Set(S.values.symbol_off || []);
@@ -1114,7 +1147,7 @@ function fillForm() {
   $("#learn-history").checked = v.learn_history;
   $("#learn-en-words").checked = v.learn_en_words;
   $("#ask-words").checked = v.ask_words;
-  renderTypoSwitches(); renderDefaultMode();
+  renderTypoSwitches(); renderDefaultMode(); renderChoices();
   renderSymbolCats();
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
@@ -1164,8 +1197,7 @@ async function init() {
   const first = LESSONS.findIndex(l => !S.progress[l.id]);
   cur = first < 0 ? 0 : first;
   renderLesson();
-  const pages = {"快速設定": "setup", "教學": "tutorial", "外觀": "look", "輸入": "input", "快捷鍵": "keys", "快捷輸入": "phrases", "中英模式": "modes", "Agent": "agent", "打字狀況": "stats", "我的詞": "words", "學習紀錄": "history", "資料": "data", "更新": "update", "診斷": "diag"};
-  go(pages[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
+  go(PAGE_NAMES[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
 }
 // ---- Trial box: WebView does not draw the input method's composition background (only the underline), so while composing it draws its own layer (colors follow the DLL: S.style) ----

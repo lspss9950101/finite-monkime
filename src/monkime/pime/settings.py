@@ -36,7 +36,7 @@ Applied automatically after saving (the backend checks the file at most every 2 
 | style | {} | appearance details (override the defaults): spacing, corner radius, highlight style, various colors. For the full list of keys and their current values, see
 |  |  | settings.reference.json in the same folder (rewritten on each start); example: {"radius": 6, "light": {"compBg": "#e0f0e8"}} |
 | keys | {} | keyboard shortcuts (override the defaults): {"action": ["key combination", ...]}; for actions and syntax see keymap.py; example: {"toggle_raw": ["Ctrl+R"]} |
-| phrases | [] | quick phrases: [{"trigger": "email1", "text": "..."}]: after the trigger is typed, Tab replaces it with the text (phrases.py) |
+| phrases | [{"trigger": "monkime", "text": "有限猴子輸入法"}] | quick phrases (the default one is an example; [] = none): after the trigger is typed, Tab replaces it with the text (phrases.py) |
 | mcp_enabled | false | allow agents to call the local API through MCP (only low-risk writes such as adding words) |
 | mcp_read | false | additionally allow agents to read learned words (privacy; mcp_enabled must also be on) |
 
@@ -52,6 +52,8 @@ import re
 import time
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+
+from .phrases import EXAMPLE
 
 log = logging.getLogger("monkime.pime")
 
@@ -85,7 +87,7 @@ class Settings:
     ask_words: bool = True  # an unseen English word, on its second commit, asks whether to remember it
     style: dict = field(default_factory=dict)  # override values for appearance details (see default_style)
     keys: dict = field(default_factory=dict)  # keyboard shortcut overrides (see keymap.py)
-    phrases: list = field(default_factory=list)  # quick phrases: {"trigger", "text"} (phrases.py); personal data
+    phrases: list = field(default_factory=lambda: [dict(EXAMPLE)])  # quick phrases: {"trigger", "text"} (phrases.py); personal data
     mcp_enabled: bool = False  # allow MCP (agents) to call the local API
     mcp_read: bool = False  # allow MCP to read the user's learning data
     typing_log_asked: bool = False  # whether the user was asked about the typing log; nothing is recorded before that

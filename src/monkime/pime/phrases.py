@@ -12,7 +12,7 @@ import math
 from ..bopomofo import KEY_TO_TONE
 
 MAX_PHRASES, MAX_TRIGGER, MAX_TEXT = 100, 20, 500
-PRACTICE = {"trigger": "addr;", "text": "台北市中正區練習路一號"}  # what the tutorial's lesson types (only there)
+EXAMPLE = {"trigger": "monkime", "text": "有限猴子輸入法"}  # there from the start (settings.py); the tutorial has it even when it was deleted
 SHOWN = 24  # characters of the text shown in the hint
 
 

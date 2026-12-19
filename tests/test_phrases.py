@@ -258,3 +258,22 @@ def test_triggers_through_the_server(engine, tmp_path):  # noqa: F811
         st.phrases = []
         server.sync_engine()
     assert not shared.user.has_word("寶寶家址") and "email1" not in engine.project_words
+
+
+def test_the_example_is_there_from_the_start_and_stays_deleted(engine, tmp_path):  # noqa: F811
+    from monkime.pime.phrases import add_to_words
+    from monkime.pime.settings import read_file
+
+    st, user = Settings(), UserModel()
+    assert st.phrases == [{"trigger": "monkime", "text": "有限猴子輸入法"}] and Settings().phrases is not st.phrases
+    svc = MonkimeService(Session(engine, user), settings=st, app_lookup=lambda: "t.exe")
+    add_to_words(engine, user, st.phrases)
+    try:
+        assert type_keys(svc, "monkime")["spellHint"] == "monkime → 有限猴子輸入法　Tab"
+        assert press(svc, ev(VK_RETURN))[1]["commitString"] == "monkime"  # only Tab replaces it
+        type_keys(svc, "monkime")
+        assert tab(svc)[1]["commitString"] == "有限猴子輸入法"
+    finally:
+        add_to_words(engine, user, [])
+    path = tmp_path / "settings.json"
+    assert update_file(path, {"phrases": []}) == [] and read_file(path).phrases == []
