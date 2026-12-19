@@ -50,6 +50,7 @@
 
 <p align="center"><img src="docs/images/typo.gif" width="640" alt="示範：多按一個鍵，仍然轉成「我們」"></p>
 <p align="center"><img src="docs/images/compare_typo.png" width="640" alt="對照：關掉自動修正時是「我忙恩」，開著是「我們」"></p>
+<p align="center"><img src="docs/images/compare_lazy.png" width="640" alt="對照：關掉簡拼時 rw 照原樣，開著是「今天」"></p>
 
 ### ⌨ Tab 補完
 
@@ -63,6 +64,8 @@
 
 <p align="center"><img src="docs/images/code.gif" width="640" alt="示範：時間與網址照原樣輸出"></p>
 <p align="center"><img src="docs/images/compare_code.png" width="640" alt="對照：關掉檔名辨識時路徑被拆成注音"></p>
+<p align="center"><img src="docs/images/compare_numbers.png" width="640" alt="對照：關掉數字辨識時「10」被讀成注音"></p>
+<p align="center"><img src="docs/images/compare_context.png" width="640" alt="對照：單獨打是「是」「月」，接在「有」「音」後面是「事」「樂」"></p>
 
 ### 🔍 選字與選範圍
 
