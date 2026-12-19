@@ -108,6 +108,7 @@ def test_code_segment_kind_and_cost(engine):
         ("2k7meeting", "的meeting"),
         ("rup wu0 ", "今天"),
         ("ji3ap6/review", None),  # no specific output expected; only checks it was not swallowed as code
+        ("5k4--1u4", "這--比"),  # -- then ㄅ: a flag needs a letter right after --
     ],
 )
 def test_zhuyin_not_code(engine, keys, expected):

@@ -212,7 +212,7 @@ flowchart LR
 Windows 另外要 Visual Studio Build Tools 的 C++ 工具）。設 `MONKIME_PURE=1` 改用 Python 版（結果一樣，慢約 4–5 倍）。
 
 ```
-uv sync --extra ui                                   # 建立環境（ui：設定視窗用的 pywebview，選用）
+uv sync --extra ui --extra rerank                    # 建立環境（ui：設定視窗用的 pywebview；rerank：重排序用的 onnxruntime）
 uv run scripts/build_english.py                      # 產生英文詞頻表（不在版控內，見下方「資料來源」）
 uv run python -m monkime "au/6wu0 2k7"               # 轉換一串大千按鍵（不給參數進入互動模式）
 uv run python -m monkime.evaluate --errors --latency # 評測（加 --no-tone 測省略聲調）

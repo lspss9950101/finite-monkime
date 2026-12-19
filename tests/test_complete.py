@@ -174,7 +174,7 @@ def test_tab_offers_punctuation_read_as_chinese(engine):
     assert svc.s.text.endswith("..")
 
 
-@pytest.mark.parametrize("keys", ["..", "...", "su3cl3..", "5j/", "5.", "y.3", "su3cl3"])
+@pytest.mark.parametrize("keys", ["..", "su3cl3..", "5j/", "5.", "y.3", "su3cl3"])  # ... offers … (combos.py)
 def test_no_symbol_hint_when_nothing_to_change(engine, keys):
     svc = service(engine)
     type_keys(svc, keys)
@@ -183,7 +183,7 @@ def test_no_symbol_hint_when_nothing_to_change(engine, keys):
 
 def test_tab_offers_an_emoji_the_user_picks(engine):
     keys = sentence_to_keys("讚", engine.dict)
-    for n, shown in ((0, ""), (1, ""), (2, "👍　Tab")):
+    for n, shown in ((0, ""), (1, "👍　Tab")):  # picked once is enough
         svc = service(engine, picks={"👍": n} if n else {})
         type_keys(svc, keys)
         assert svc.s.text == "讚" and svc.spell.shown == shown

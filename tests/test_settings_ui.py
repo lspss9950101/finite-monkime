@@ -61,6 +61,16 @@ def test_call_is_limited_and_reports_offline(js):
     assert "還沒啟動" in js.call("data.backups")["error"]
 
 
+def test_every_method_the_page_calls_is_allowed(js):
+    import re
+    from pathlib import Path
+
+    ui_dir = Path(ui.__file__).parent / "ui"
+    methods = {m for f in ui_dir.glob("*.js") for m in re.findall(r'api\.call\("([\w.]+)"', f.read_text(encoding="utf-8"))}
+    assert "update.status" in methods
+    assert [m for m in sorted(methods) if "不允許" in js.call(m).get("error", "")] == []
+
+
 def test_tutorial_progress(js, tmp_path):
     path = tmp_path / "tutorial.json"
     path.write_text('{"first": {"stars": 2, "time": 12.3, "at": "2026-01-01 00:00"}}', encoding="utf-8")  # an earlier version's

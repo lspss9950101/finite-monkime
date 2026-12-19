@@ -53,7 +53,7 @@ _W = rf"\.?_*{_C}(?:[-_.]+{_C})*_*"  # one segment (file name, identifier, flag 
 _URL = re.compile(rf"[A-Za-z][A-Za-z+.-]*://{_W}(?::\d+)?(?:/{_W})*/?(?:[?#][\w=&%./-]*\w)?")
 _URL_HEAD = re.compile(r"(?:https?|ftp|file|ssh|wss?):/")  # https://… typed this far
 _DRIVE = re.compile(rf"[A-Za-z]:(?:[/\\]{{1,2}}{_W})*[/\\]{{0,2}}")  # C:/Users/ (: is no Bopomofo key)
-_FLAG = re.compile(rf"--{_C}(?:-{_C})*")
+_FLAG = re.compile(rf"--(?=[A-Za-z]){_C}(?:-{_C})*")  # a letter right after --: --1 is -- plus the Bopomofo ㄅ, not a flag
 _SLASH_CMD = re.compile(r"/[A-Za-z]+(?:[-_][A-Za-z]+)*")
 _AT = re.compile(rf"(?:{_W})?@{_W}(?:/{_W})*")
 _GITREF = re.compile(rf"{_W}(?:/{_W})*[~^]\d+")
