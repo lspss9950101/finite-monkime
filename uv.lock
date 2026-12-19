@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [[package]]
@@ -83,7 +83,7 @@ wheels = [
 
 [[package]]
 name = "monkime"
-version = "0.2.0a0"
+version = "0.2.1a0"
 source = { editable = "." }
 dependencies = [
     { name = "monkime-core" },
