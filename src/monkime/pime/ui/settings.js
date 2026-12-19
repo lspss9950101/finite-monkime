@@ -38,6 +38,7 @@ function place(name) {  // [page, tab]
 }
 function go(name) {
   const [shown, tab] = place(name), page = tab || shown;
+  if (api && api.page) api.page(name);  // where to open again if the input method restarts meanwhile
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + shown));
   if (tab) {
     TABS[shown].forEach(t => $("#tab-" + t).classList.toggle("on", t === tab));
@@ -1210,6 +1211,7 @@ async function init() {
   renderLesson();
   go(PAGE_NAMES[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
+  addEventListener("focus", () => api.alive());  // the input method restarted meanwhile (an update): this window is replaced by a new one
 }
 // ---- Trial box: WebView does not draw the input method's composition background (only the underline), so while composing it draws its own layer (colors follow the DLL: S.style) ----
 (() => {

@@ -44,7 +44,7 @@ def test_every_setting_still_has_its_control(key, control):
 
 def test_every_page_name_opens_a_page_or_tab():
     names = dict(re.findall(r'"([^"]+)": "(\w+)"', re.search(r"const PAGE_NAMES = \{(.*?)\};", JS, re.S)[1]))
-    assert set(names) == set(PAGES)
+    assert set(names) | set(names.values()) == set(PAGES)  # the Chinese names and the page ids both open it
     for name in names.values():
         assert f"page-{name}" in IDS or f"tab-{name}" in IDS
     assert set(re.findall(r'data-page="(\w+)"', HTML)) == {i[5:] for i in IDS if i.startswith("page-")}
