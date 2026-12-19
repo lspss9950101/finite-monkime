@@ -72,7 +72,7 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --page 快速設定 --wait 20"; WorkingDir: "{app}\monkime"; Description: "{cm:QuickSetup}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: IsFirstInstall
 Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --wait 20"; WorkingDir: "{app}\monkime"; Description: "{cm:OpenSettings}"; Flags: postinstall unchecked nowait skipifsilent runasoriginaluser; Check: not IsFirstInstall
 ; an update from the settings window closes it (its files are replaced): open it again where it was, at 更新與診斷
-Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --page about --wait 30"; WorkingDir: "{app}\monkime"; Flags: nowait runasoriginaluser; Check: ReopenSettings
+Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --page 更新與診斷 --wait 30"; WorkingDir: "{app}\monkime"; Flags: nowait runasoriginaluser; Check: ReopenSettings
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keyboard.ps1"" -Remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveKeyboard"

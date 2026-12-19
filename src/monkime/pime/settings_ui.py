@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -66,11 +67,16 @@ def system_is_dark() -> bool:
 # ---- Talking to the backend (when it is not running, read and write the files directly) ----
 
 
+# what the backend says to a settings window it did not start (api.py _check_mcp): it was restarted after this window was opened
+RESTARTED = "設定視窗請關掉再開一次"
+
+
 class Backend:
     def __init__(self, settings_path: Path, modes_path: Path):
         self.settings_path = settings_path
         self.modes_path = modes_path
         self.online = False
+        self.restarted = False  # the backend runs but does not trust this window: it was restarted (an update, a crash) after it opened
         self.info = ""
         self.mcp_pending: list[str] = []
         self.check()
@@ -81,8 +87,9 @@ class Backend:
             try:
                 pipe.call("modes.list")
             except RuntimeError:  # the input method was restarted after this window was opened
-                self.online, self.info = False, "輸入法重新啟動過，請把這個視窗關掉再開一次。現在只能改基本設定"
+                self.online, self.restarted, self.info = False, True, "輸入法重新啟動過，正在重新開啟設定視窗…"
                 return False
+            self.restarted = False
             self.online, self.info = True, f"已連線到輸入法（版本 {r['version']}，行程 {r['pid']}）"
         except pipe.BackendNotRunning:
             self.online, self.info = False, "輸入法沒在跑：可以改設定與中英模式（存進檔案，下次啟動套用），其他功能要先用一下輸入法"
@@ -145,10 +152,13 @@ class Backend:
 class JsApi:
     """window.pywebview.api.*: each method returns a JSON-convertible value; on failure returns {"error": description} (JS shows it to the user)."""
 
-    def __init__(self, backend: Backend, progress_path: Path):
+    def __init__(self, backend: Backend, progress_path: Path, reopen: bool = True):
         self._backend = backend  # leading underscore: pywebview does not expose it to JS
         self._progress_path = progress_path
         self._window = None
+        self._page = ""  # the page shown now (JS reports it), to open the new window at
+        self._can_reopen = reopen
+        self.reopen_page: str | None = None  # set when this window closed itself to be opened again by the backend (see main)
         self._texts: list[str] = []  # texts to learn from; only here, until the page is left
         self._analysis: dict | None = None
         self._dict = None
@@ -156,9 +166,29 @@ class JsApi:
     def _err(self, e: Exception) -> dict:
         return {"error": str(e)}
 
+    def page(self, name: str) -> None:
+        self._page = str(name)[:40]
+
+    def alive(self) -> bool:
+        """The window came to the front: if the input method was restarted meanwhile, this window is replaced by a new one."""
+        self._backend.check()
+        return not self._reopen_if_restarted()
+
+    def _reopen_if_restarted(self) -> bool:
+        """The backend only trusts the windows it started, so after it restarted (an update, a crash) this one can do little.
+        Instead of asking the user to close it and open it again: close it, and main asks the backend for a new one at this page."""
+        if not (self._backend.restarted and self._can_reopen and self._window is not None):
+            return False
+        if self.reopen_page is None:
+            self.reopen_page = self._page
+            log.info("The input method was restarted; opening the settings window again at %r", self._page)
+            threading.Thread(target=self._window.destroy, daemon=True).start()
+        return True
+
     def state(self) -> dict:
         b = self._backend
         b.check()
+        self._reopen_if_restarted()
         values, defaults = b.get_settings()
         return {
             "online": b.online, "info": b.info, "values": values, "defaults": defaults,
@@ -249,6 +279,10 @@ class JsApi:
         try:
             return {"result": self._backend.call(method, **(params or {}))}
         except Exception as e:
+            if RESTARTED in str(e):
+                self._backend.restarted = True
+                if self._reopen_if_restarted():
+                    return {"error": "輸入法重新啟動過，正在重新開啟設定視窗…"}
             return self._err(e)
 
     def js_error(self, name: str, message: str, stack: str) -> None:
@@ -579,7 +613,8 @@ def main(argv: list[str] | None = None) -> None:
             os.startfile("https://go.microsoft.com/fwlink/p/?LinkId=2124703")  # noqa: S606
         return
     d = data_dir()
-    api = JsApi(Backend(d / "settings.json", d / "app_modes.json"), d / "tutorial.json")
+    api = JsApi(Backend(d / "settings.json", d / "app_modes.json"), d / "tutorial.json", reopen=not args.debug)
+    api.page(args.page)  # until the page reports where it is (it may notice the restart before it shows any page)
     dark = system_is_dark()
     window = webview.create_window(
         TITLE, html=build_html(args.page), js_api=api, width=1100, height=760, min_size=(880, 620),
@@ -588,6 +623,13 @@ def main(argv: list[str] | None = None) -> None:
     api._window = window
     window.events.shown += lambda: on_shown(window)
     webview.start(debug=args.debug)
+    if api.reopen_page is not None:  # closed itself after the input method restarted: the backend opens the new one (one it trusts)
+        for page in dict.fromkeys([api.reopen_page, ""]):  # a version before 0.2.4 knows only the Chinese page names: then the first page
+            try:
+                pipe.call("settings.open", page=page)
+                break
+            except (OSError, RuntimeError):
+                log.exception("Could not ask the input method to open the settings window again (page %r)", page)
 
 
 if __name__ == "__main__":

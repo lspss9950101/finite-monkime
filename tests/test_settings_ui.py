@@ -119,3 +119,38 @@ def test_mcp_commands(js):
         assert cmd.endswith("-m monkime.mcp") and '"--"' in cmd  # a bare -- is lost in npm's .ps1 files
     assert cmds["Codex"].index('"--"') < cmds["Codex"].index("python")  # everything after -- is the program
     assert cmds["Gemini CLI"].index("python") < cmds["Gemini CLI"].index('"--"')  # the program is a positional argument, -- only its arguments
+
+
+def test_window_reopens_itself_after_the_input_method_restarts(tmp_path, monkeypatch):
+    """The backend no longer trusts a window opened before it restarted: the window closes and asks for a new one at the same page."""
+    def call(method, **params):
+        if method == "ping":
+            return {"version": "0.2.3-alpha", "pid": 1}
+        raise RuntimeError(f"只有從輸入法開啟的設定視窗能用 {method}（設定視窗請關掉再開一次）")
+
+    monkeypatch.setattr(ui.pipe, "call", call)
+    closed = []
+
+    class Window:
+        def destroy(self):
+            closed.append(True)
+
+    api = ui.JsApi(ui.Backend(tmp_path / "settings.json", tmp_path / "app_modes.json"), tmp_path / "tutorial.json")
+    api._window = Window()
+    api.page("about")
+    assert api.alive() is False
+    assert api.reopen_page == "about"
+    assert "正在重新開啟" in api.call("update.status")["error"]
+    for _ in range(50):
+        if closed:
+            break
+        import time
+        time.sleep(0.01)
+    assert closed == [True]  # closed once, however many calls noticed it
+
+
+def test_debug_window_does_not_reopen(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui.pipe, "call", lambda method, **p: {"version": "x", "pid": 1} if method == "ping" else (_ for _ in ()).throw(RuntimeError(ui.RESTARTED)))
+    api = ui.JsApi(ui.Backend(tmp_path / "settings.json", tmp_path / "app_modes.json"), tmp_path / "tutorial.json", reopen=False)
+    api._window = object()
+    assert api.alive() is True and api.reopen_page is None
