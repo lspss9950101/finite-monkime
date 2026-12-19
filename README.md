@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/lspss9950101/finite-monkime/releases/latest"><b>下載</b></a> ・ <a href="#功能">功能</a> ・ <a href="#安裝">安裝</a> ・ <a href="#原理">原理</a> ・ <a href="#隱私">隱私</a> ・ <a href="#開發">開發</a>
+  <a href="https://github.com/lspss9950101/finite-monkime/releases"><b>下載</b></a> ・ <a href="#功能">功能</a> ・ <a href="#安裝">安裝</a> ・ <a href="#原理">原理</a> ・ <a href="#隱私">隱私</a> ・ <a href="#開發">開發</a>
 </p>
 
 > 無限猴子定理說：給無限隻猴子無限台打字機，總有一隻會打出 Shakespeare。
@@ -119,7 +119,7 @@
 
 ## 安裝
 
-到 [Releases](https://github.com/lspss9950101/finite-monkime/releases/latest) 下載最新的 `finite-monkime-setup-<版本>.exe` 執行，裝好後按 Win＋空白鍵切到「有限猴子輸入法」。
+到 [Releases](https://github.com/lspss9950101/finite-monkime/releases) 下載最新的 `finite-monkime-setup-<版本>.exe` 執行，裝好後按 Win＋空白鍵切到「有限猴子輸入法」。
 需要的東西都在安裝檔裡。支援 Windows 10／11 x64（不支援 ARM64）。
 
 安裝檔沒有數位簽章，Windows 可能會顯示「已保護您的電腦」：確認是從 Releases 頁下載的，再按「其他資訊」→「仍要執行」。
