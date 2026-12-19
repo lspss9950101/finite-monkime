@@ -22,7 +22,7 @@
 > 或許...**一隻懂機率的就夠了。**
 
 <p align="center">
-  <img src="docs/images/hero.gif" width="720" alt="示範：一口氣打完「把 session.py 改一下」，中間不切換中英文">
+  <img src="docs/images/hero.gif" width="720" alt="示範：一口氣打完「週末的 brunch 改到 11:30」，中間不切換中英文">
 </p>
 
 ## 先看看它怎麼打
@@ -30,9 +30,9 @@
 | 你想打 | 實際按的鍵 | 說明 |
 |---|---|---|
 | 明天的 meeting | `au/6wu0 2k7 meeting` | 中英夾雜，不按切換鍵 |
-| 幫我看一下這個function | `1; ji3d04u6vu845k4ek7function` | 英文直接接在中文後面 |
+| 下載 app 就有折扣 | `vu84y93 app ru.4u.35k6d.4` | 英文前後都是中文也一樣 |
 | 等我10分鐘 | `2/3ji310zp 5j/` | 數字直接打，後面接「分鐘」「年」「個」更準 |
-| 廣大 src/main.py | `ej/3284 src/main.py` | 檔名、路徑、網址照原樣 |
+| 寄到 amy@example.com 就好 | `ru42l4 amy@example.com ru.4cl3` | 信箱、網址、路徑照原樣 |
 | 你好 | `sucl` | 懶得打聲調也可以 |
 | 今天 | `rw` | 只打聲母 ㄐㄊ |
 | 我們 | `ji3a;p` | 手滑多按一個鍵，自動修正 |
@@ -46,9 +46,11 @@
 | [打錯自動修正](#-打錯自動修正) | [符號與 emoji](#-符號與-emoji) | [各程式分開記](#-各程式分開記) |
 | [Tab 補完與拼字修正](#-tab-補完與拼字修正) | [快捷輸入](#-快捷輸入) | [外觀與快捷鍵](#-外觀與快捷鍵) |
 | [接著前面的字算](#-接著前面的字算) | | [新手教學](#-新手教學) |
-| [檔名、程式碼、數字](#-檔名程式碼數字) | | |
+| [網址、檔名、數字](#-網址檔名數字) | | |
 
-> 這裡介紹的是目前的原始碼。安裝檔 0.1.0-alpha 比較舊，部分功能（例如快捷輸入）要等下一個版本。
+> 這裡介紹的是目前的原始碼，安裝檔 0.2.0-alpha 比較舊：打 `->` 按 Tab 換成 → 這類功能要等下一個版本。
+>
+> 動圖是用輸入法實際的引擎逐鍵跑出來的結果（新使用者、沒有學習資料），外框是畫的，不是螢幕錄影；對照圖的兩邊也是同一個引擎，只差一項功能開或關。產生方式見 [docs/images](docs/images/README.md)。
 
 ### 🔀 中英文不用切換
 
@@ -72,6 +74,8 @@
 | `sucl` | 你好 | 全部的聲調 |
 | `rw` | 今天 | 只打聲母 ㄐㄊ |
 
+<p align="center"><img src="docs/images/compare_lazy.png" width="640" alt="對照：關掉簡拼時 rw 照原樣，開著是「今天」"></p>
+
 打得越完整越準；只打聲母主要適合你常用的詞。
 
 ### 🐒 打錯自動修正
@@ -83,6 +87,8 @@
 - ㄣㄥ、ㄓㄗ、ㄔㄘ、ㄕㄙ 這類分不清的音，打哪個都可以；分得清楚的可以在設定裡關掉
 - 它會看你最近打得準不準：打得準就少改，手滑多就多改
 - 你常犯的錯會記住；沒自動修正的，選字清單裡也找得到可能的正解
+
+<p align="center"><img src="docs/images/compare_typo.png" width="640" alt="對照：關掉自動修正時是「我忙恩」，開著是「我們」"></p>
 
 ### ⌨ Tab 補完與拼字修正
 
@@ -106,23 +112,25 @@
 
 <p align="center"><img src="docs/images/context.gif" width="640" alt="示範：「有」送出後再打「事」"></p>
 
-| 文件裡已經有 | 接著打 | 結果 | 單獨打會是 |
-|---|---|---|---|
-| 有 | `g4` | 事 | 是 |
-| 音 | `m,4` | 樂 | 月 |
-| 迫不 | `ru6294` | 及待 | 極大 |
+<p align="center"><img src="docs/images/compare_context.png" width="640" alt="對照：單獨打是「是」「月」，接在「有」「音」後面是「事」「樂」"></p>
+
+詞的後半也行：文件裡有「迫不」，接著打 `ru6294` 是「及待」，單獨打是「極大」。
 
 游標前的字要由程式提供，終端機這類程式拿不到，只能接著剛送出的字算。
 
-### 💻 檔名、程式碼、數字
+### 💻 網址、檔名、數字
 
-路徑、網址、程式裡的名稱和數字照原樣留下來，不會被當成注音。
+注音鍵盤上的英文字母、數字和 `, . / ; -` 都是注音，一般輸入法打網址或路徑要先切英文。這裡直接打，它看得出來。
 
-<p align="center"><img src="docs/images/code.gif" width="640" alt="示範：檔名、程式碼與數字照原樣輸出"></p>
+<p align="center"><img src="docs/images/code.gif" width="640" alt="示範：時間與網址照原樣輸出"></p>
 
-- `src/main.py`、`git_status`、`arr[0]`、`--help`、`12:30` 直接打
+- `example.com/meet`、`amy@example.com`、`Photos/2026/trip`、`12:30` 直接打
+- 寫程式的人常打的 `src/main.py`、`git_status`、`arr[0]`、`--help` 也一樣
 - 標點自動選全形或半形：中文句子裡用全形，接在英文或程式碼後面用半形
 - 選過另一種寫法，它就跟著改；在標點上按 Tab 可以輪流換
+
+<p align="center"><img src="docs/images/compare_code.png" width="640" alt="對照：關掉檔名辨識時路徑被拆成注音"></p>
+<p align="center"><img src="docs/images/compare_numbers.png" width="640" alt="對照：關掉數字辨識時「10」被讀成注音"></p>
 
 ### 🔍 選字
 
@@ -143,6 +151,9 @@
 
 例如「有是」被當成兩個詞：按兩次 Shift＋←，再從清單選「有事」。
 
+- 選好的範圍就算不選字，游標移開後也會留成一個詞
+- 選好後按 Tab，整段一起換回原本按的鍵，再按一次換成注音符號
+
 ### ⚡ 快捷輸入
 
 信箱、地址、公司名稱這類常打的內容，設一個觸發詞。打完觸發詞會出現提示，按 Tab 換掉；不按就照平常轉換。
@@ -158,9 +169,21 @@
 
 <p align="center"><img src="docs/images/symbols.gif" width="640" alt="示範：打「箭頭」選出 →"></p>
 
-- 同一個符號選過兩次，下次打到名稱旁邊就會提示，按 Tab 直接換
-- 連打三個點可以選成「……」，連打兩個 `-` 可以選成「——」
+- 同一個符號選過一次，下次打到名稱旁邊就會提示，按 Tab 直接換
 - 用不到的種類可以個別關掉
+
+**打 `->` 按 Tab 變成 →**：常見的符號組合打完會跳出提示，按 Tab 換掉；不按就照原樣。中文、英數模式都可以。
+
+<p align="center"><img src="docs/images/combos.gif" width="640" alt="示範：打「設定->外觀」，-> 按 Tab 換成 →"></p>
+
+| 打 | 變成 | 打 | 變成 |
+|---|---|---|---|
+| `->` `<-` `<->` | → ← ↔ | `!=` `<=` `>=` | ≠ ≤ ≥ |
+| `=>` `<=>` | ⇒ ⇔ | `~=` `+-` | ≈ ± |
+| `-->` `<--` `<-->` | ⟶ ⟵ ⟷ | `...` `--` | … — |
+| `==>` `<==` `<==>` | ⟹ ⟸ ⟺ | `(c)` `(r)` `(tm)` | © ® ™ |
+
+中文模式裡 `>` 要按 Shift 才算，所以打 ㄦㄡ（`-.`）不會被當成箭頭。
 
 ### 📈 越用越準
 
@@ -185,7 +208,7 @@
 
 常跟 Claude Code、Codex、Gemini CLI 之類的 AI agent 用中文溝通？agent 可以透過 MCP 把專案用語教給輸入法。
 
-<p align="center"><img src="docs/images/agent.gif" width="640" alt="示範：agent 教輸入法一個專案用詞"></p>
+<p align="center"><img src="docs/images/compare_agent.png" width="640" alt="對照：教之前是「早鳥嫁」「極點卡」「滿額增」，教過之後打對"></p>
 
 - 用詞放在專案的 `.monkime/` 裡，依主題分類，跟著 git 走，隊友也能用
 - 它從你打的字判斷你正在做哪個專案，相關的詞自動排前面
@@ -197,8 +220,6 @@
 
 每個程式各自記住上次用中文還是英數，切換視窗後不用重按 Shift。
 
-<p align="center"><img src="docs/images/modes.gif" width="640" alt="示範：兩個程式各自記住中文或英數"></p>
-
 在設定視窗的「中英模式」頁可以改各程式記住的模式，也可以選新程式從中文還是英數開始。
 
 ### 🎨 外觀與快捷鍵
@@ -209,7 +230,7 @@
 
 ### 🎓 新手教學
 
-設定視窗裡有 17 關小練習，會亮出要按的鍵，從第一個詞教到選字、改斷詞和打符號。練習時打的字不會被學習。
+設定視窗裡有 12 關小練習，會亮出要按的鍵，從第一個詞教到選字、改斷詞和打符號。練習時打的字不會被學習。
 
 <p align="center"><img src="docs/images/tutorial.png" width="640" alt="設定視窗的「新手教學」頁"></p>
 
@@ -353,6 +374,7 @@ uv run scripts/build_english.py                      # 產生英文詞頻表（�
 uv run python -m monkime "au/6wu0 2k7"               # 轉換一串大千按鍵（不給參數進入互動模式）
 uv run python -m monkime.evaluate --errors --latency # 評測（加 --no-tone 測省略聲調）
 uv run pytest                                        # 單元測試
+uv run --with pillow python scripts/make_readme_images.py  # 重新產生 README 的圖片（見 docs/images）
 ```
 
 建置安裝檔：`uv run python scripts/build_installer.py`（另外需要 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 與下方「資料來源」產生的檔案），輸出在 `build/installer/`。

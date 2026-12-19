@@ -1,27 +1,34 @@
 # README 的圖片
 
-現在都是占位圖。錄好後**用同樣的檔名覆蓋**就好，README 不用改。
+全部由 `scripts/make_readme_images.py` 產生，改了輸入法的行為後重跑就好：
 
-- 寬度建議和占位圖一樣（高度可以不同），GIF 盡量在 10 秒、3 MB 以內，字放大到手機上也看得清楚
-- 錄影前用乾淨的學習資料，畫面上不要出現自己的信箱、檔名、聊天內容
-- 範例的按鍵都用新使用者實際打過；學習過的輸入法結果可能不同
+```
+uv run --with pillow python scripts/make_readme_images.py              # 全部
+uv run --with pillow python scripts/make_readme_images.py typo combos  # 其中幾張
+```
 
-| 檔案 | 大小 | 內容 | 按鍵 |
-|---|---|---|---|
-| `hero.gif` | 960×360 | 一口氣打完一句中英夾雜的話 | `183 session.py e93u vu84`（把 session.py 改一下） |
-| `mixed.gif` | 800×240 | 中英混打，前面的字跟著後面改對 | `au/6wu0 2k7 meeting` |
-| `lazy.gif` | 800×240 | 不打聲調、只打聲母 | `qi1jru29`（迫不及待），再 `rw`（今天） |
-| `typo.gif` | 800×240 | 多按一個鍵照樣轉對 | `ji3a;p`（我們） |
-| `complete.gif` | 800×240 | 淡色的補完，按 Tab 採用；拼字修正 | `bp6ej/ 54` Tab（人工智慧），再 `recieve` Tab |
-| `context.gif` | 800×240 | 分兩次打的詞 | `u.3` 選「有」Enter，再 `g4` Enter（有事） |
-| `learn.gif` | 800×300 | 送出、刪掉重打，換成另一個字；下次直接對 | `w8`＋空白 Enter、Backspace、`w8`＋空白 |
-| `pick.gif` | 800×360 | ↓ 開候選、→ 展開成多欄；按住 Alt 選、放開就確定 | `g4` ↓ → |
-| `range.gif` | 800×300 | 自己選範圍改斷詞 | `u.3g4`、Shift＋← 兩次、↓ 選「有事」 |
-| `phrases.gif` | 800×240 | 快捷輸入 | 觸發詞 `email1` 設成假的信箱，打完按 Tab |
-| `symbols.gif` | 800×300 | 打名稱找符號 | `ru04w.6` ↓ 選 →；`y04` ↓ 選 👍 |
-| `code.gif` | 800×240 | 檔名、程式碼、數字、標點照原樣 | `arr[0]`、`git_status`、`12:30` |
-| `agent.gif` | 800×420 | agent 教一個專案用詞，接著直接打得出來 | 左邊終端機、右邊編輯器 |
-| `modes.gif` | 800×240 | 兩個程式切來切去，各自記得中文或英數 | 單按 Shift 切換 |
-| `words.png` | 800×500 | 設定視窗「我的詞」 | 用示範資料 |
-| `look.png` | 800×500 | 設定視窗「外觀」，淺色深色預覽 | |
-| `tutorial.png` | 800×500 | 設定視窗「新手教學」 | |
+需要 Microsoft Edge 或 Google Chrome（用無頭模式拍下每一格畫面）。
+
+- **動圖**（`*.gif`）：把按鍵一個個送進輸入法的服務（`MonkimeService`，和輸入法載入同樣的引擎與模型，新使用者、沒有學習資料），把它回的組字、反白、淡色補完、選字視窗和提示小窗畫成編輯器的樣子。畫面內容是真的輸出，外框是畫的，不是螢幕錄影
+- **對照圖**（`compare_*.png`）：同一個引擎，一邊關掉一項功能（`EngineConfig`），一邊開著；`compare_agent.png` 是加入專案用詞（`UserModel.add_term`，和 MCP 的 `terms.add` 同一個方法）前後
+- **設定視窗**（`words.png`、`look.png`、`tutorial.png`）：真的設定頁與它的 `JsApi`，後端呼叫直接接到本機 API，不用開著輸入法
+
+範例都要是新使用者實際打得出來的：換範例時先確認腳本跑出來的結果是對的。
+
+| 檔案 | 內容 |
+|---|---|
+| `hero.gif` | 一口氣打完中英數字夾雜的一句 |
+| `mixed.gif` | 中英混打，前面的字跟著後面改對 |
+| `lazy.gif` | 不打聲調、只打聲母 |
+| `typo.gif` | 多按一個鍵照樣轉對 |
+| `complete.gif` | 補完按 Tab 採用；英數模式的拼字修正 |
+| `context.gif` | 分兩次打的詞 |
+| `learn.gif` | 送出、刪掉重打，換成另一個字 |
+| `pick.gif` | ↓ 開候選、→ 展開成多欄 |
+| `range.gif` | Shift＋← 自己選範圍改斷詞 |
+| `phrases.gif` | 快捷輸入 |
+| `symbols.gif` | 打名稱找符號與 emoji |
+| `combos.gif` | 打 `->` 按 Tab 換成 → |
+| `code.gif` | 時間與網址照原樣 |
+| `compare_*.png` | 簡拼、自動修正、接著前面的字、檔名、數字、專案用詞的對照 |
+| `words.png` `look.png` `tutorial.png` | 設定視窗的「我的詞」「外觀」「新手教學」 |
