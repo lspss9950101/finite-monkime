@@ -785,11 +785,12 @@ def test_cells_after_a_separator_was_left_out(engine):
 
 
 def test_shift_selecting_one_word_lists_more_conversions_after_the_words(engine):
-    """A name not in the dictionary (馬庫斯, shown as the word 馬克思): selecting that word with Shift also lists conversions of its
-    keys that are not words, after the words, which keep their places."""
-    k = _keys(engine, "馬庫斯")
+    """A name not in the dictionary (拉庫斯, shown as the word 拉克絲): selecting that word with Shift also lists conversions of its
+    keys that are not words, after the words, which keep their places. (Not 馬庫斯: the local Wikipedia list, wiki_words.tsv, has it.)"""
+    k = _keys(engine, "拉庫斯")
     s = typed(engine, k)
-    assert s.text == "馬克思"
+    assert "拉庫斯" not in {x.word for es in engine.dict.by_bases.values() for x in es}
+    assert s.text == "拉克絲"
     s.near_typos = False  # only the usual words (words one symbol away go after them and move with what is added)
     s.open_candidates()
     plain = [c.text for c in s.candidates]
@@ -800,9 +801,9 @@ def test_shift_selecting_one_word_lists_more_conversions_after_the_words(engine)
     listed = [c.text for c in s.candidates]
     words = [t for t in plain if t in listed]
     assert listed[: len(words)] == words or listed[: len(words) - 2] == words[:-2]  # the words keep their places (key text and Bopomofo may move to the end)
-    assert "馬庫斯" in listed and "馬庫斯" not in plain
-    s.select(listed.index("馬庫斯"))
-    assert s.text == "馬庫斯"
+    assert "拉庫斯" in listed and "拉庫斯" not in plain
+    s.select(listed.index("拉庫斯"))
+    assert s.text == "拉庫斯"
 
 
 def test_word_one_symbol_away_is_listed_after_the_usual_candidates(engine):

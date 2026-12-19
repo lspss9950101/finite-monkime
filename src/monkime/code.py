@@ -27,6 +27,16 @@ EXTS = (
     "py md json toml yaml yml txt js ts tsx rs cpp h c cs go java sh ps1 dll exe lock cfg ini html css csv "
     "patch ico png jpg gif svg xml log bat sql tsv zip"
 ).split()
+# everyday files (documents, pictures, sound, video, archives): also after a Chinese name (報價單.xlsx), where the extension is all there is
+DOC_EXTS = (
+    "pdf doc docx xls xlsx ppt pptx odt ods odp rtf epub mobi txt csv jpg jpeg png gif heic webp bmp tif tiff svg "
+    "mp3 mp4 m4a wav flac aac ogg mov avi mkv webm zip rar 7z apk dmg iso"
+).split()
+EXTS += [x for x in DOC_EXTS if x not in EXTS]
+# top-level domains of addresses typed without https:// (shopee.tw, bit.ly/3abc, example.com.tw)
+TLDS = "com net org edu gov io co me ly be tw jp hk cn uk us cc tv app dev ai info biz xyz gg so to fm".split()
+# these are Bopomofo keys too (com ㄏㄟㄩ, so ㄋㄟ, fm ㄑㄩ): toneless Bopomofo ending in .so is not an address unless more says so
+_TLD_READS = frozenset("com io co ly jp hk uk app ai info gg so to fm".split())
 
 # costs per pattern (the smaller, the more confident)
 COST_BACKTICK = 2.0  # the whole span wrapped in backticks
@@ -64,6 +74,12 @@ _HERE_FILE = re.compile(rf"(?:\.{{1,2}}/)+({_W})\.({'|'.join(EXTS)})")  # ./run.
 _VERSION_V = re.compile(rf"v\d+(?:\.\d+)+(?:-{_C}(?:[.-]{_C})*)?")
 _VERSION = re.compile(rf"\d+(?:\.\d+)+(?:-{_C}(?:[.-]{_C})*)?")
 _DOTFILE = re.compile(r"\.(?:git\w*|env\w*|claude)")
+_DOMAIN = re.compile(rf"(?:www\.)?[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)*\.(?:{'|'.join(TLDS)})(?:\.(?:tw|hk|jp|uk|cn))?"
+                     r"(?:/[A-Za-z0-9._~%+=&?#-]*)*")
+_LONE_EXT = re.compile(rf"\.(?:{'|'.join(DOC_EXTS)})")  # .xlsx right after a Chinese name; lowercase only (.Doc is a word)
+_HOME = re.compile(rf"~/{_W}(?:/{_W})*/?")  # ~/Downloads: ~ is no Bopomofo key
+_FOLDER = re.compile(r"[A-Z][a-z]{2,}/")  # Desktop/ before a Chinese name: a capital is never a Bopomofo key
+_CAPS_DASH = re.compile(r"[A-Z]{2,}[A-Za-z]*(?:-[A-Za-z0-9]+)+")  # COVID-19, USB-C: capitals are never Bopomofo keys
 _EXT_END = re.compile(rf".*\.(?:{_EXT})", re.I)
 
 # A snippet is allowed to stick directly to preceding Chinese only when the character before its start is one of these keys (tones); otherwise only after a space, at the start of a line, or after non-ASCII
@@ -118,16 +134,26 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
         return None
     if s[0] == "/" and _SLASH_CMD.fullmatch(s):  # a leading /: also valid when a tone key comes before it (ㄥ cannot follow a tone)
         return (COST_SLASH_CMD, True) if len(s) >= 4 else None
-    if not strict and s[0] in "/.~" and not _DOTFILE.fullmatch(s):  # when stuck to preceding Chinese, a leading . or ~ is usually Bopomofo
+    if not strict and s[0] in "/.~" and not _DOTFILE.fullmatch(s) and not _LONE_EXT.fullmatch(s):  # when stuck to preceding Chinese, a leading . or ~ is usually Bopomofo
         return None
     if _URL.fullmatch(s):
         return COST_URL, True
+    if strict and _HOME.fullmatch(s):
+        return COST_PATH, False
+    if strict and _FOLDER.fullmatch(s) and known(s[:-1].lower()):
+        return COST_PATH2, False
     if _URL_HEAD.fullmatch(s):
         return COST_URL, False
     if strict and len(s) > 2 and _DRIVE.fullmatch(s):
         return COST_URL, True
     if _FLAG.fullmatch(s):
         return COST_FLAG, True
+    if strict and _domain_ok(s, known):
+        return COST_PATH, False
+    if _LONE_EXT.fullmatch(s):
+        return COST_FILE, False
+    if _CAPS_DASH.fullmatch(s):
+        return COST_SNAKE, False
     if _AT.fullmatch(s):
         return COST_AT, True
     if _GITREF.fullmatch(s):
@@ -171,6 +197,21 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
     return None
 
 
+def _domain_ok(s: str, known: Callable[[str], bool]) -> bool:
+    """A web address without https:// (shopee.tw, line.me/ti/p/abc): the name before the domain has two letters at least, so
+    Bopomofo stuck together with a dot (ㄡ) is not taken for one (gov.tw needs a space or the start of a line before it).
+    A domain that is Bopomofo keys too (.com, .so) needs more: www., a path, a second-level domain (.com.tw) or a name that is an English word."""
+    if not _DOMAIN.fullmatch(s) or s.endswith("."):
+        return False
+    host, slash, _ = s.partition("/")
+    labels = host.removeprefix("www.").split(".")
+    if sum(c.isalpha() for c in labels[0]) < 2:
+        return False
+    if labels[-1] not in _TLD_READS or host.startswith("www.") or slash or len(labels) > 2 and labels[-2] in TLDS:
+        return True
+    return known(labels[0].lower())
+
+
 def _backtick_end(keys: str, i: int) -> int | None:
     """If keys[i] is a backtick, the position of the closing backtick + 1; None if there is none or there is a newline in between."""
     j = keys.find("`", i + 1, i + 1 + 160)
@@ -190,6 +231,10 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
     prev = keys[start - 1] if start > 0 else ""
     strict = prev == "" or prev == " " or not prev.isascii() or prev == "\n"
     if not strict and prev not in _TONE_KEYS and prev != "`":
+        # 報價單.xlsx: the extension right after a Chinese name typed without its last tone
+        m = _LONE_EXT.match(keys, start)
+        if m and not keys[m.end() : m.end() + 1].isalnum():
+            return [(m.end(), COST_FILE, False, "")]
         return []
     ch = keys[start]
     if ch == "`":

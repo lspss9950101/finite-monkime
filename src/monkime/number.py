@@ -15,9 +15,20 @@ from functools import lru_cache
 
 from .bopomofo import KEY_TO_SYMBOL, syllable_to_keys
 
-STRONG = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d{1,2}:\d{2}(?::\d{2})?|\d{4}([-/])\d{1,2}\1\d{1,2}|\d+(?:\.\d+)?%|\d+(?:\.\d+){3}")
+STRONG = re.compile(
+    r"\d{1,3}(?:,\d{3})+(?:\.\d+)?%?"
+    r"|\d{1,2}:\d{2}(?::\d{2})?(?:[-~]\d{1,2}:\d{2}(?::\d{2})?)?"  # 15:00-17:00
+    r"|\d{4}([-/])\d{1,2}\1\d{1,2}"
+    r"|\d{1,2}/\d{1,2}[-~]\d{1,2}/\d{1,2}"  # 12/19-12/25
+    r"|0\d{1,3}-\d{3,4}-\d{3,4}"  # phone numbers: 0912-345-678, 02-2345-6789
+    r"|\d+(?:\.\d+)?%|\d+(?:\.\d+){3}")
 WEAK = re.compile(r"\d+\.\d+|\d+[-/~]\d+|\d{2,5}x\d{2,5}")
 LIST_MARK = re.compile(r"\d{1,2}\.(?= )")
+DECIMAL = re.compile(r"\d+\.(\d+)")
+# a number with a unit: 30cm, 64GB, 2.4GHz; left alone when the keys read as Bopomofo (5kg is 這是)
+WITH_UNIT = re.compile(r"\d+(?:\.\d+)?(?:cm|mm|km|kg|mg|ml|gb|mb|tb|kb|ghz|mhz|hz|fps|px|mah)(?![A-Za-z])", re.I)
+CAPS_NUMBER = re.compile(r"[A-Z]{1,3}\d{1,4}(?!\d)")  # B2, A4, F1: a capital is never a Bopomofo key
+COST_UNIT = 5.0
 DIGITS = re.compile(r"\d+")
 _SYLLABLE = re.compile(r"([125]?[890]|5)([3467]?)")
 # a separator that is Bopomofo too, with a tone after it: 5/4 正, 2.4 鬥, 294x96 帶來, 193-4 百二
@@ -98,6 +109,19 @@ class Numbers:
                 found = max(found, self.plain[part])
         return found
 
+    def _reads(self, keys: str) -> bool:
+        """Whether all of keys reads as Bopomofo syllables, each with or without its tone."""
+        ok = [True] + [False] * len(keys)
+        for i in range(len(keys)):
+            if not ok[i]:
+                continue
+            for k in (1, 2, 3, 4):
+                if i + k <= len(keys) and keys[i : i + k] in self.syllables:
+                    ok[i + k] = True
+                    if i + k < len(keys) and keys[i + k] in "3467":
+                        ok[i + k + 1] = True
+        return ok[-1]
+
     def _starts_syllable(self, keys: str, i: int) -> bool:
         """Whether keys[i] is the first key of a syllable that goes on after it (the 1 in 1u4)."""
         return any(keys[i : i + k] in self.syllables for k in (2, 3, 4) if i + k <= len(keys) and not keys[i + 1 : i + k].isdigit())
@@ -113,6 +137,9 @@ class Numbers:
         out: dict[int, float] = {}
         if free and (m := NAMES.match(keys, i)) and (m.end() == n or keys[m.end()] == " " or not keys[m.end()].isascii()):
             out[m.end()] = COST_NAME
+        # only standing alone: PVP28 is PVP + 達人 (28 ㄉㄚ ㄖㄣ), GB2k7 is GB + 的
+        if free and (m := CAPS_NUMBER.match(keys, i)) and keys[m.end() : m.end() + 1] in ("", " "):
+            out[m.end()] = min(out.get(m.end(), 99.0), COST_NAME)
         if not ch.isdigit():
             return list(out.items())
         extra = 0.0 if free else NOT_AT_BOUNDARY
@@ -128,6 +155,13 @@ class Numbers:
             else:
                 off, after = self.measure(keys, m.end()), keys[m.end() : m.end() + 1]
                 add(m.end(), (COST_TONELESS if ch in "125" and after != " " and after in KEY_TO_SYMBOL else COST_WEAK) - off)
+        if free and (m := WITH_UNIT.match(keys, i)) and not self._reads(m[0].lower()):
+            add(m.end(), COST_UNIT)
+        if (m := DECIMAL.match(keys, i)) and not _READS_AS_CHINESE.search(m[0]):
+            # 1.5倍: the measure word may begin with a digit key (倍 is 1o4), so the decimal can end before the last digits
+            for end in range(m.start(1) + 1, m.end()):
+                if (off := self.measure(keys, end)) == MEASURE:  # only with its tone: 3.13 + 1p3 is not 3.1 + 3本
+                    add(end, COST_WEAK - off + SPLIT)
         if before == "" and (m := LIST_MARK.match(keys)) and m[0][-2:] not in self.syllables:
             add(m.end(), COST_NOT_SYLLABLES)
         run = DIGITS.match(keys, i).end()  # type: ignore[union-attr]
@@ -138,8 +172,10 @@ class Numbers:
         return list(out.items())
 
     def _cost(self, keys: str, i: int, end: int, free: bool, off: float) -> float:
-        digits, after = keys[i:end], keys[end : end + 1]
+        digits, after, before = keys[i:end], keys[end : end + 1], keys[i - 1 : i]
         if after and after in "()+*=<>:~%" and toneless(digits) != 0:  # 2) or 3+: no syllable goes on there
+            return COST_NOT_SYLLABLES
+        if before and before in "+(#$" and toneless(digits) != 0:  # +886, (02), #3, $5: after these the digits are a number
             return COST_NOT_SYLLABLES
         missing = toneless(digits)
         if missing and len(digits) > 5 and len(_TONED.findall(digits)) > 1:  # 5458420: 滯炸彈, only the last tone is missing
