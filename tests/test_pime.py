@@ -631,3 +631,37 @@ def test_alt_hold_pick_left_collapses(svc):
     press(svc, ev(VK_RIGHT, down=(VK_MENU,)))
     _, r = press(svc, ev(VK_LEFT, down=(VK_MENU,)))  # in the first column: back to one column
     assert r["customizeUI"]["candPerRow"] == 1 and len(r["candidateList"]) == 9
+
+
+def _type_english(svc, text, before):
+    """English mode: each key goes to the program unless taken; returns what the document holds after it (before + output)."""
+    doc = before
+    for ch in text:
+        e = {**char_ev(ch), "textBefore": doc, "textAfter": ""}
+        eaten, r = press(svc, e)
+        doc += r.get("commitString", "") if eaten else ch
+    return doc
+
+
+@pytest.mark.parametrize("mode, before, typed, want", [
+    ("always", "我們", "meeting", "我們 meeting"),  # the first letter after Chinese gets the space, the rest pass through
+    ("keep", "我們", "meeting", "我們meeting"),  # spaces only as typed
+    ("never", "我們", "meeting", "我們meeting"),
+    ("always", "我們 ", "meeting", "我們 meeting"),  # already spaced
+    ("always", "等", "10", "等10"),  # numbers get none (10分鐘)
+    ("always", "hello ", "world", "hello world"),  # not after Chinese
+])
+def test_english_mode_space_after_chinese(svc, mode, before, typed, want):
+    """Chinese-English spacing looks at the text before the caret in English mode too, like the Chinese mode's lead space."""
+    svc.english = True
+    svc.s.user.spacing_mode = mode
+    assert _type_english(svc, typed, before) == want
+
+
+def test_english_mode_space_follows_the_learned_habit(svc):
+    """auto: a space only once the habit of spacing Chinese and English is clear."""
+    svc.english = True
+    svc.s.user.spacing_mode = "auto"
+    assert _type_english(svc, "ok", "好") == "好ok"
+    svc.s.user._add(svc.s.user.spacing, "spaced", 20.0)
+    assert _type_english(svc, "ok", "好") == "好 ok"

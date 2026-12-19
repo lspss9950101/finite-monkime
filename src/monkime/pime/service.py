@@ -30,7 +30,7 @@ from .. import combos
 from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..completion import zh_segments
 from ..session import PAGE_SIZE, Session
-from ..spacing import SpacingPolicy, render
+from ..spacing import SpacingPolicy, render, text_lang
 from . import phrases
 from .modes import ModeMemory
 from .settings import Settings
@@ -148,6 +148,7 @@ class MonkimeService:
         # quick phrases (phrases.py): the trigger just typed while composing (start keystroke, as typed, text), in English mode (as typed, text)
         self._phrase: tuple[int, str, str] | None = None
         self._phrase_en: tuple[str, str] | None = None
+        self._lead: str | None = None  # English mode: a letter typed right after Chinese, output with a space before it
         self._typed = ""  # English mode: the last characters that went to the program
         self._hinted: dict[str, str] = {}
         self._symbol: tuple[str, str, int, int] | None = None  # symbols offered with Tab (Session.symbol_fix)
@@ -528,6 +529,10 @@ class MonkimeService:
         if self._english_word(ev):  # Tab takes a completion or a correction (on_key_down: _typed_replaced)
             return True
         self._track(ev)
+        if self._lead_space(ev):  # 我們 + meeting typed in English mode: 我們 meeting, like the Chinese mode would give
+            self._lead = ev.char
+            self._typed = self._typed[:-1] + " " + ev.char
+            return True
         if ev.key_code == VK_BACK and not self.spell.word and not self.spell.unsure and _last_word(self._typed):
             self._before = None  # (from before this key)
             self._resume()  # the space after a word was deleted: its hint is back
@@ -536,6 +541,17 @@ class MonkimeService:
             self._unsure(True)
         self._offer_phrase()
         return False
+
+    def _lead_space(self, ev: KeyEvent) -> bool:
+        """English mode: a letter right after Chinese text gets a space before it when spaces are being added at Chinese-English
+        boundaries (setting zh_en_space "always", or a clear habit with "auto"); the same rule as the Chinese mode's lead space.
+        Needs the text before the caret from the program; digits get none (10分鐘)."""
+        ch = ev.char
+        if not ch or not (ch.isascii() and ch.isalpha()) or ev.ctrl or ev.alt:
+            return False
+        if not isinstance(self._before, str) or text_lang(self._before, True) != "zh" or self.s.user is None:
+            return False
+        return self.s.user.spacing_policy().auto_insert
 
     def _typed_replaced(self, cmd: dict) -> None:
         """Tab put a completion or a correction in: it may be a trigger now (ema → email)."""
@@ -621,6 +637,10 @@ class MonkimeService:
         if self.composing and self._phrase is not None and s.candidates is None and not s.picking and _is_tab(ev):
             self._put_phrase()
             return self._update(True)
+        if not self.composing and self._lead is not None:  # English mode: the letter after Chinese, with its space (_lead_space)
+            self._reply["commitString"] = " " + self._lead
+            self._lead = None
+            return True
         if not self.composing and self._phrase_en is not None and _is_tab(ev):  # English mode: the DLL replaces the trigger
             typed, text = self._phrase_en
             self._reply["replaceBeforeCaret"] = {"expect": typed, "text": text}
