@@ -921,7 +921,7 @@ function bind() {
   });
   $("#update-install").addEventListener("click", async () => {
     const r = await api.call("update.install"); if (r.error) { toast(r.error, true); return; }
-    toast("已啟動安裝程式；輸入法會短暫停止，裝完自動回來");
+    toast("已啟動安裝程式：設定視窗會先關閉，輸入法暫停約一分鐘，裝好後兩者都會自動回來");
   });
   $("#update-skip").addEventListener("click", async () => {
     if (!updateInfo || !updateInfo.latest) return;

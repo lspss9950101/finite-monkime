@@ -67,12 +67,12 @@ Name: "{autoprograms}\{cm:DiagShortcut}"; Filename: "{app}\monkime\python\python
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keyboard.ps1"""; Flags: runhidden runasoriginaluser waituntilterminated; Tasks: addkeyboard; StatusMsg: "{cm:AddKeyboard}"
-; start via File Explorer: when the installer itself runs as administrator, runasoriginaluser is still administrator,
-; running the launcher with administrator rights would make normal programs fail to connect
-Filename: "{win}\explorer.exe"; Parameters: """{app}\PIMELauncher.exe"""; Flags: nowait runasoriginaluser
+; PIMELauncher is started by StartLauncher (CurStepChanged), through File Explorer
 ; a first installation goes on to the quick setup; an update only offers the settings
 Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --page 快速設定 --wait 20"; WorkingDir: "{app}\monkime"; Description: "{cm:QuickSetup}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: IsFirstInstall
 Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --wait 20"; WorkingDir: "{app}\monkime"; Description: "{cm:OpenSettings}"; Flags: postinstall unchecked nowait skipifsilent runasoriginaluser; Check: not IsFirstInstall
+; an update from the settings window closes it (its files are replaced): open it again where it was, at 更新與診斷
+Filename: "{app}\monkime\python\pythonw.exe"; Parameters: "-X utf8 -m monkime.pime.settings_ui --page about --wait 30"; WorkingDir: "{app}\monkime"; Flags: nowait runasoriginaluser; Check: ReopenSettings
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keyboard.ps1"" -Remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveKeyboard"
@@ -90,6 +90,64 @@ var
   OldX64, OldX86: String;
   Installed: Boolean;
   Updating: Boolean;
+  { the settings window was open when the files were about to be replaced (an update started from it) }
+  SettingsWasOpen: Boolean;
+
+{ the current process is in a job object: an in-app update from 0.2.0/0.2.1 started this installer as a child of the backend, inside
+  PIMELauncher's job, which kills everything in it when StopRunning stops the launcher }
+function IsProcessInJob(Process: THandle; Job: THandle; var InJob: BOOL): BOOL; external 'IsProcessInJob@kernel32.dll stdcall';
+function GetCurrentProcess(): THandle; external 'GetCurrentProcess@kernel32.dll stdcall';
+
+function InJob(): Boolean;
+var
+  B: BOOL;
+begin
+  Result := IsProcessInJob(GetCurrentProcess(), 0, B) and B;
+end;
+
+{ start the installer again through File Explorer, outside the job (like updater.py does from 0.2.2 on); this copy then quits.
+  Only for a silent install (the in-app update); /OUTOFJOB keeps the new copy from doing it again }
+function RestartOutsideJob(): Boolean;
+var
+  Cmd: String;
+  Code: Integer;
+begin
+  Result := False;
+  if (not WizardSilent) or (ExpandConstant('{param:OUTOFJOB|0}') = '1') or (not InJob()) then
+    Exit;
+  Cmd := ExpandConstant('{tmp}\..\monkime-install.cmd');
+  if not SaveStringToFile(Cmd, '@start "" "' + ExpandConstant('{srcexe}') + '" /SILENT /SP- /NORESTART /OUTOFJOB=1 /LOG="' +
+      ExpandConstant('{localappdata}') + '\finite-monkime-install.log"' + #13#10, False) then
+    Exit;
+  Result := Exec(ExpandConstant('{win}\explorer.exe'), '"' + Cmd + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+  if Result then
+    Log('Started again outside the job object: ' + Cmd);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := not RestartOutsideJob();
+end;
+
+{ File Explorer starts it: when the installer runs as administrator, runasoriginaluser is still administrator, and a launcher with
+  administrator rights would make normal programs fail to connect. If the original user's part of Setup is gone (killed with a job),
+  the installer's own File Explorer call still hands it to the user's running File Explorer }
+procedure StartLauncher();
+var
+  Code: Integer;
+  Launcher: String;
+begin
+  Launcher := '"' + ExpandConstant('{app}\PIMELauncher.exe') + '"';
+  if not ExecAsOriginalUser(ExpandConstant('{win}\explorer.exe'), Launcher, '', SW_SHOWNORMAL, ewNoWait, Code) then begin
+    Log('Starting the launcher as the original user failed; asking File Explorer directly');
+    Exec(ExpandConstant('{win}\explorer.exe'), Launcher, '', SW_SHOWNORMAL, ewNoWait, Code);
+  end;
+end;
+
+function ReopenSettings(): Boolean;
+begin
+  Result := SettingsWasOpen and WizardSilent;
+end;
 
 function IsFirstInstall(): Boolean;
 begin
@@ -150,6 +208,11 @@ begin
   Python := ExpandConstant('{app}\monkime\python\python.exe');
   if FileExists(Python) and (not ExecAsOriginalUser(Python, '-X utf8 -m monkime.pipe data.flush', ExpandConstant('{app}\monkime'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0)) then
     Log('The backend did not confirm that it saved (not running, or an error)');
+  { exit code: how many settings windows of this installation are open }
+  SettingsWasOpen := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -Command "exit @(Get-CimInstance Win32_Process -Filter \"Name=''pythonw.exe''\" | Where-Object { $_.ExecutablePath -like ''' +
+    ExpandConstant('{app}') + '\*'' -and $_.CommandLine -like ''*monkime.pime.settings_ui*'' }).Count"', '', SW_HIDE, ewWaitUntilTerminated, Code)
+    and (Code > 0);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM PIMELauncher.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -Command "Get-Process python,pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' +
@@ -205,6 +268,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
     Installed := True;
+    StartLauncher();
     if OldX64 <> '' then
       DeleteFile(OldX64);  { stays if a program still uses it; the next update deletes it }
     if OldX86 <> '' then
@@ -213,8 +277,6 @@ begin
 end;
 
 procedure DeinitializeSetup();
-var
-  Code: Integer;
 begin
   if Installed or ((OldX64 = '') and (OldX86 = '')) then
     Exit;
@@ -223,7 +285,7 @@ begin
   PutBackDll('x86', OldX86, False);
   if FileExists(ExpandConstant('{app}\PIMELauncher.exe')) then begin
     RegWriteStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'finite-monkime', '"' + ExpandConstant('{app}\PIMELauncher.exe') + '"');
-    ExecAsOriginalUser(ExpandConstant('{win}\explorer.exe'), '"' + ExpandConstant('{app}\PIMELauncher.exe') + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+    StartLauncher();
   end;
 end;
 
