@@ -26,6 +26,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .. import combos
 from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..completion import zh_segments
 from ..session import PAGE_SIZE, Session
@@ -549,6 +550,8 @@ class MonkimeService:
     def _offer_phrase(self) -> None:
         on = self.custom_dll and self._typed and not self.spell.unsure
         self._phrase_en = phrases.in_text(self._phrases(), self._typed) if on else None
+        if self._phrase_en is None and on and self.cfg.symbols and combos.CATEGORY not in self.cfg.symbol_off:
+            self._phrase_en = combos.at_end(self._typed)  # -> offers →, replaced the same way as a quick phrase
         if self._phrase_en is not None:  # instead of a completion or a correction
             self.spell.shown = self._reply["spellHint"] = phrases.hint(*self._phrase_en)
             if self.ghost:
@@ -1181,7 +1184,9 @@ class MonkimeService:
             self._reply["compositionString"] = text + self._ghost
             self._reply["compositionGhost"] = len(text)
         # current segment (themed background, needs the finite-monkime build of the PIME DLL): the character just typed is also the selected segment
-        if segs:
+        if segs and s.current_segment() is None and s.selection is None:  # the insertion point at the very start: nothing selected
+            self._reply["compositionHighlight"] = [0, 0]
+        elif segs:
             first = last = idx
             rng = s.selection  # a range picked with Shift+direction may cover several segments: highlight the whole range
             if rng is not None:
@@ -1216,7 +1221,7 @@ class MonkimeService:
             self._reply["candidateShaded"] = shaded  # drawn on a faint background (finite-monkime DLL)
             self._reply["candidateCursor"] = at
             self._reply["showCandidates"] = True
-        elif self.cfg.show_reading:
+        elif self.cfg.show_reading and not (s.current_segment() is None and s.selection is None):  # (at the very start: nothing to read)
             reading = self.reading()
             if self._window != "reading" or reading != self._reading:
                 if self._window != "reading":

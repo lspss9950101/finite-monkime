@@ -45,6 +45,7 @@ CATEGORIES = {
     "flags": ("旗幟", "🏁 🚩 🏳️"),
     "kaomoji": ("顏文字", "(≧▽≦) ┐(´д`)┌ (╯°□°）╯︵ ┻━┻"),
     "other": ("其他符號", "♪ ☯ ⌘"),
+    "ascii": ("打 -> 按 Tab", "→ ≠ ≤ … ©"),  # combos.py: not in the candidate list, offered with Tab right after the keys
 }
 
 EARLY = 0.7  # score at which a symbol is placed after the first candidate

@@ -972,3 +972,50 @@ def test_a_selected_range_lists_its_keys_and_zhuyin_on_page_two(engine):
     assert "zhuyin" in kinds and "raw" in kinds
     if len(s.candidates) > PAGE_SIZE:
         assert {kinds["raw"], kinds["zhuyin"]} == {PAGE_SIZE, PAGE_SIZE + 1}
+
+
+def test_the_caret_is_always_right_after_the_selection(engine):
+    """而偶 selected whole with Shift+←, then ←: the very start, nothing selected (it became 「而」).
+    Shift+→ past the insertion point carries it along; at the very start, Shift+← selects nothing."""
+    s = typed(engine, "-.")
+    s.shrink()
+    assert s.selection == (0, 2)
+    s.caret_left()
+    assert s.selection is None and s.caret_pos() == 0 and s.current_segment() is None
+    s.shrink()
+    assert s.selection is None
+    s.extend()  # 而偶 stayed one word (it was selected), so the whole word
+    assert s.selection == (0, 2) and s.caret_pos() == 2
+    s = typed(engine, "-.")
+    s.caret_home()
+    s.extend()
+    assert s.selection == (0, 1) and s.caret_pos() == 1
+    s.extend()
+    assert s.selection == (0, 2) and s.caret_pos() == 2
+    s.shrink()
+    assert s.selection == (0, 1) and s.caret_pos() == 1
+    s.caret_right()
+    assert s.selection is None and s.caret_pos() == 1
+    s = typed(engine, KEYS_JIADIAN)
+    s.caret_left()
+    caret = s.caret_pos()
+    s.shrink()
+    s.extend()
+    s.extend()
+    assert s.selection[1] == s.caret_pos() > caret
+
+
+def test_a_selected_range_stays_one_word_when_the_caret_moves(engine):
+    """測試而>, 而> selected with Shift+←: after ← and → it is still one segment. A word cut while passing (測|試) is whole again."""
+    from monkime.reverse import sentence_to_keys
+
+    keys = sentence_to_keys("測試", engine.dict) + "->"
+    s = typed(engine, keys)
+    s.shrink()
+    assert s.selection == (5, 7)
+    s.caret_left()
+    s.caret_right()
+    assert [g.text for g in s.segments()] == ["測試", "而>"]
+    s.caret_home()
+    s.caret_end()
+    assert [g.text for g in s.segments()] == ["測試", "而>"]

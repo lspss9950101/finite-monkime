@@ -256,8 +256,11 @@ class Session:
         return max(len(segs) - 1, 0)
 
     def current_segment(self) -> Segment | None:
+        """The segment holding the character before the insertion point; None at the very start (nothing is before it, so nothing is selected)."""
         segs = self.segments()
-        return segs[self.cursor_index()] if segs else None
+        if not segs or self.caret == 0:
+            return None
+        return segs[self.cursor_index()]
 
     def caret_pos(self) -> int:
         return len(self.keys) if self.caret is None else min(self.caret, len(self.keys))
@@ -485,7 +488,13 @@ class Session:
         return sorted({0, len(self.keys), *(b for seg in self.segments() for b in (seg.start, seg.end))})
 
     def caret_left(self, word: bool = True) -> None:
-        """One word (segment) at a time; word=False: one character at a time (one syllable for Chinese)."""
+        """One word (segment) at a time; word=False: one character at a time (one syllable for Chinese).
+        With a Shift+arrow range: to its left edge, and the selection ends (而偶 selected, ←: the very start, nothing selected)."""
+        if (rng := self.selection) is not None:
+            self._keep_selected_word()
+            self._set_caret(rng[0])
+            self.candidates = None
+            return
         at = self.caret_pos()
         before = [u for u in (self._word_bounds() if word else self.units()) if u < at]
         if before:
@@ -493,6 +502,10 @@ class Session:
             self.candidates = None
 
     def caret_right(self, word: bool = True) -> None:
+        if self.selection is not None:  # the insertion point is already at the right edge of the range: only the selection ends
+            self._keep_selected_word()
+            self.candidates = None
+            return
         at = self.caret_pos()
         after = [u for u in (self._word_bounds() if word else self.units()) if u > at]
         if after:
@@ -500,10 +513,12 @@ class Session:
             self.candidates = None
 
     def caret_home(self) -> None:
+        self._keep_selected_word()
         self._set_caret(0)
         self.candidates = None
 
     def caret_end(self) -> None:
+        self._keep_selected_word()
         self._set_caret(len(self.keys))
         self.candidates = None
 
@@ -606,8 +621,14 @@ class Session:
             if len(units) < 2:
                 return
             caret = self.caret_pos()
+            if caret == 0 and d < 0:
+                return  # nothing before the insertion point
             a = max((i for i in range(len(units) - 1) if units[i] < caret), default=0)
             sel = self._sel = _Selection(self.keys, self.caret, units, a, a, a + 1, list(self.segments()), list(self.constraints))
+            if caret == 0:  # Shift+→ at the very start: the first character, and the insertion point moves after it
+                self._follow(sel)
+                self._apply_selection(sel)
+                return
             seg = self.current_segment()
             if self.select_first_word and seg is not None and seg.start in units and units[a + 1] == seg.end:
                 sel.lo = units.index(seg.start)
@@ -630,7 +651,15 @@ class Session:
                 sel.hi += 1
             else:
                 return
+        self._follow(sel)
         self._apply_selection(sel)
+
+    def _follow(self, sel: _Selection) -> None:
+        """The insertion point is always right after the range: it moves with the right edge (Shift+→ past it carries it along)."""
+        pos = sel.units[sel.hi]
+        if pos != self.caret_pos():
+            self._set_caret(pos)
+            sel.caret = self.caret
 
     def _apply_selection(self, sel: _Selection) -> None:
         """Moving the selection does not change what is shown (#15): the whole composition is fixed to the characters shown when the
@@ -735,6 +764,25 @@ class Session:
 
     def _end_selection(self) -> None:
         self._sel = None
+
+    def _keep_selected_word(self) -> None:
+        """The insertion point moves away from a Shift+arrow range: the range stays one word, as shown (測試而>, 而> selected: still one
+        segment when the insertion point comes back). Outside it, what was fixed only to keep the text still while selecting is let go,
+        as after a pick (測|試, cut while passing, is 測試 again)."""
+        sel = self._active_selection()
+        if sel is None:
+            return
+        lo, hi = sel.units[sel.lo], sel.units[sel.hi]
+        word = Constraint(lo, hi, "".join(g.text for g in self.segments() if g.start >= lo and g.end <= hi))
+        outside = self._unfreeze()
+        self._end_selection()
+        self.constraints = self._settle(
+            [c for c in self.constraints if c.end <= lo or c.start >= hi] + [word],
+            None if outside is None else [c for c in outside if c.end <= lo or c.start >= hi] + [word],
+        )
+        if not any((g.start, g.end) == (lo, hi) for g in sel.segs):  # a word of its own now (not just the one that was there)
+            self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi} | {(lo, hi)}
+        self._changed()
 
     def _settle(self, kept: list[Constraint], released: list[Constraint] | None) -> list[Constraint]:
         """After a pick while selecting: the rest of the sentence as shown (kept), or converted again (released) when that is better by
@@ -1182,18 +1230,36 @@ class Session:
         except ReverseLookupError:
             return None
 
-    SYMBOL_PICKS = 2  # a symbol picked this many times is offered with Tab when its name is typed
+    SYMBOL_PICKS = 1  # a symbol picked this many times is offered with Tab when its name is typed
 
     def symbol_fix(self, ignored=None) -> tuple[str, str, int, int] | None:
         """What Tab can turn into symbols at the current segment: (what it is now, the symbols, start, end); None if nothing.
         - punctuation typed in a row that was read as Chinese (a..b read as 某日, 5.. as 州區)
         - a word whose symbol or emoji the user has picked SYMBOL_PICKS times (讚 -> 👍)
+        - an ASCII combination just typed (-> → →, combos.py), never ignored
         Automatic results only: nothing for a segment the user has fixed. ignored(what it is now): the user does not want this one."""
         seg = self.current_segment()
+        if seg is not None and self.candidates is None and (combo := self._combo_fix(seg)) is not None:
+            return combo  # never ignored: specific enough to offer every time
         if seg is None or self.candidates is not None or seg.kind not in ("zh", "abbrev", "en") or (seg.start, seg.end) in self.manual:
             return None
         found = self._run_fix(seg) or self._emoji_fix(seg)
         return None if found is None or ignored is not None and ignored(found[0]) else found
+
+    def _combo_fix(self, seg: Segment) -> tuple[str, str, int, int] | None:
+        """An ASCII combination (combos.py) the keys end with at the current segment: -> offers →. Looked for in the keys, so > counts only
+        typed with Shift (-. is ㄦㄡ). Not when something inside was fixed by hand (after Tab, the → itself)."""
+        from .combos import CATEGORY, at_end
+
+        if not self.show_symbols or CATEGORY in self.symbol_off:
+            return None
+        found = at_end(self.keys[: seg.end])
+        if found is None:
+            return None
+        lo, hi = seg.end - len(found[0]), seg.end
+        if any(a < hi and lo < b for a, b in self.manual):
+            return None
+        return found[0], found[1], lo, hi
 
     def _run_fix(self, seg: Segment) -> tuple[str, str, int, int] | None:
         for m in PUNCT_RUN.finditer(self.keys):
@@ -1433,6 +1499,10 @@ class Session:
         seg = self.current_segment()
         if seg is None:
             return
+        rng = self.selection
+        if rng is not None and rng != (seg.start, seg.end):  # Shift+arrow selected a range: the whole range changes at once
+            self._toggle_range(*rng)
+            return
         self._rep.toggles += 1
         raw = self.keys[seg.start : seg.end]
         run = self._width_run(seg)
@@ -1461,6 +1531,23 @@ class Session:
                 c for c in self.constraints if c.end <= seg.start or c.start >= seg.end
             ] + [Constraint(seg.start, seg.end, raw)]
             self.manual.add((seg.start, seg.end))
+        self._changed()
+
+    def _toggle_range(self, lo: int, hi: int) -> None:
+        """toggle_raw on a selected range (ㄦㄡ selected whole -> "-." rather than "-偶"); the selection stays, so Tab keeps cycling:
+        Chinese -> keys as typed -> Bopomofo symbols -> back to the Chinese shown when the selection started."""
+        self._rep.toggles += 1
+        raw = self.keys[lo:hi]
+        zhuyin = keys_to_zhuyin(raw)
+        text = "".join(g.text for g in self.segments() if g.start >= lo and g.end <= hi)
+        new = zhuyin if text == raw and zhuyin and zhuyin != raw else None if text in (raw, zhuyin) else raw
+        self.manual = {m for m in self.manual if m[1] <= lo or m[0] >= hi}
+        if new is None:
+            self._apply_selection(self._sel)
+            return
+        self.constraints = [c for c in self.constraints if c.end <= lo or c.start >= hi] + [Constraint(lo, hi, new)]
+        self.manual.add((lo, hi))
+        self.cursor = lo
         self._changed()
 
     def _width_run(self, seg: Segment) -> list[Segment]:
