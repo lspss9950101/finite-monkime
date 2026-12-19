@@ -397,6 +397,11 @@ const SETUP = [
     ["只要中文", () => ({complete_zh: true, complete_en: false}), "迫不及 → 迫不及待"],
     ["只要英文", () => ({complete_zh: false, complete_en: true}), "environ → environment"],
     ["都不要", () => ({complete_zh: false, complete_en: false}), "打字時不跳出補完"]]},
+  {id: "space", title: "中文和英文之間要空一格嗎？", note: "例如「我們 meeting」或「我們meeting」。英數模式接在中文後面打也一樣。", opts: [
+    ["照我的習慣", () => ({zh_en_space: "auto"}), "看你平常有沒有打空格，習慣明確後沒打也幫你補"],
+    ["照我打的", () => ({zh_en_space: "keep"}), "有打才有，不會自己加"],
+    ["一律加", () => ({zh_en_space: "always"}), "我們 meeting"],
+    ["一律不加", () => ({zh_en_space: "never"}), "我們meeting；打了空格也拿掉"]]},
   {id: "words", title: "遇到沒見過的英文字，要記住嗎？", note: "記住以後，打中文時夾著這個字也認得。", opts: [
     ["自動記，也會問我", () => CHOICES.words.both(), "打過 3 次就記住；第二次打到時先問"],
     ["只自動記", () => CHOICES.words.auto(), "打過 3 次就記住，不會問"],

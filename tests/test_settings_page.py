@@ -117,9 +117,9 @@ def test_old_page_names_open_their_tab(ran):
 
 def test_quick_setup_and_preview(ran):
     setup = ran["setup"]
-    assert setup["ids"] == ["toggle", "sel", "typo", "fuzzy", "complete", "words", "ctrl", "log"]
+    assert setup["ids"] == ["toggle", "sel", "typo", "fuzzy", "complete", "space", "words", "ctrl", "log"]
     assert setup["untouched"] == {}  # only going through it changes nothing
-    assert setup["picked"] == {"toggle": 0, "sel": 0, "typo": 0, "complete": 0, "words": 0, "ctrl": 0, "log": -1}  # recording is never assumed
+    assert setup["picked"] == {"toggle": 0, "sel": 0, "typo": 0, "complete": 0, "space": 0, "words": 0, "ctrl": 0, "log": -1}  # recording is never assumed
     known = set(vars(Settings()))
     for options in setup["each"].values():
         done = [o for o in options if o]
@@ -133,6 +133,6 @@ def test_quick_setup_and_preview(ran):
     assert setup["shift"] == {"keys": {"toggle_raw": ["Ctrl+R"]}}
     assert setup["custom"] == [-1, {}]
     *pages, summary = setup["pages"]
-    assert [p.count('aria-pressed="true"') for p in pages] == [1, 1, 1, len(FUZZY_PAIRS), 1, 1, 1, 0]
+    assert [p.count('aria-pressed="true"') for p in pages] == [1, 1, 1, len(FUZZY_PAIRS), 1, 1, 1, 1, 0]
     assert "選字時用哪排鍵？" in summary and "字母 a–l" in summary and "undefined" not in "".join(setup["pages"])
     assert ran["ghost"]
