@@ -13,6 +13,7 @@ from monkime.evaluate import DEFAULT_CORPORA, load_cases
 from monkime.learning import UserModel
 from monkime.lm import BigramLM
 from monkime.session import Session
+from monkime.typo import TypoRate
 from monkime.store import UserStore
 
 
@@ -46,13 +47,12 @@ def test_light_features_equal_explain(engine, d, tones, noise):
                 "toneless": w["toneless"] * f.get("toneless", 0),
                 "space_after_toneless": w["space_after_toneless"] * f.get("space_after_toneless", 0),
                 "lm_bigram": w["lm_bigram"] * f.get("lm_bigram", 0),
-                "typo": sum(w[k] * v for k, v in f.items() if k.startswith("typo_") and k != "typo_untoned_drop"),
                 "rerank": 0.0,
             }
             for k in O.PARAMS:
                 assert g[k] == pytest.approx(want[k], abs=1e-6), (case.keys, c.text, k)
                 checked[k] += bool(want[k])
-    assert checked["lm_bigram"] and checked["typo" if noise else "lm_bigram"]
+    assert checked["lm_bigram"]
     if not tones:
         assert checked["toneless"]
 
@@ -67,8 +67,10 @@ def _typed(engine, user, keys):
 def test_commit_takes_a_step_and_undo_takes_it_back(engine):
     user = UserModel()
     before = O._base(engine)
+    rate = engine.typo_rate = TypoRate()  # the typo costs stay its own
     user.online.attach(engine)
-    assert engine.typo_rate is None
+    assert engine.typo_rate is rate
+    engine.typo_rate = None
     s = _typed(engine, user, "5k4ru8 2u042k7")  # 這家店的 with the LM
     assert s.text == "這家店的"
     s.constraints = [Constraint(7, 11, "電")]  # ㄉㄧㄢˋ picked as 電: the answer is the second candidate
@@ -98,7 +100,7 @@ def test_answer_outside_the_nbest_or_tutorial_learns_nothing(engine):
 def test_offsets_are_saved_and_applied_to_the_engines_own_values(engine, tmp_path):
     user = UserModel()
     user.online.theta["toneless"] = math.log(0.5)
-    user.online.theta["typo"] = math.log(2)
+    user.online.theta["rerank"] = math.log(2)
     user.online.steps = 7
     store = UserStore(tmp_path / "u.sqlite")
     store.save(user)
@@ -107,7 +109,6 @@ def test_offsets_are_saved_and_applied_to_the_engines_own_values(engine, tmp_pat
     own = O._base(engine)
     got.online.attach(engine)
     assert engine.config.toneless_penalty == pytest.approx(own["toneless"] * 0.5)
-    assert engine.config.typo_scale == pytest.approx(own["typo"] * 2)
     other = UserModel()  # another model on the same engine starts from the engine's own values, not the first one's
     other.online.attach(engine)
     assert engine.config.toneless_penalty == pytest.approx(own["toneless"])

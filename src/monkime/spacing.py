@@ -14,10 +14,12 @@ The setting zh_en_space replaces the habit with a fixed choice (MODES).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .engine import Segment
 
+_ALNUM_END, _ALNUM_START = re.compile(r"[A-Za-z0-9]+$"), re.compile(r"^[A-Za-z0-9]+")
 LANG_KINDS = {"zh", "abbrev", "en", "code", "user"}
 
 
@@ -27,6 +29,7 @@ class Boundary:
     right: int  # index of the segment on the right
     space: int | None  # index of the space segment between them (None if there is none)
     required: bool  # whether the space is a required separator
+    number: bool = False  # next to a number (10分鐘): no space is added, and the user's choice there says nothing about English
 
 
 # zh_en_space: "auto" follows the learned habit; "keep" outputs spaces as typed; "always" adds one at every boundary; "never" drops them
@@ -42,17 +45,23 @@ class SpacingPolicy:
     tail: bool = False  # a space after it, likewise for the text after it (added to the whole text only, not to partial renders)
 
 
-def char_lang(ch: str) -> str | None:
-    """The language of a character of the document next to the composition: "en" for ASCII letters and digits, "zh" for CJK."""
+_NUMBER = re.compile(r"\d[\d.,:/%~-]*")
+
+
+def text_lang(text: str, end: bool) -> str | None:
+    """The language of the document's text next to the composition, at its end (before the composition) or start (after it):
+    "en" for English (python3 too), "zh" for CJK, None for anything else, numbers included (10 ｜ 分鐘: no space)."""
+    ch = text[-1:] if end else text[:1]
     if not ch:
         return None
     if ch.isascii():
-        return "en" if ch.isalnum() else None
+        run = (_ALNUM_END if end else _ALNUM_START).search(text)
+        return "en" if run and not run.group().isdigit() else None
     return "zh" if "\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff" else None
 
 
 def edge_lang(seg: Segment) -> str | None:
-    return _lang(seg)
+    return None if seg.kind == "code" and _NUMBER.fullmatch(seg.text) else _lang(seg)
 
 
 def _lang(seg: Segment) -> str | None:
@@ -87,7 +96,8 @@ def find_boundaries(segments: list[Segment], keys: str) -> list[Boundary]:
                     before = keys[s.start - 1] if s.start > 0 else ""
                     after = keys[s.end] if s.end < len(keys) else ""
                     required = before.isascii() and before.isalpha() and after.isascii() and after.isalpha()
-                out.append(Boundary(i, j, space, required))
+                number = any(segments[k].kind == "code" and _NUMBER.fullmatch(segments[k].text) for k in (i, j))
+                out.append(Boundary(i, j, space, required, number))
         i += 1
     return out
 
@@ -99,7 +109,7 @@ def render(segments: list[Segment], keys: str, policy: SpacingPolicy) -> str:
     for b in find_boundaries(segments, keys):
         if b.space is not None and (not policy.keep_required if b.required else not policy.keep_free):
             drop.add(b.space)
-        elif b.space is None and policy.auto_insert:
+        elif b.space is None and policy.auto_insert and not b.number:
             insert_after.add(b.left)
     parts = [" "] if policy.lead else []
     for i, seg in enumerate(segments):

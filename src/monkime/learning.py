@@ -27,6 +27,9 @@ from .topics import ACTIVE, MIN_TERMS, Topics
 
 # segment kinds that are not learned
 MAX_GROWN = 4  # characters: the longest word grown from two words of the dictionary (UserModel._grow; a computation cap)
+FIRST_RIGHT = 0.836  # sentences right without a change (the forum's fit users, 2026-12-19)
+RETYPE_PRIOR = (1.0, 4.0)  # (kept, changed): weak, the user's own take over soon; the cost it gives (3.0) is where typing a wrong
+# word again is nearly as often right as with more (30%) and a right one least often changed (docs/typo.md)
 DISSOLVED = 1000.0  # cost added to a candidate word of the dictionary that went for the user: out of the lattice (a large number)
 MAX_PHRASE = 12  # characters, when one of the two is a grown word already: phrases grow on learned words (the engine's longest path)
 _SKIP_KINDS = {"space", "raw", "code", "sym", "zhuyin"}  # code snippets and special symbols are not learned as words
@@ -309,6 +312,7 @@ class UserModel:
         self.session_counts = SessionCounts()  # the session layer (LearnConfig.session_gamma_*)
         self.sitting: object | None = None  # the simulation's sessions (sittings); None = this typing session and scope
         # log likelihood of the user's choices under each of SESSION_WEIGHTS (_observe_session); the weight used is the posterior mean
+        self.retyped: list[float] = [0.0, 0.0]  # deleted while composing and typed again the same: kept after all, changed (retype_cost)
         self.session_ll: list[float] = [0.0] * (len(SESSION_WEIGHTS) * len(SESSION_BI_WEIGHTS))  # by (uni, bi), row by uni
         self._session_w: tuple[float, float] | None = None  # (uni, bi) weight in use; None: to compute
         self._session_w_fixed: tuple[float, float] | None = None  # (_observe_session: each weight in turn)
@@ -805,7 +809,7 @@ class UserModel:
         self._grow(segments, before)
         if keys is not None:
             for b in find_boundaries(segments, keys):
-                if not b.required:
+                if not b.required and not b.number:
                     self._add(self.spacing, "spaced" if b.space is not None else "tight", 1.0)
         if self.config.prune_every and int(self.clock) % self.config.prune_every == 0:
             self.prune()
@@ -831,6 +835,21 @@ class UserModel:
         gone = table.subtract(key, scope, amount * self.decay ** (self.clock - clock), self.clock, self.decay)
         if gone:
             self._undo.append(lambda: table.add(key, scope, gone, self.clock, self.decay))
+
+    def retype_cost(self) -> float:
+        """What was deleted while composing and is typed again with the same sounds costs this much more: the odds that it was wrong,
+        seen that it was deleted (Beta-Bernoulli: how often this user kept it after all), against the odds before that
+        (FIRST_RIGHT). 0 for a user who usually types the same again."""
+        kept, changed = (a + b for a, b in zip(RETYPE_PRIOR, self.retyped))
+        return max(0.0, math.log(changed / kept) + math.log(FIRST_RIGHT / (1.0 - FIRST_RIGHT)))
+
+    def observe_retyped(self, kept: int, changed: int) -> None:
+        """At a commit (undone with it)."""
+        if not kept and not changed:
+            return
+        before = list(self.retyped)
+        self.retyped = [before[0] + kept, before[1] + changed]
+        self._undo.append(lambda: setattr(self, "retyped", before))
 
     def _unfold(self, items: list[tuple]) -> None:
         """Before counts of b after a (items as in the journal) are taken back: those that went to the word a + b since (_absorb,
@@ -1410,6 +1429,7 @@ class UserModel:
             "floors": [[a, b, r] for (a, b), r in self.floors.items()],
             "dissolved": sorted(self.dissolved),
             "session_ll": list(self.session_ll),
+            "retyped": list(self.retyped),
             "topics": self.topics.dump(),
             "en_words": sorted(self.en_words),
             "symbol_picks": self.symbol_picks,
@@ -1447,6 +1467,7 @@ class UserModel:
         ll = data.get("session_ll")
         if ll and len(ll) == len(m.session_ll):
             m.session_ll = list(ll)
+        m.retyped = list(data.get("retyped", m.retyped))
         m.drop_learned_words(data.get("auto_words", ()))
         m.topics.load(data.get("topics", {}))
         m.en_words = set(data.get("en_words", []))

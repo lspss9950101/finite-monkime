@@ -2,7 +2,8 @@
 
 Offline learning gives the weights of the average user; the ones that differ most between people are kept here and nudged by
 SGD on every commit: how much a syllable typed without a tone costs (toneless), a space right after it (space_after_toneless),
-the bigram LM and reranker weights, and the multiplier of all typo costs (typo, which replaces typo.TypoRate).
+the bigram LM and reranker weights. The multiplier of the typo costs is not one of them: typo.TypoRate, which follows the recent
+typo rate, does better (2026-12-19, docs/weights.md).
 
 - Signal: the N-best of the sentence's keys (no constraints, as its first conversion) and the committed text as the answer; one
   step on the bounded log-likelihood of the answer. A sentence the user corrected counts fully; one committed untouched counts
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 
 from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
 
-PARAMS = ("toneless", "space_after_toneless", "lm_bigram", "rerank", "typo")
+PARAMS = ("toneless", "space_after_toneless", "lm_bigram", "rerank")
 CLAMP = math.log(4)
 
 
@@ -41,7 +42,6 @@ def _base(engine) -> dict[str, float]:
         "space_after_toneless": engine.config.space_after_toneless,
         "lm_bigram": engine.lm.config.weight if engine.lm is not None else 0.0,
         "rerank": rr.weight if rr is not None else 0.0,
-        "typo": engine.config.typo_scale,
     }
 
 
@@ -56,8 +56,6 @@ def gradients(engine, keys: str, cand, prev: str | None) -> dict[str, float]:
             body = keys[seg.start : seg.end]
             toned = sum(1 for c in body if c in KEY_TO_TONE)  # each syllable ends in at most one tone key
             out["toneless"] += cfg.toneless_penalty * max(0, len(seg.reading) - toned)
-            if seg.typo:
-                out["typo"] += seg.typo_cost - _unscaled(engine, keys, seg)
         elif seg.kind == "space" and seg.start > 0 and keys[seg.start - 1] in KEY_TO_SYMBOL:
             if abs(seg.cost - cfg.space_cost - cfg.space_after_toneless) < 1e-9:
                 out["space_after_toneless"] += cfg.space_after_toneless
@@ -68,40 +66,6 @@ def gradients(engine, keys: str, cand, prev: str | None) -> dict[str, float]:
     if rr is not None:
         out["rerank"] = -rr.weight * (cand.rerank or 0.0)
     return out
-
-
-def _unscaled(engine, keys: str, seg) -> float:
-    """The part of seg.typo_cost the typo multiplier does not scale: a dropped tone after an extra key (typo_untoned_drop) and
-    symbols typed in another order on the syllables that were not corrected. Found on the syllable path the lattice used."""
-    from .bopomofo import format_syllable
-
-    descs = tuple(d for d in seg.typo if d[0] != "tone")  # () for a wrong tone alone: its syllables can still be in another order
-    syl = engine.syllable_edges(keys)
-    n = len(seg.reading)
-    best = None
-
-    def walk(pos: int, path: tuple) -> None:
-        nonlocal best
-        if best is not None:
-            return
-        if len(path) == n:
-            if pos == seg.end and tuple(e[4] for e in path if e[4] is not None) == descs:
-                best = path
-            return
-        if pos >= len(keys):
-            return
-        for e in syl[pos]:
-            if format_syllable(e[1], e[2]) == seg.reading[len(path)]:
-                walk(e[0], path + (e,))
-
-    walk(seg.start, ())
-    if best is None:
-        return 0.0
-    cfg = engine.config
-    return sum(
-        (cfg.typo_untoned_drop if e[2] is None and e[4][0] in ("over", "ins") else 0.0) if e[4] is not None else e[3]
-        for e in best
-    )
 
 
 class OnlineWeights:
@@ -119,12 +83,11 @@ class OnlineWeights:
 
     def attach(self, engine) -> None:
         """Remember the engine's own values once (the global weights; several user models may share an engine only one at a time)
-        and apply this user's offsets. TypoRate is switched off: the typo multiplier is learned here."""
+        and apply this user's offsets."""
         if not hasattr(engine, "_online_base"):
             engine._online_base = _base(engine)
         self.engine = engine
         self.w0 = dict(engine._online_base)
-        engine.typo_rate = None
         self.apply()
 
     def detach(self) -> None:
@@ -151,7 +114,6 @@ class OnlineWeights:
             e.lm.config.weight = w["lm_bigram"]
         if e.reranker is not None:
             e.reranker.weight = w["rerank"]
-        e.config.typo_scale = w["typo"]
         e._memo_keys = None  # costs are cached per keys
 
     # ---- learning ----

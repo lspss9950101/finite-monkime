@@ -542,9 +542,13 @@ class MonkimeService:
             self._typed = self._typed[: -len(cmd["expect"])] + cmd["text"]
             self._offer_phrase()
 
+    def _phrases(self) -> list[dict]:
+        """The user's quick phrases; in the tutorial its own one too."""
+        return [phrases.PRACTICE, *self.cfg.phrases] if self.practicing() else self.cfg.phrases
+
     def _offer_phrase(self) -> None:
-        on = self.cfg.phrases and self.custom_dll and self._typed and not self.spell.unsure
-        self._phrase_en = phrases.in_text(self.cfg.phrases, self._typed) if on else None
+        on = self.custom_dll and self._typed and not self.spell.unsure
+        self._phrase_en = phrases.in_text(self._phrases(), self._typed) if on else None
         if self._phrase_en is not None:  # instead of a completion or a correction
             self.spell.shown = self._reply["spellHint"] = phrases.hint(*self._phrase_en)
             if self.ghost:
@@ -975,8 +979,8 @@ class MonkimeService:
         self._en_hint = self._ghost = self._zh_hint = self._phrase = None
         if not s.keys:
             self._zh_shown = {}  # the composition was cleared (Esc, deleted): nothing to learn from its hints
-        if self.cfg.phrases and self.custom_dll and s.keys and s.candidates is None and s.caret_pos() == len(s.keys):
-            self._phrase = phrases.in_composition(self.cfg.phrases, s.keys, s.segments())
+        if self.custom_dll and s.keys and s.candidates is None and s.caret_pos() == len(s.keys) and (ps := self._phrases()):
+            self._phrase = phrases.in_composition(ps, s.keys, s.segments())
         if self._phrase is not None:
             text = phrases.hint(*self._phrase[1:])
         elif self.custom_dll and not self.english and s.keys and s.candidates is None:

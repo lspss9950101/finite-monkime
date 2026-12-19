@@ -334,12 +334,9 @@ class Server:
         if self.updater is not None:
             self.updater.channel = s.update_channel
         if s.online_weights and online.engine is not engine:
-            online.attach(engine)  # also turns TypoRate off: the typo multiplier is one of the weights
+            online.attach(engine)
         elif not s.online_weights and online.engine is not None:
             online.detach()
-            from ..typo import TypoRate
-
-            engine.typo_rate = TypoRate()
 
     def _report(self, rep, svc=None) -> None:
         """Typing log for Session commit and abandon; not recorded when the setting is off. When a problem is serious and the feeling about it is still unclear, ask automatically."""
