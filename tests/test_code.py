@@ -160,3 +160,24 @@ def test_code_spacing_like_english(engine):
     from monkime.spacing import _lang
 
     assert _lang(best(engine, "origin/main").segments[0]) == "en"
+
+
+@pytest.mark.parametrize("text", [
+    "https://github.com/", "https://github.com/a/b/", "src/main/", "docs/images/", "/usr/bin/", "https:/",
+])
+def test_a_slash_at_the_end_stays(engine, text):
+    """The / was left out of the snippet and came out as ㄥ: https://github.com鞥."""
+    assert best(engine, text).text == text
+
+
+def test_a_url_stays_as_it_is_while_typed(engine):
+    url = "https://github.com/someone/project/blob/main/README.md"
+    for n in range(url.index(":") + 1, len(url) + 1):
+        if url[n - 1] != ".":  # (a dot not followed by anything yet is still ㄡ)
+            assert best(engine, url[:n]).text == url[:n]
+
+
+def test_chinese_ending_in_eng_is_not_a_folder(engine, d):
+    for text in ("不能", "我們的東方", "很冷"):
+        keys = sentence_to_keys(text, d)
+        assert not code_texts(best(engine, keys)) and not code_texts(best(engine, "".join(c for c in keys if c not in "3467 ")))

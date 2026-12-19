@@ -51,6 +51,7 @@ _C = r"(?:[A-Za-z]+|[A-Za-z]{4,}\d+|(?:v|rc)\d+|\d+)"
 _W = rf"\.?_*{_C}(?:[-_.]+{_C})*_*"  # one segment (file name, identifier, flag name)
 
 _URL = re.compile(rf"[A-Za-z][A-Za-z+.-]*://{_W}(?::\d+)?(?:/{_W})*/?(?:[?#][\w=&%./-]*\w)?")
+_URL_HEAD = re.compile(r"(?:https?|ftp|file|ssh|wss?):/")  # https://… typed this far
 _FLAG = re.compile(rf"--{_C}(?:-{_C})*")
 _SLASH_CMD = re.compile(r"/[A-Za-z]+(?:[-_][A-Za-z]+)*")
 _AT = re.compile(rf"(?:{_W})?@{_W}(?:/{_W})*")
@@ -115,6 +116,8 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
         return None
     if _URL.fullmatch(s):
         return COST_URL, True
+    if _URL_HEAD.fullmatch(s):
+        return COST_URL, False
     if _FLAG.fullmatch(s):
         return COST_FLAG, True
     if _AT.fullmatch(s):
@@ -198,7 +201,9 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
     out: list[tuple[int, float, bool, str]] = []
     for k in range(start + 2, end + 1):
         s = keys[start:k]
-        if not (s[-1].isalnum() or s.endswith("__")):  # the ending must be alphanumeric (exception: the __ of a dunder)
+        # the ending must be alphanumeric, the __ of a dunder, or the / of a URL or a folder (https://github.com/, src/main/:
+        # left out, it would be a syllable of its own, ㄥ 鞥)
+        if not (s[-1].isalnum() or s.endswith("__") or s[-1] == "/"):
             continue
         r = _classify(s, strict, known)
         if r is None:
@@ -208,5 +213,5 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
             cost += COST_TONE_END
         nxt = keys[k] if k < n else ""
         glued = nxt.isascii() and nxt.isalnum() and nxt != ""
-        out.append((k, cost, glued, _tail_word(s) if check_tail else ""))
+        out.append((k, cost, glued, _tail_word(s.rstrip("/")) if check_tail else ""))
     return out
