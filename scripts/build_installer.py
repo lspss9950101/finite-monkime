@@ -150,10 +150,17 @@ def embedded_python(dest: Path) -> None:
 def vc_runtime(python: Path) -> None:
     """The C++ runtime onnxruntime needs: not part of Windows, and the embedded Python only brings vcruntime140. Next to python.exe it is found first."""
     vswhere = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
-    vs = subprocess.run([vswhere, "-latest", "-products", "*", "-property", "installationPath"], capture_output=True, text=True).stdout.strip()
-    found = sorted(Path(vs).glob("VC/Redist/MSVC/14.*/x64/Microsoft.VC*.CRT"))
-    if not vs or not found:
+    # every installation, not only -latest: a newer Visual Studio may be there without the C++ redistributable (VS 18 next to 2022)
+    out = subprocess.run([vswhere, "-products", "*", "-property", "installationPath"], capture_output=True, text=True).stdout
+    found = sorted((p for vs in out.splitlines() if vs.strip() for p in Path(vs.strip()).glob("VC/Redist/MSVC/14.*/x64/Microsoft.VC*.CRT")),
+                   key=lambda p: tuple(int(x) for x in p.parents[1].name.split(".")))
+    if not found:
         sys.exit("The Visual C++ redistributable files (VC/Redist/MSVC) were not found: install Visual Studio Build Tools (C++)")
+    # onnxruntime is built with MSVC 14.40 or later: with an older msvcp140.dll it crashes on import (std::mutex, 0xC0000005)
+    newest = found[-1].parents[1].name
+    if tuple(int(x) for x in newest.split(".")[:2]) < (14, 40):
+        sys.exit(f"The newest Visual C++ redistributable found is {newest}; onnxruntime needs 14.40 or later. "
+                 "Add the latest MSVC build tools in the Visual Studio Installer (C++ desktop development)")
     for name in ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
         shutil.copy2(found[-1] / name, python / name)
 
@@ -210,8 +217,9 @@ def licenses(dest: Path, site: Path) -> None:
     lines += ["", "Rust 套件（編進 PIMELauncher.exe 與 monkime_core）"]
     crates = set()
     for manifest in (PIME_SRC / "PIMELauncher", ROOT / "core"):
-        meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"],
-                                         cwd=manifest, capture_output=True, check=True, text=True, encoding="utf-8").stdout)
+        meta = json.loads(subprocess.run([_cargo(), "metadata", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"],
+                                         cwd=manifest, capture_output=True, check=True, text=True, encoding="utf-8",
+                                         env=_cargo_env()).stdout)
         crates |= {(p["name"], p["version"], p.get("license") or "?") for p in meta["packages"] if p["source"]}
     lines += [f"- {n} {v}：{k}" for n, v, k in sorted(crates)]
     (dest / "THIRD-PARTY.txt").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
@@ -228,13 +236,36 @@ def packages(site: Path) -> None:
         shutil.rmtree(junk, ignore_errors=True)
 
 
+# Without Rust installed, maturin (which builds core/ during uv sync) downloads a private toolchain here and leaves PATH alone
+_PUCCINIALIN = Path(os.environ.get("LOCALAPPDATA", "")) / "puccinialin" / "puccinialin" / "Cache"
+
+
+def _cargo() -> str:
+    """cargo on PATH, or the toolchain maturin downloaded."""
+    if found := shutil.which("cargo"):
+        return found
+    private = _PUCCINIALIN / "rustup" / "toolchains" / "stable-x86_64-pc-windows-msvc" / "bin" / "cargo.exe"
+    if private.exists():
+        return str(private)
+    sys.exit("cargo not found: install Rust (https://rustup.rs/)")
+
+
+def _cargo_env() -> dict | None:
+    """With maturin's toolchain, its rustc must be found next to cargo."""
+    if shutil.which("cargo"):
+        return None
+    bin_dir = _PUCCINIALIN / "rustup" / "toolchains" / "stable-x86_64-pc-windows-msvc" / "bin"
+    return {**os.environ, "PATH": f"{bin_dir};{os.environ.get('PATH', '')}",
+            "CARGO_HOME": str(_PUCCINIALIN / "cargo"), "RUSTUP_HOME": str(_PUCCINIALIN / "rustup")}
+
+
 def launcher(dest: Path) -> None:
     """PIMELauncher (Rust): x64; PIME's .cargo/config defaults to i686, so it is set explicitly here."""
     cargo_dir = PIME_SRC / "PIMELauncher"
     if not cargo_dir.exists():
         sys.exit("build/pime-src not found: run scripts/build_pime_dll.py first (it downloads the PIME source)")
     target = "x86_64-pc-windows-msvc"
-    run(["cargo", "build", "--release", "--target", target], cwd=cargo_dir)
+    run([_cargo(), "build", "--release", "--target", target], cwd=cargo_dir, env=_cargo_env())
     shutil.copy2(cargo_dir / "target" / target / "release" / "PIMELauncher.exe", dest / "PIMELauncher.exe")
 
 
