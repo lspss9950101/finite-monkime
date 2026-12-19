@@ -89,6 +89,7 @@ class _Erased:
     start: int
     keys: str
     text: str
+    words: list[tuple[str | None, Segment, _Erased]] = field(default_factory=list)  # the words any of it was in: the text before, the word, its keys
 
     def typed_again(self, keys: str) -> int | None:
         """Where the same sounds typed again end (tones left out the first time may have been added); None if they are not there."""
@@ -198,6 +199,7 @@ class Session:
             out += [(d.start, t) for t in (d.text, *(s.text for _, s in d.rejected))]
         if self.avoid_erased and self.erased and (cost := self._retype_cost()) > 0:
             share = cost / self.engine.config.avoid_cost
+            # not the whole word a deleted character was a part of (在學): no more sentences came out right, and more right ones changed
             out += [(e.start, e.text, share) for e in self.erased if e.typed_again(self.keys) is not None]
         return tuple(dict.fromkeys(out))
 
@@ -358,7 +360,7 @@ class Session:
         if not self._backspacing:
             self._backspacing = True
             self.retyped_from = [*self.retyped_from[-4:], self.keys]
-            self._before_erasing = (self.keys, self._characters())
+            self._before_erasing = (self.keys, self._characters(), self.segments(), self.prev_context)
         if self._delete_selection():
             return
         at = self.caret_pos()
@@ -402,13 +404,20 @@ class Session:
         """The run of Backspaces is over (something is typed): remember what it took away, with its first character whole."""
         if self._before_erasing is None:
             return
-        old, chars = self._before_erasing
+        old, chars, segs, prev = self._before_erasing
         self._before_erasing = None
         lo = self.caret_pos()
         hi = len(old) - (len(self.keys) - lo)
         gone = [c for c in chars if c[1] > lo and c[0] < hi]
         if gone and hi > lo and _HAN.search("".join(c[2] for c in gone)):
-            self.erased = [*self.erased[-4:], _Erased(gone[0][0], old[gone[0][0] : gone[-1][1]], "".join(c[2] for c in gone))]
+            words = []
+            for seg in segs:
+                if seg.kind == "zh" and seg.end > gone[0][0] and seg.start < gone[-1][1]:
+                    words.append((prev, seg, _Erased(seg.start, old[seg.start : seg.end], seg.text)))
+                if seg.kind not in ("space", "raw"):
+                    prev = seg.text
+            self.erased = [*self.erased[-4:],
+                           _Erased(gone[0][0], old[gone[0][0] : gone[-1][1]], "".join(c[2] for c in gone), words)]
 
     def _delete_selection(self) -> bool:
         """Backspace or Delete with a range selected (Shift+arrow) deletes the range, to type it again in place."""
@@ -1530,6 +1539,8 @@ class Session:
         segs = best.segments
         manual_idx = {i for i, s in enumerate(segs) if (s.start, s.end) in self.manual}
         self._settle_dropped(segs)
+        if self.learn_after and self.learning:
+            self._settle_erased()
         # Decide the output first according to the habit from before the commit, then learn
         record = Committed(self.text, segs, manual_idx, list(self.rejected), self.prev_context, keys=self.keys)
         record.first_ok = self._rep.first_ok
@@ -1626,6 +1637,19 @@ class Session:
             if d in again:
                 self.rejected += [(p, s) for p, s in d.rejected if s.text != final]
             self._not_found(d.text, d.reading, final)
+
+    def _settle_erased(self) -> None:
+        """Words deleted while composing and typed again with the same sounds were wrong unless they are there now: counted like
+        words deleted after a commit and typed again (_compare_with_deleted)."""
+        chars = self._characters() if self.erased else []
+        seen = {(s.start, s.text) for _, s in self.rejected}
+        for prev, seg, word in (w for e in self.erased for w in e.words):
+            end = word.typed_again(self.keys)
+            if end is None or (seg.start, seg.text) in seen:
+                continue
+            if "".join(c[2] for c in chars if c[0] >= word.start and c[1] <= end) != word.text:
+                seen.add((seg.start, seg.text))
+                self.rejected.append((prev, seg))
 
     def _not_found(self, picked: str, reading: tuple[str, ...], final: str) -> None:
         if final != picked:

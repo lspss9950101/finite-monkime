@@ -51,11 +51,12 @@ def test_every_page_name_opens_a_page_or_tab():
     assert set(re.findall(r'data-tab="(\w+)"', HTML)) == {i[4:] for i in IDS if i.startswith("tab-") and i != "tab-new"}
 
 
+FUZZY_PAIRS = ["ㄣㄥ", "ㄓㄗ"]
 HARNESS = r"""
 const js = require("fs").readFileSync(0, "utf8"), given = JSON.parse(process.argv[1]);
 const el = new Proxy(function () {}, {get: (t, k) => k === Symbol.toPrimitive ? () => "" : k === "forEach" ? () => {} : k === "innerHTML" ? "" : el, set: () => true, apply: () => el});
 const probe = `globalThis.run = () => {
-  Object.assign(S, given); const out = {first: {}, back: {}, pages: {}};
+  Object.assign(S, given); const first = structuredClone(S.values); const out = {first: {}, back: {}, pages: {}};
   for (const id of Object.keys(CHOICES)) {
     out.first[id] = choiceOf(id); out.back[id] = {};
     for (const v of Object.keys(CHOICES[id])) { Object.assign(S.values, CHOICES[id][v]()); out.back[id][v] = [choiceOf(id), CHOICES[id][v]()]; }
@@ -64,7 +65,16 @@ const probe = `globalThis.run = () => {
   const before = JSON.stringify(S.values); renderChoices();
   out.custom = [choiceOf("hints"), choiceOf("typo")]; out.untouched = before === JSON.stringify(S.values) && !Object.keys(pending).length;
   for (const n of ["words", "mydata", "diag", "about", "look", "mydata"]) out.pages[n] = place(n);
-  startSetup(); setupAns.space = "always"; out.setup = setupPlan();
+  const q = id => SETUP.find(x => x.id === id), fresh = v => { Object.assign(S.values, first, {typing_log_asked: false, keys: {}}, v || {}); startSetup(); };
+  fresh(); out.setup = {untouched: setupPlan(), ids: setupQs().map(x => x.id), picked: Object.fromEntries(SETUP.filter(x => x.opts).map(x => [x.id, setupPicked(x)])), each: {}};
+  for (const x of SETUP.filter(x => x.opts)) out.setup.each[x.id] = x.opts.map((o, i) => { if (!o[1]) return null; fresh(); setupPick(x, i); return [setupPicked(x) === i, o[1]()]; });
+  fresh(); setupPick(q("log"), 2); setupFuzzy("ㄣㄥ"); out.setup.plan = setupPlan();
+  setupPick(q("typo"), 2); out.setup.off = [setupQs().map(x => x.id), Object.keys(setupPlan())];
+  setupPick(q("typo"), 0); setupFuzzy("ㄣㄥ"); out.setup.back = setupPlan();
+  fresh({keys: {toggle_english: ["Ctrl+Space"], toggle_raw: ["Ctrl+R"]}}); out.setup.key = [setupPicked(q("toggle")), setupAnswer(q("toggle"))];
+  out.setup.other = setupKeys("F9"); setupPick(q("toggle"), 0); out.setup.shift = setupPlan();
+  fresh({typo_off: ["tone"]}); out.setup.custom = [setupPicked(q("typo")), setupPlan()];
+  fresh(); setupPick(q("sel"), 1); out.setup.pages = [...SETUP.map(setupQuestion), setupSummary()];
   const box = {}; drawPreview(box, false); out.ghost = /<span style="[^"]*">法<\\/span>/.test(box.innerHTML);
   return out;
 };
@@ -81,7 +91,7 @@ def ran():
     if node is None:
         pytest.skip("needs node")
     values = {k: v for k, v in vars(Settings()).items()}
-    given = {"values": values, "style": default_style("#279165"), "fuzzyPairs": [], "typoKinds": [[k, *v] for k, v in TYPO_KINDS.items()]}
+    given = {"values": values, "style": default_style("#279165"), "fuzzyPairs": FUZZY_PAIRS, "typoKinds": [[k, *v] for k, v in TYPO_KINDS.items()]}
     r = subprocess.run([node, "-e", HARNESS, json.dumps(given)], input=JS, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
@@ -106,4 +116,23 @@ def test_old_page_names_open_their_tab(ran):
 
 
 def test_quick_setup_and_preview(ran):
-    assert ran["setup"]["zh_en_space"] == "always" and ran["ghost"]
+    setup = ran["setup"]
+    assert setup["ids"] == ["toggle", "sel", "typo", "fuzzy", "complete", "words", "ctrl", "log"]
+    assert setup["untouched"] == {}  # only going through it changes nothing
+    assert setup["picked"] == {"toggle": 0, "sel": 0, "typo": 0, "complete": 0, "words": 0, "ctrl": 0, "log": -1}  # recording is never assumed
+    known = set(vars(Settings()))
+    for options in setup["each"].values():
+        done = [o for o in options if o]
+        assert all(marked and set(sets) <= known for marked, sets in done)
+        assert len({json.dumps(sets, sort_keys=True) for _, sets in done}) == len(done)  # no two options do the same
+    assert setup["plan"] == {"typing_log": False, "fuzzy_off": ["ㄣㄥ"]}
+    assert "fuzzy" not in setup["off"][0] and set(setup["off"][1]) == {"typo_off", "typing_log"}  # a skipped question changes nothing
+    assert setup["back"] == {"typing_log": False}
+    assert setup["key"] == [1, "Ctrl＋Space"]
+    assert setup["other"] == {"toggle_raw": ["Ctrl+R"], "toggle_english": ["F9"]}  # other shortcuts are kept
+    assert setup["shift"] == {"keys": {"toggle_raw": ["Ctrl+R"]}}
+    assert setup["custom"] == [-1, {}]
+    *pages, summary = setup["pages"]
+    assert [p.count('aria-pressed="true"') for p in pages] == [1, 1, 1, len(FUZZY_PAIRS), 1, 1, 1, 0]
+    assert "選字時用哪排鍵？" in summary and "字母 a–l" in summary and "undefined" not in "".join(setup["pages"])
+    assert ran["ghost"]

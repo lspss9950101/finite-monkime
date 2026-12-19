@@ -69,3 +69,40 @@ def test_explain_with_a_share(engine):  # noqa: F811
     avoid = ((6, plain[2:], 0.5), (0, plain[:2], 0.25))
     for c in engine.convert(keys, n=8, scorer=user, avoid=avoid):
         assert F.total(F.weights(engine, user), F.explain(engine, keys, c, user, avoid=avoid)) == pytest.approx(c.cost)
+
+
+def test_what_was_wrong_is_learned_like_after_a_commit(engine):  # noqa: F811
+    def neg(after_commit):
+        user = UserModel()
+        s = Session(engine, user)
+        first = type_(s, "g4")
+        if after_commit:
+            s.commit()
+            s.recent.backspace()
+        else:
+            s.backspace()
+        again = type_(s, "g4")
+        s.commit()
+        assert first != again
+        return {w: user._effective(user.neg_uni, w) for w in (first, again)}, user, s
+
+    now, user, s = neg(False)
+    assert now == neg(True)[0] and list(now.values())[0] > 0 and list(now.values())[1] == 0
+    s.undo_commit()
+    assert not any(user._effective(user.neg_uni, w) for w in now)
+
+
+def test_nothing_is_learned_when_it_was_right_after_all(engine):  # noqa: F811
+    user = UserModel()
+    s = Session(engine, user)
+    s.avoid_erased = False  # the same comes out again
+    first = type_(s, "g4")
+    s.backspace()
+    assert type_(s, "g4") == first
+    s.commit()
+    assert not user.neg_uni.data
+    type_(s, "g4")
+    s.backspace()
+    type_(s, "w8 ")  # something else: a change of mind
+    s.commit()
+    assert not user.neg_uni.data
