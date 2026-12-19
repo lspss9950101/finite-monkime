@@ -7,9 +7,11 @@
   skipped neither.
 - A newer one is downloaded in the background (data folder\\updates) and checked against the SHA-256 GitHub gives for the file
   (asset digest): a file that does not match, or one without a digest, is deleted and never started.
-- Installing is the user's choice (the language bar menu or the settings window): the installer is started on its own (not as a child of
-  this process, since it stops the backend), with /SILENT: it asks for administrator rights, saves what was learned, replaces the
-  files and starts the new version; nothing needs a restart.
+- Installing is the user's choice (the language bar menu or the settings window): the installer is started by File Explorer, with
+  /SILENT: it asks for administrator rights, saves what was learned, replaces the files and starts the new version; nothing needs a
+  restart. Not as a child of this process: PIMELauncher keeps itself and its backends in a job object that kills everything in it when
+  it closes, and the installer stops PIMELauncher, so a child of the backend would be killed halfway (the launcher never came back).
+  Its log goes to updates\\install.log.
 - Running from a git checkout (development) does not check by itself.
 """
 
@@ -20,6 +22,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -106,9 +109,23 @@ def _download(url: str, dest: Path, version: str) -> None:
             f.write(chunk)
 
 
+def installer_command(path: Path) -> str:
+    """The batch file that starts the installer (start: its console window closes right away), with a log next to it."""
+    log_file = path.parent / "install.log"
+    return f'@start "" "{path}" {INSTALLER_ARGS} /LOG="{log_file}"\r\n'
+
+
 def _start_installer(path: Path) -> None:
-    """Started through the shell, on its own: it outlives this process (which the installer stops) and asks for administrator rights."""
-    os.startfile(str(path), "open", INSTALLER_ARGS)  # type: ignore[attr-defined]  # Windows only
+    """Handed to File Explorer, which runs it: outside PIMELauncher's job object (see the module docstring), so it outlives the backend
+    and the launcher it stops. File Explorer passes no arguments to a program, so it runs a batch file that starts the installer."""
+    cmd = path.parent / "install.cmd"
+    text = installer_command(path)
+    try:  # cmd.exe reads a batch file in the console (OEM) code page; a user name it cannot hold: switch to UTF-8 first
+        data = text.encode("oem" if os.name == "nt" else "utf-8")
+    except UnicodeEncodeError:
+        data = ("@chcp 65001 >nul\r\n" + text).encode("utf-8")
+    cmd.write_bytes(data)
+    subprocess.Popen(["explorer.exe", str(cmd)], close_fds=True)  # an explorer.exe started here hands it to the running one and exits
 
 
 def is_dev_checkout() -> bool:

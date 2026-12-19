@@ -1,5 +1,6 @@
 """Checking for updates (pime/updater.py): which release counts, the SHA-256 check, installing, skipping, the one-time hint, the menu."""
 
+import os
 import hashlib
 from pathlib import Path
 
@@ -158,3 +159,26 @@ def test_server_hints_once_after_commit(tmp_path):
     assert svc.update_ready() == ""
     server.settings.check_updates = True
     assert server.install_update() == "" and len(launched) == 1
+
+
+def test_installer_command_starts_it_silently_with_a_log(tmp_path):
+    from monkime.pime.updater import installer_command
+
+    exe = tmp_path / "updates" / "finite-monkime-setup-0.2.2-alpha.exe"
+    cmd = installer_command(exe)
+    assert cmd.startswith(f'@start "" "{exe}" /SILENT /SP- /NORESTART ')
+    assert f'/LOG="{exe.parent / "install.log"}"' in cmd
+
+
+def test_installer_is_handed_to_file_explorer(tmp_path, monkeypatch):
+    """Not a child of the backend: PIMELauncher's job object would kill it when the installer stops the launcher."""
+    import monkime.pime.updater as up
+
+    started = []
+    monkeypatch.setattr(up.subprocess, "Popen", lambda args, **kw: started.append(args))
+    monkeypatch.setattr(up.os, "startfile", lambda *a, **kw: pytest.fail("os.startfile makes it a child of the backend"), raising=False)
+    exe = tmp_path / "finite-monkime-setup-0.2.2-alpha.exe"
+    up._start_installer(exe)
+    cmd = tmp_path / "install.cmd"
+    assert started == [["explorer.exe", str(cmd)]]
+    assert cmd.read_bytes().decode("oem" if os.name == "nt" else "utf-8") == up.installer_command(exe)
