@@ -1,4 +1,4 @@
-"""Learning history and candidate explanations (docs/roadmap.md differentiation direction 4; both are optional features, off by default).
+"""Learning history and candidate explanations (docs/frontend.md 「學習紀錄與候選說明」; both are optional features, off by default).
 
 Learning history (setting learn_history): each commit records one entry of what was learned. The settings window's learning-history page lists them, and each entry can be undone.
 - Only what was learned is recorded: words you picked yourself, automatic results you changed, typo habits, and new words promoted. Automatic results accepted as-is are not recorded:

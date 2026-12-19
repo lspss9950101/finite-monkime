@@ -1,4 +1,4 @@
-"""The engine's cost as a log-linear model: cost = Σ weight × feature (docs/roadmap.md, "統一成 log-linear").
+"""The engine's cost as a log-linear model: cost = Σ weight × feature (docs/weights.md, "統一成 log-linear").
 
 Nothing here changes how the engine decodes. It names every weight (WEIGHTS: where the current value lives) and takes the cost of any
 candidate apart into features (explain), so that sum(weight × feature) gives back the engine's cost. That is what learning the weights

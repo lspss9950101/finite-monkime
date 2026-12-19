@@ -67,7 +67,7 @@ def test_snippet_glued_to_chinese(engine, d, snippet, request):
     """Snippets stuck directly next to Chinese, with no space typed."""
     if snippet == "https://github.com/EasyIME/PIME":
         # the keys of 好 (cl3) can as well end the URL: a close call either way (a space is the way to say where it ends);
-        # see docs/roadmap.md, 中英相接的邊界
+        # see docs/roadmap.md B4, 中英相接的邊界
         request.applymarker(pytest.mark.xfail(reason="cl3 after a URL: a close call", strict=False))
     keys = sentence_to_keys(f"我們{snippet}好嗎", d, separators=False)
     assert best(engine, keys).text == f"我們{snippet}好嗎"
