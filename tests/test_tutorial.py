@@ -7,7 +7,7 @@ import pytest
 
 from monkime.learning import UserModel
 from monkime.pime import settings_ui
-from monkime.pime.keys import VK_BACK, VK_DOWN, VK_LEFT, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB
+from monkime.pime.keys import VK_BACK, VK_DOWN, VK_LEFT, VK_MENU, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB
 from monkime.pime.service import MonkimeService
 from monkime.session import Session
 from test_pime import engine, ev, press, type_keys  # noqa: F401
@@ -20,11 +20,15 @@ OEM = {";": 0xBA, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF}
 
 def play(svc, lesson) -> list[str]:
     """What is in the practice box after every commit."""
-    doc, seen = "", []
+    doc, seen, alt = "", [], False
     for k in lesson["seq"]:
         if k == "Shift":
             press(svc, ev(VK_SHIFT, down=(VK_SHIFT,)))
             press(svc, ev(VK_SHIFT), up=True)
+            continue
+        if k in ("按住 Alt", "放開 Alt"):
+            alt = k == "按住 Alt"
+            press(svc, ev(VK_MENU, down=(VK_MENU,) if alt else ()), up=not alt)
             continue
         if k == "Shift＋←":
             press(svc, ev(VK_LEFT, down=(VK_SHIFT,)))
@@ -34,7 +38,7 @@ def play(svc, lesson) -> list[str]:
             assert lesson["pick"] in texts, texts  # on the first page
             k = str(texts.index(lesson["pick"]) + 1)
         char = k if len(k) == 1 and k not in "←↓" else ""
-        eaten, reply = press(svc, ev(NAMED.get(k) or OEM.get(k) or ord(k.upper()), char))
+        eaten, reply = press(svc, ev(NAMED.get(k) or OEM.get(k) or ord(k.upper()), "" if alt else char, down=(VK_MENU,) if alt else ()))
         if eaten:
             doc += reply.get("commitString") or ""
         elif k == "Backspace":
@@ -106,3 +110,10 @@ def test_practice_is_only_for_the_window_in_front(engine, monkeypatch):  # noqa:
     assert svc.practicing()
     api.practice(11, False)
     assert not svc.practicing()
+
+
+def test_the_practice_phrase_is_only_in_the_tutorial(engine):  # noqa: F811
+    svc = service(engine, UserModel(), practicing=False)
+    for k in "addr;":
+        press(svc, ev(OEM.get(k) or ord(k.upper()), k))
+    assert svc._phrase is None

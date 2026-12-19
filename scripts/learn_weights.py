@@ -4,7 +4,7 @@
     uv run python scripts/learn_weights.py fit w0.npz [w1.npz ...] --out w1.json [--l2 0.01]
     uv run python scripts/learn_weights.py eval --weights w1.json [w2.json ...] [--split holdout] [--per-user 1000] [--jobs 14]
 
-collect: runs the simulation (sim users, learning on, prequential) under several typing conditions. When a sentence has been typed,
+collect: runs the simulation (forum users outside the evaluation, split "learn", learning on, prequential) under several typing conditions. When a sentence has been typed,
 the same convert() call that gives Session.best is asked for its N-best; each candidate is taken apart with features.explain and the
 one that is the reference sentence is the label. The weights the simulation runs with are --weights (default: the current ones), so
 after a fit, collect again with the new weights: pruning depends on the weights, so the N-best changes too.
@@ -22,6 +22,7 @@ import os
 import statistics
 import sys
 import time
+import zlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -33,13 +34,15 @@ sys.path.insert(0, str(ROOT / "src"))
 from monkime import features as F  # noqa: E402
 from monkime import simulate as S  # noqa: E402
 from monkime.learning import LearnConfig  # noqa: E402
-from monkime.session import Session  # noqa: E402
+from monkime.session import BEFORE, Session  # noqa: E402
 
 # Also used as thresholds or inside composites (smart punctuation, "is this English"), so a feature does not show all they do
 NOT_LEARNED = {"raw", "literal", "en_oov"}
 LEARN = [n for n in F.WEIGHTS if n not in NOT_LEARNED]
 # The N-best is the reranker's head (top_k), every candidate scored by it: the margin gate ("within 4 of the first") is off when
 # collecting, so rerank is an ordinary feature. A weights file may set "_margin" (null = off); eval of the current weights keeps 4.
+
+FIT = ROOT / "user_data" / "cw" / "fit"  # users/*.tsv of forum users that are not the evaluation's
 
 CONDITIONS = {
     "clean": {},
@@ -108,7 +111,7 @@ def _record(session) -> None:
     engine = session.engine
     keys = session.keys
     ref = _CAP["ref"]
-    kw = dict(prev=session.prev_context, before=session.context_text[-3:] if session.adjacent else "",
+    kw = dict(prev=session.prev_context, before=session.text_before()[-BEFORE:],
               after=session.after_text, avoid=session._avoid())
     rr = engine.reranker
     cands = engine.convert(keys, n=rr.top_k, scorer=session.user, **kw)
@@ -203,10 +206,10 @@ _ONLINE: Online | None = None
 
 def _online_user(args):
     global _ONLINE
-    user, cond, per_user, lr, l2 = args
+    user, cond, per_user, corpus, lr, l2 = args
     _CAP["out"] = []
     _ONLINE = Online(_W, lr, l2)
-    opts = S.SimOptions(per_user=per_user, config=_learn_config(), **{**CONDITIONS[cond], "adapt": False})
+    opts = S.SimOptions(corpus=corpus, per_user=per_user, config=_learn_config(), **{**CONDITIONS[cond], "adapt": False})
     t, _, _ = S.simulate_user(S._WORKER[0], S._WORKER[1], user, opts)
     _CAP.pop("out")
     learned = {k: round(_ONLINE.value(k), 3) for k in Online.PARAMS}
@@ -215,21 +218,30 @@ def _online_user(args):
 
 
 def _collect_user(args):
-    user, cond, per_user = args
+    user, cond, per_user, corpus = args
     _CAP["out"] = []
-    opts = S.SimOptions(per_user=per_user, config=_learn_config(), **CONDITIONS[cond])
+    opts = S.SimOptions(corpus=corpus, per_user=per_user, config=_learn_config(), **CONDITIONS[cond])
     t, _, _ = S.simulate_user(S._WORKER[0], S._WORKER[1], user, opts)
     return user, cond, _CAP.pop("out"), (t.first_correct, t.sentences, t.actions)
 
 
 def _run_user(args):
-    user, cond, per_user = args
-    opts = S.SimOptions(per_user=per_user, config=_learn_config(), **CONDITIONS[cond])
+    user, cond, per_user, corpus = args
+    opts = S.SimOptions(corpus=corpus, per_user=per_user, config=_learn_config(), **CONDITIONS[cond])
     t, _, _ = S.simulate_user(S._WORKER[0], S._WORKER[1], user, opts)
     return user, cond, (t.first_correct, t.sentences, t.actions)
 
 
+def _corpus(split: str) -> str:
+    """learn and dev: the forum's users outside the evaluation (--fit-users); sim and holdout are the evaluation's, only to check at the end."""
+    return str(FIT) if split in ("learn", "dev") else "bahamut"
+
+
 def _users(split: str, n: int) -> list[str]:
+    if split in ("learn", "dev"):  # by a hash of the code: the same split every time
+        users = sorted(f.stem for f in (FIT / "users").glob("*.tsv"))
+        users = [u for u in users if (zlib.crc32(u.encode()) % 100 < 65) == (split == "learn")]
+        return users[:n] if n else users
     manifest = json.loads((S.CORPUS / "manifest.json").read_text(encoding="utf-8"))
     users = [x["user"] for x in sorted(manifest[split], key=lambda x: -x["chunks"])]
     return users[:n] if n else users
@@ -265,9 +277,9 @@ def _load_weights(path: Path | None, margin_off: bool = True) -> dict:
 
 def collect(args) -> None:
     w = _load_weights(args.weights)
-    users = _users("sim", args.users)
+    users = _users("learn", args.users)
     conds = args.conds.split(",")
-    tasks = [(u, c, args.per_user) for c in conds for u in users]
+    tasks = [(u, c, args.per_user, _corpus("learn")) for c in conds for u in users]
     X: list[np.ndarray] = []
     y, cond_of, oracles = [], [], []
     score = {c: [0, 0, 0] for c in conds}
@@ -316,6 +328,8 @@ def fit(args) -> None:
     L = len(LEARN)
     rows = np.arange(n)
 
+    frozen = np.array([any(p and str(k).startswith(p) for p in args.freeze.split(",")) for k in LEARN])
+
     def loss_grad(theta):
         w = np.exp(theta)
         cost = X[..., :L] @ w + X[..., L]
@@ -330,7 +344,8 @@ def fit(args) -> None:
             t = np.tanh(nll / args.cap)
             nll, g_i = args.cap * t, g_i * (1 - t * t)[:, None]
         reg = args.l2 * np.sum((theta - theta0) ** 2)
-        return nll.mean() + reg, g_i.mean(axis=0) * w + 2 * args.l2 * (theta - theta0), cost
+        grad = g_i.mean(axis=0) * w + 2 * args.l2 * (theta - theta0)
+        return nll.mean() + reg, np.where(frozen, 0.0, grad), cost
 
     def top1(cost):
         right = cost.argmin(axis=1) == y
@@ -363,7 +378,7 @@ def evaluate(args) -> None:
     arms += [(p.stem, _load_weights(p)) for p in args.weights]
     users = _users(args.split, args.users)
     conds = args.conds.split(",")
-    tasks = [(u, c, args.per_user) for c in conds for u in users]
+    tasks = [(u, c, args.per_user, _corpus(args.split)) for c in conds for u in users]
     res: list[dict] = []
     t0 = time.time()
     for _, w in arms:
@@ -410,7 +425,7 @@ def evaluate(args) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    jobs = min(14, max(1, (os.cpu_count() or 2) - 2))
+    jobs = min(6, max(1, (os.cpu_count() or 2) - 2))
     c = sub.add_parser("collect")
     c.add_argument("--out", type=Path, required=True)
     c.add_argument("--weights", type=Path)
@@ -426,9 +441,10 @@ def main() -> None:
     f.add_argument("--iters", type=int, default=800)
     f.add_argument("--cap", type=float, default=0.0, help="bound of each sentence's loss (0 = plain log-likelihood)")
     f.add_argument("--no-oracle", action="store_true", help="leave out the sentences whose reference was added by constraints")
+    f.add_argument("--freeze", default="typo_", help="prefixes of weights kept as collected (comma separated; typo costs are set per user online)")
     e = sub.add_parser("eval")
     e.add_argument("--weights", type=Path, nargs="*", default=[])
-    e.add_argument("--split", choices=["sim", "holdout"], default="holdout")
+    e.add_argument("--split", choices=["learn", "dev", "sim", "holdout"], default="dev")
     e.add_argument("--users", type=int, default=0)
     e.add_argument("--per-user", type=int, default=1000)
     e.add_argument("--conds", default=",".join(CONDITIONS))

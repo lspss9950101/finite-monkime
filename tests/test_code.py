@@ -181,3 +181,14 @@ def test_chinese_ending_in_eng_is_not_a_folder(engine, d):
     for text in ("不能", "我們的東方", "很冷"):
         keys = sentence_to_keys(text, d)
         assert not code_texts(best(engine, keys)) and not code_texts(best(engine, "".join(c for c in keys if c not in "3467 ")))
+
+
+@pytest.mark.parametrize("text", [
+    "https://github.", "C:/", "C:/Users/", "C:/Users/me/a.txt", "C:\\Users\\", "src/monkime/pime/",
+])
+def test_paths_and_urls_that_go_on(engine, text):
+    assert best(engine, text).text == text
+
+
+def test_toneless_chinese_is_not_a_path(engine):
+    assert best(engine, "jiapau/wu").text == "我們命題"

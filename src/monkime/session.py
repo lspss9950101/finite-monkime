@@ -22,7 +22,7 @@ from .bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display, keys_to_zhuyi
 from .aftercommit import Fix, Recent, items_of, rejections_of
 from .engine import PUNCT_RUN, Candidate, Constraint, Engine, Segment
 from .learning import UserModel
-from .spacing import SpacingPolicy, char_lang, edge_lang, render
+from .spacing import SpacingPolicy, edge_lang, render, text_lang
 from .typinglog import Report
 
 BEFORE = 24  # document text before the composition handed to the engine (Chinese words use up to 3 characters, English parts of a word up to 24)
@@ -56,6 +56,9 @@ class Committed:
         return [s.text for _, s in self.rejected if s.start == self.segments[seg].start]
 
 
+_HAN = re.compile(r"[\u3400-\u9fff]")
+
+
 @dataclass
 class Dropped:
     """A word that was looked up in the candidate list and then deleted while composing: what was wanted was not there."""
@@ -77,6 +80,28 @@ class View:
     candidates: list[Segment] | None = None
     highlight: int = 0
     picking: bool = False
+
+
+@dataclass
+class _Erased:
+    """What one run of Backspaces took away while composing: the keys from start on and the text shown for them."""
+
+    start: int
+    keys: str
+    text: str
+
+    def typed_again(self, keys: str) -> int | None:
+        """Where the same sounds typed again end (tones left out the first time may have been added); None if they are not there."""
+        i = self.start
+        for k in self.keys:
+            while i < len(keys) and keys[i] != k and keys[i] in KEY_TO_TONE and i > self.start:
+                i += 1
+            if i >= len(keys) or keys[i] != k:
+                return None
+            i += 1
+        if i < len(keys) and keys[i] in KEY_TO_TONE and self.keys[-1] not in KEY_TO_TONE:
+            i += 1
+        return i
 
 
 @dataclass
@@ -113,6 +138,8 @@ class Session:
     # keystrokes before each consecutive backspace (typo -> backspace -> correct: when committed, the typo habit is learned from here)
     retyped_from: list[str] = field(default_factory=list)
     _backspacing: bool = False
+    _before_erasing: tuple | None = None  # (keys, [(start, end, character)]) when the current run of Backspaces began
+    erased: list[_Erased] = field(default_factory=list)  # deleted while composing: not the first choice when typed again (_avoid)
     cursor: int = 0  # a keystroke position inside the current segment (decides which segment is the "current segment")
     caret: int | None = None  # insertion point (keystroke position, on a syllable boundary); None means at the end
     candidates: list[Segment] | None = None
@@ -169,7 +196,25 @@ class Session:
         out = [(0, t) for t in self.recent.deleted()]
         for d in self._dropped_again():
             out += [(d.start, t) for t in (d.text, *(s.text for _, s in d.rejected))]
+        if self.avoid_erased and self.erased and (cost := self._retype_cost()) > 0:
+            share = cost / self.engine.config.avoid_cost
+            out += [(e.start, e.text, share) for e in self.erased if e.typed_again(self.keys) is not None]
         return tuple(dict.fromkeys(out))
+
+    def _retype_cost(self) -> float:
+        return self.user.retype_cost() if self.user is not None else self.engine.config.avoid_cost / 2
+
+    def _learn_retyped(self) -> None:
+        """Before a commit is cleared: was what was deleted and typed again wrong after all? (UserModel.retype_cost)"""
+        kept = changed = 0
+        chars = self._characters() if self.erased else []
+        for at in {e.start for e in self.erased}:
+            again = [(e, end) for e in self.erased if e.start == at and (end := e.typed_again(self.keys)) is not None]
+            if again:  # the first time it was deleted is the one that says whether what was shown was wrong
+                e, end = again[0]
+                same = "".join(c[2] for c in chars if c[0] >= at and c[1] <= end) == e.text
+                kept, changed = kept + same, changed + (not same)
+        self.user.observe_retyped(kept, changed)  # type: ignore[union-attr]
 
     def _dropped_again(self) -> list[Dropped]:
         """Dropped words whose keystrokes are there again."""
@@ -195,8 +240,8 @@ class Session:
         if not policy.auto_insert or not segs:
             return policy
         first, last = edge_lang(segs[0]), edge_lang(segs[-1])
-        before = char_lang(self.context_text[-1:]) if self.adjacent else None
-        after = char_lang(self.after_text[:1])
+        before = text_lang(self.context_text, True) if self.adjacent else None
+        after = text_lang(self.after_text, False)
         lead = first is not None and before is not None and before != first
         tail = last is not None and after is not None and after != last
         return replace(policy, lead=lead, tail=tail) if lead or tail else policy
@@ -273,6 +318,7 @@ class Session:
     # ---- Input ----
 
     def type(self, key: str) -> None:
+        self._note_erased()
         self._backspacing = False
         if not self.keys:
             self.recent.cut_selection()  # typing replaces what is selected in the document
@@ -312,6 +358,9 @@ class Session:
         if not self._backspacing:
             self._backspacing = True
             self.retyped_from = [*self.retyped_from[-4:], self.keys]
+            self._before_erasing = (self.keys, self._characters())
+        if self._delete_selection():
+            return
         at = self.caret_pos()
         if at == 0:
             return
@@ -337,8 +386,43 @@ class Session:
         base = KEY_TO_SYMBOL.get(self.keys[start]) if at - start == 2 else None
         return base is not None and base not in self.engine.dict.syllables
 
+    def _characters(self) -> list[tuple[int, int, str]]:
+        """What is shown, cut as finely as it can be: the characters of Chinese words, other segments whole."""
+        out = []
+        units = self.units()
+        for seg in self.segments():
+            at = [seg.start, *(u for u in units if seg.start < u < seg.end), seg.end]
+            if len(at) - 1 == len(seg.text):
+                out += zip(at, at[1:], seg.text)
+            else:
+                out.append((seg.start, seg.end, seg.text))
+        return out
+
+    def _note_erased(self) -> None:
+        """The run of Backspaces is over (something is typed): remember what it took away, with its first character whole."""
+        if self._before_erasing is None:
+            return
+        old, chars = self._before_erasing
+        self._before_erasing = None
+        lo = self.caret_pos()
+        hi = len(old) - (len(self.keys) - lo)
+        gone = [c for c in chars if c[1] > lo and c[0] < hi]
+        if gone and hi > lo and _HAN.search("".join(c[2] for c in gone)):
+            self.erased = [*self.erased[-4:], _Erased(gone[0][0], old[gone[0][0] : gone[-1][1]], "".join(c[2] for c in gone))]
+
+    def _delete_selection(self) -> bool:
+        """Backspace or Delete with a range selected (Shift+arrow) deletes the range, to type it again in place."""
+        sel = self.selection
+        if sel is None:
+            return False
+        self._rep.mid_deletes += 1
+        self._delete(*sel)
+        return True
+
     def delete_forward(self) -> None:
         """Delete: delete the word after the insertion point (in the middle of a word, delete one character)."""
+        if self._delete_selection():
+            return
         at = self.caret_pos()
         if at >= len(self.keys):
             return
@@ -850,6 +934,7 @@ class Session:
         cands[at:at] = found
 
     show_spelling = True  # set by spell_candidates (changed by the frontend)
+    avoid_erased = True  # what was deleted while composing is not the first choice when the same sounds are typed again
     select_keeps_text = True  # #15: moving the selection does not convert again (False: the old behavior, for comparing in the simulation)
     select_first_word = False  # the first Shift+arrow selects the whole word before the insertion point (False: only its last character)
     # Picking a candidate while selecting: the rest of the sentence (fixed while selecting) is converted again only when that lowers
@@ -1470,6 +1555,7 @@ class Session:
                 choice=session_choice, before=self._unit_before(fix.prev),
             )
             self._unit = self.user.last_unit
+            self._learn_retyped()
             record.clock = self.user.clock
             record.journal = self.user.last_journal
             if online is not None:  # Ctrl+Backspace takes the step back too
@@ -1738,6 +1824,8 @@ class Session:
         self._resize_span = None
         self.retyped_from = []
         self._backspacing = False
+        self._before_erasing = None
+        self.erased = []
         self.keys = ""
         self.constraints = []
         self.manual = set()

@@ -47,6 +47,7 @@
 
 
 ## 組字狀態機與 Shift 選取（session.Session）
+- 有 Shift 選取範圍時，Backspace／Delete 刪掉整段（2026-12-19），接著在原位重打；直接打字不會取代範圍
 - `session.Session`：組字狀態機；選字、調斷詞都變成解碼約束（`engine.Constraint`），其餘部分重新解碼
   - Shift+←/→ 選取（Session._select_move）：錨點是插入點前的字，一定是範圍的一端；一次一個字，字邊界在開始選時固定
     （目前轉換的字邊界＋自然邊界：聲調鍵、非注音鍵之後；校正過或順序不同的單一音節另外加上裡面可能的切點）。

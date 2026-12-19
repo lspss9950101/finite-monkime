@@ -111,13 +111,15 @@ function drawPreview(el, dark) {
     return row(`${key}<span style="color:${shaded ? pal.shadeText : pal.text}">${c}${plus}</span>`, bg, bar, i);
   }).join("");
   const caret = `<i class="caret" style="height:1.2em"></i>`;
-  const scene = (label, comp, window, reserve) =>
-    `<div class="scene" style="padding-bottom:${reserve}px"><div class="tag">${label}</div><div class="line" style="${appFont};color:${appText}">我想用<span style="position:relative;display:inline-block">${comp}${caret}${window}</span></div></div>`;
+  const scene = (label, comp, window, reserve, ghost = "") =>
+    `<div class="scene" style="padding-bottom:${reserve}px"><div class="tag">${label}</div><div class="line" style="${appFont};color:${appText}">我想用<span style="position:relative;display:inline-block">${comp}${caret}${ghost}${window}</span></div></div>`;
+  // the completion after the caret: without a color of its own, the DLL draws it in the number's color
+  const ghost = `<span style="background:${pal.ghostBg || "transparent"};color:${pal.ghostText || pal.subtext};${lineCss("ghost")}">法</span>`;
   // typing: no candidates open, the candidate window shows the Bopomofo actually typed for the current segment (raw input); no highlight, no pick keys
   const readingH = st.windowGap + 2 * st.margin + 2 * st.padY + fs * 1.35 + 2 + 18;
   const typing = v.show_reading
-    ? scene("打字中", seg("有限猴子", "comp") + seg("輸入法", "comp"), win(row(`<span style="color:${pal.text}">ㄕㄨ ㄖㄨˋ ㄈㄚˇ</span>`)), readingH)
-    : scene("打字中（不顯示原始輸入）", seg("有限猴子", "comp") + seg("輸入法", "comp"), "", 18);
+    ? scene("打字中", seg("有限猴子", "comp") + seg("輸入", "comp"), win(row(`<span style="color:${pal.text}">ㄕㄨ ㄖㄨˋ</span>`)), readingH, ghost)
+    : scene("打字中（不顯示原始輸入）", seg("有限猴子", "comp") + seg("輸入", "comp"), "", 18, ghost);
   const note = `<div class="msg-demo" style="${font};padding:${px(st.msgPadY)} ${px(st.msgPadX)};background:${pal.bg};color:${pal.text};border:1px solid ${pal.border};border-radius:${corner}px">中文</div>`;
   el.innerHTML = typing.replace(/<\/div>$/, note + "</div>") + scene("選字", seg("有限猴子", "comp") + seg("輸入法", "target"), win(rows), 0);
 }
@@ -160,6 +162,9 @@ const ADV = [
   {title: "其他還沒送出的字", note: "同一句裡，游標不在上面的部分", rows: [
     ["color", "compBg", "底色", "", 1], ["color", "compText", "文字", "", 1],
     ["choice", "compLineStyle", "底線", "", LINES], ["flag", "compLineBold", "底線加粗", ""], ["color", "compLine", "底線顏色", "", 1]]},
+  {title: "淡色補字", note: "接在游標後面、按 Tab 才會打進去的字", rows: [
+    ["color", "ghostText", "文字", ""], ["color", "ghostBg", "底色", "Chrome 等程式不畫底色", 1],
+    ["choice", "ghostLineStyle", "底線", "", LINES], ["color", "ghostLine", "底線顏色", "", 1]]},
   {title: "提示訊息", note: "切換中英、詢問時跳出的小視窗", rows: [
     ["num", "msgPadX", "左右留白", "", 0, 30], ["num", "msgPadY", "上下留白", "", 0, 20]]},
 ];
@@ -335,6 +340,8 @@ const SETUP = [
    opts: () => [...S.fuzzyPairs.map(p => [p, `${p[0]} ↔ ${p[1]}`, FUZZY_EX[p] || ""]), ["unsure", "不確定", "全部保留"]]},
   {id: "sel", keys: ["sel_keys"], title: "選字用哪排鍵？", note: "候選清單上的編號。",
    opts: [["123456789", "數字 1–9", "最常見"], ["asdfghjkl", "中排 a–l", "手不用離開打字位置"]]},
+  {id: "space", keys: ["zh_en_space"], title: "中文和英文之間要空格嗎？", note: "例如「這個 function」或「這個function」。數字旁邊都不會自動加。",
+   opts: [["auto", "照我的習慣", "看你平常怎麼打，自己學"], ["always", "一律加", "自動補上空格"], ["never", "一律不加", ""]]},
   {id: "emoji", keys: ["symbols", "symbol_off"], title: "常用 emoji 或特殊符號嗎？", note: "打名稱就找得到，例如「讚」→ 👍、「箭頭」→ →。",
    opts: [["often", "常用", "全部類別都開"], ["some", "偶爾", "開著，照你的習慣排"], ["never", "不用", "選字清單不列符號"]]},
   {id: "log", keys: ["typing_log", "ask_rating"], title: "願意讓輸入法記錄打字狀況嗎？", note: "只記次數與出問題的那一小段，存在這台電腦，用來找出該先改善什麼。",
@@ -344,12 +351,12 @@ const SETUP = [
 ];
 const setupQs = () => SETUP.filter(q => !q.when || q.when(setupAns));
 const SETUP_NAMES = {mcp_enabled: "允許 agent 呼叫輸入法", default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "小視窗提示、Tab 直接替換",
-  fuzzy_off: "關掉的模糊音", sel_keys: "選字鍵", symbols: "選字清單列出符號", symbol_off: "關掉的符號類別",
+  fuzzy_off: "關掉的模糊音", sel_keys: "選字鍵", zh_en_space: "中英之間的空格", symbols: "選字清單列出符號", symbol_off: "關掉的符號類別",
   typing_log: "記錄打字狀況", ask_rating: "出問題時問我感覺"};
 let setupStep = 0, setupAns = {};
 function startSetup() {
   setupStep = 0;
-  setupAns = {sel: S.values.sel_keys === "asdfghjkl" ? "asdfghjkl" : "123456789",
+  setupAns = {space: S.values.zh_en_space || "auto", sel: S.values.sel_keys === "asdfghjkl" ? "asdfghjkl" : "123456789",
     log: !S.values.typing_log_asked ? null : !S.values.typing_log ? "no" : S.values.ask_rating ? "ask" : "log"};
   renderSetup();
 }
@@ -364,6 +371,7 @@ function setupPlan() {
   if (f.size && !f.has("unsure")) v.fuzzy_off = S.fuzzyPairs.filter(p => !f.has(p));
   else if (f.has("unsure")) v.fuzzy_off = [];
   if (a.sel) v.sel_keys = a.sel;
+  if (a.space) v.zh_en_space = a.space;
   if (a.emoji === "often") { v.symbols = true; v.symbol_off = []; }
   if (a.emoji === "some") v.symbols = true;
   if (a.emoji === "never") v.symbols = false;
@@ -379,6 +387,7 @@ function effectOf(k, x) {
     case "spell_tab": return x ? "打錯的英文字、常用的 emoji 會在小視窗提示，按 Tab 替換" : "不提示拼字修正與符號";
     case "fuzzy_off": return x.length ? `這些音不再互相校正：打 ${x.map(p => p[0]).join("、")} 就是 ${x.map(p => p[0]).join("、")}，打錯要自己改` : "所有模糊音都保留：打哪個都可能被校正成另一個";
     case "sel_keys": return x === "asdfghjkl" ? "候選清單用 a–l 選；候選開著時這些字母不會打進組字區" : "候選清單用 1–9 選";
+    case "zh_en_space": return {auto: "照你平常有沒有打空格決定", always: "中文和英文相接時自動補空格", never: "中文和英文之間不留空格"}[x];
     case "symbols": return x ? "選字清單會列出符號與 emoji（第一頁最多兩個，放在最後）" : "選字清單不列符號與 emoji";
     case "symbol_off": return x.length ? "部分符號類別不出現" : "所有符號類別都會出現";
     case "typing_log": return x ? "記錄打字次數與出問題的那一小段，只存在這台電腦" : "不記錄；「打字狀況」頁不會有新資料";
@@ -395,6 +404,7 @@ function changesHtml(plan, keys) {
 function fmtSetting(k, x) {
   if (typeof x === "boolean") return x ? "開" : "關";
   if (k === "default_mode") return x === "en" ? "英數" : "中文";
+  if (k === "zh_en_space") return {auto: "照習慣", always: "一律加", never: "一律不加"}[x] || String(x);
   if (Array.isArray(x)) return x.length ? x.map(p => k === "fuzzy_off" ? `${p[0]}↔${p[1]}` : p).join("、") : "（無）";
   return String(x);
 }
@@ -676,12 +686,24 @@ const LESSONS = /*lessons*/[
   {"id": "after", "glyph": "她", "name": "送出後才改", "target": "另一個ㄊㄚ", "again": ["他", "她", "它", "牠", "祂"], "seq": ["w", "8", " ", "Enter", "Backspace", "w", "8", " ", "Enter"],
    "text": "打 ㄊㄚ 送出後，才發現不是要這個字？用退格刪掉，再打一次同樣的音，它會換一個字給你。",
    "tip": "平常這樣改，它也會知道剛才選錯了。"},
+  {"id": "split", "glyph": "事", "name": "分兩次打", "target": "同事", "seq": ["w", "j", "/", "6", "Enter", "g", "4", "Enter"],
+   "text": "先打「同」送出，再打 ㄕˋ。它會看前面已經送出的字，所以出來的是「事」，不是「是」。",
+   "tip": "常常分兩次打的詞，也會記成一個詞。"},
+  {"id": "hold", "glyph": "Alt", "name": "按住 Alt 選字", "target": "事", "pick": "事", "seq": ["g", "4", "按住 Alt", "選字鍵", "放開 Alt", "Enter"],
+   "text": "打 ㄕˋ，按住 Alt 打開候選，按「事」前面的數字，再放開 Alt。",
+   "tip": "按住時也可以用方向鍵挑，放開就選定。直接放開就是不改。"},
   {"id": "symbol", "glyph": "→", "name": "打出符號", "target": "→", "pick": "→", "seq": ["r", "u", "0", "4", "w", ".", "6", "↓", "選字鍵", "Enter"],
    "text": "打符號的名字就找得到符號。打「箭頭」，按 ↓ 打開候選，選「→」。",
    "tip": "表情符號也可以，例如「讚」。同一個選過兩次後，打到名稱旁邊就會提示，按 Tab 直接換。"},
   {"id": "spell", "glyph": "the", "name": "Tab 修正拼字", "target": "the", "seq": ["t", "e", "h", "Tab", "Enter"],
    "text": "英文拼錯時，旁邊會出現修正。打 teh，再按 Tab 換成 the。",
    "tip": "單字打到一半，出現提示時也是按 Tab 補完。"},
+  {"id": "complete", "glyph": "env", "name": "Tab 補完", "target": "environment", "seq": ["e", "n", "v", "i", "r", "o", "n", "Tab", "Enter"],
+   "text": "長的字不用打完。打 environ，後面出現淡色的 ment 時，按 Tab 補完。",
+   "tip": "中文的詞也會補。不要的話不用理它，繼續打就好。"},
+  {"id": "phrase", "glyph": "速", "name": "快捷輸入", "target": "台北市中正區練習路一號", "seq": ["a", "d", "d", "r", ";", "Tab", "Enter"],
+   "text": "常打的地址或 Email 可以用短短的觸發詞代替。這裡先準備好一個：打 addr;，再按 Tab。",
+   "tip": "到「快捷輸入」頁加入你自己的。"},
   {"id": "raw", "glyph": "原", "name": "Tab 換回原文", "target": "5j/", "seq": ["5", "j", "/", "Tab", "Enter"],
    "text": "想打「5j/」卻被轉成「中」？旁邊沒有提示時，按 Tab 會換回原本按的鍵。",
    "tip": "再按一次 Tab 可以換成注音符號。"},

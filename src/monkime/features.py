@@ -14,6 +14,8 @@ from dataclasses import dataclass, replace
 
 from .bopomofo import format_syllable
 from .engine import (
+    avoid_shares,
+    repeated_share,
     _HAN_ONLY, _SMART_TEXTS, ASCII_FULL, FULL_PUNCT, FULL_RUN, PUNCT_FINALS, Candidate, Constraint, Engine, Segment,
     _LETTERS_END, _LETTERS_START, _is_letter,
 )
@@ -361,6 +363,7 @@ def explain(
     text = ""
     p = prev
     head = None
+    less = avoid_shares(avoid)
     begun = engine.joined(keys, before, scorer, prev) if before else {}
     rivals = {end for end, _ in begun} if prev else set()
     for seg in cand.segments:
@@ -377,9 +380,9 @@ def explain(
             if j:
                 out["en_join"] = out.get("en_join", 0.0) - j
                 own += cfg.en_join_weight * j
-        if seg.start not in forced and (seg.start, seg.text) in avoid:
-            out["avoid"] = out.get("avoid", 0.0) + 1
-            own -= cfg.avoid_cost
+        if seg.start not in forced and (seg.start, seg.text) in less:
+            out["avoid"] = out.get("avoid", 0.0) + less[seg.start, seg.text]
+            own -= cfg.avoid_cost * less[seg.start, seg.text]
         if whole is not None and abs(own - whole.cost) < 1e-9:
             out["begun"] = out.get("begun", 0.0) + own
         else:
@@ -402,8 +405,8 @@ def explain(
         text += seg.text
         p = seg.text
         head = seg
-    if avoid and _repeats(cand.segments, avoid):
-        out["avoid"] = out.get("avoid", 0.0) + 1
+    if less and (share := repeated_share(cand.segments, less)):
+        out["avoid"] = out.get("avoid", 0.0) + share
     return out
 
 
@@ -418,22 +421,6 @@ def _join_gain(engine: Engine, seg: Segment, after: str, scorer) -> float:
     """What Engine._join_neighbours took off the last segment for the text after it, divided by join_weight."""
     parts = [q for q in (after[:k] for k in range(1, min(3, len(after)) + 1)) if _HAN_ONLY.match(q)]
     return max((engine._join_gain(seg.text, q, scorer) for q in parts), default=0.0)
-
-
-def _repeats(segs: list[Segment], avoid) -> bool:
-    """Engine._avoided: the avoided text made of several segments."""
-    if any((s.start, s.text) in avoid for s in segs):
-        return False
-    for start, text in avoid:
-        at = next((i for i, s in enumerate(segs) if s.start == start), len(segs))
-        made = ""
-        for s in segs[at:]:
-            made += s.text
-            if made == text:
-                return True
-            if len(made) >= len(text):
-                break
-    return False
 
 
 def rerank_features(engine: Engine, context: str, cands: list[Candidate]) -> list[dict[str, float]]:

@@ -2,7 +2,7 @@
 
 [← 索引](README.md)
 
-引擎的成本怎麼拆成「權重 × 特徵」、離線與線上學權重的做法和結果。**狀態**：拆解完成；離線學到的一組（r1_notypo）還沒套用；
+引擎的成本怎麼拆成「權重 × 特徵」、離線與線上學權重的做法和結果。**狀態**：拆解完成；離線重學過兩次，都沒有套用；
 線上學習已接進輸入法，預設關。接下來要做的見[待辦](roadmap.md)「引擎權重與參數」。
 
 ## 想法：統一成 log-linear，分使用者／工作階段／上下文三層（2026-12-16）
@@ -111,3 +111,47 @@ TypoRate 其實就是手寫的單參數線上學習；這裡把它一般化。
     | 不打聲調 | 63.0%（4.30） | 63.3%（4.35；放棄 344 → 318） |
 
     沒改就送出的句子算 1.0 和 0.5 差不多。增益比原型（建在離線權重上）小；預設先關，等套用離線權重後再量一次
+
+## 2026-12-19 重學（候選放寬、bigram 與重排模型更新之後）
+資料改用**非評測**的使用者（112 人；`learn_weights.py` 的 learn 72 人收資料與擬合、dev 40 人比較）。learn 每人 60 句 × 四種情境，17,280 句。
+
+| dev，動作的差 | 乾淨 | 打錯 | 漏聲調 | 不打聲調 |
+|---|---|---|---|---|
+| w1：全部句子，正解不在清單的用約束補上（40 人×60 句） | +462 | +316 | +905 | +3,507 |
+| w2：只用正解在清單裡的，動語言與聲調權重、損失有上限（×40 句） | +50 | +6 | −75 | +137 |
+| w3：同上，只動語言與聲調權重 | +24 | +13 | −193 | +74 |
+| w4：只動語言權重 | −6 | +33 | +65 | +71 |
+
+w1 變差是因為 18% 的句子正解不在清單，把沒聲調的成本從 2 拉到 0.73。其他幾組第一次就對都在誤差內，沒有一組四種情境都不變差，**現值不動**。
+
+**線上學習**（online_weights）再量一次：
+- 以前它連打錯成本的倍率一起學，取代 TypoRate。打錯情境：learn 72 人×60 句 64.84% → 64.56%（18 人好、24 人差）；holdout 10 人×100 句
+  69.1% → 68.4%。改成**倍率仍由 TypoRate 管**、線上只學其他四個：64.98%，動作 2.609 → 2.587
+- 改過之後，dev 40 人×70 句：乾淨 83.43% → 83.29%、打錯 63.43% → 63.29%、漏聲調 68.21% → 68.18%、不打聲調 57.11% → 57.46%，
+  都在誤差內。送出時多約 5 ms（中位數）。**維持預設關**
+
+## 手設值的盤點（2026-12-19）
+「擬合」＝可以從語料或論壇非評測使用者算出來；「貝氏」＝每人自己更新，起點用擬合的。純計算上限（beam、max_words_per_span、typo_max_per_word、
+max_per_typed、per_kind、prune_*、各種 limit）與開關不列。
+
+| 組 | 設定 | 現在 | 換成 |
+|---|---|---|---|
+| 聲調與順序 | toneless_penalty、space_after_toneless、order_cost、order_split_cost | 手調；前兩個線上學習可調 | 貝氏：每人打聲調、照順序打的比率，成本 = −log |
+| 簡拼 | abbrev_penalty | 手調 | 貝氏：用簡拼的比率 |
+| 打錯種類 | TypoConfig 的 neighbor、fuzzy、delete、insert、swap、tone、overwrite、overwrite_syllable | 手調；TypoRate 調倍率 | 每種錯的比率；起點等真實打字紀錄（模擬的錯是自己設的，不能拿來擬合） |
+| 打錯其他 | typo_valid_extra、neutral_tone_cost、typo_untoned_drop、TypoRate 的 base、k、lo、hi | 手調 | 同上，一起處理 |
+| 英文 | en_penalty、en_oov_*、en_dict_cost、en_upper_base、en_compound、en_split_* | 手調 | 擬合：中英混打文字裡切換的比率、詞表外英文的字母模型 |
+| 專案詞 | en_project_cost、term_prior | 手調 | 貝氏：專案詞占的比率 |
+| 標點 | punct_*、run_*、space_cost、literal_cost、punct_final_bonus | 手調 | 擬合：語料裡全形／半形、前後文的比率 |
+| 程式碼 | code_split、code_unknown_tail | 手調 | 擬合：程式碼評測以外的片段 |
+| 語言模型與接字 | LM 權重、rerank 權重與 margin、join_weight、en_join_weight | 評測調的；前兩個重學過，現值不動 | 留著 |
+| 使用者計數 | prior_words、prior_after、half_life、manual／accept／reject_weight | 手調 | 擬合：像工作階段層那樣在非評測使用者上求最大似然 |
+| 扣分與標點習慣 | neg_*_scale、bi_scale、punct_scale、punct_session_weight、ctx_weight | 手調，形式是 scale × log1p | 改成機率比（F3 一起） |
+| 專屬度 | spec_evidence | 手調規則 | F3 |
+| 空白習慣 | spacing_auto_evidence、spacing_auto_ratio | 手調門檻 | 貝氏：補錯與沒補的代價比 |
+| 打錯習慣 | typo_*_scale、typo_retype_weight | 手調 | 跟打錯種類一起 |
+| 剛刪掉的 | avoid_cost（送出後） | 手調 6 | 貝氏：和 retype_cost 同一個做法，改看送出後的紀錄 |
+| 拼字修正 | SpellConfig 全部 | 手調 | 擬合：常見拼錯對照表 |
+
+已經不是手設的：補完的先驗與門檻、工作階段層的權重、grow_prior、candidate_prior、retype_cost 的更新（起點看表挑的）。
+建議先做：使用者計數（資料現成）、剛刪掉的、空白習慣。打錯那幾組要等真實紀錄。

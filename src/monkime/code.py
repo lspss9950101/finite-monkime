@@ -52,6 +52,7 @@ _W = rf"\.?_*{_C}(?:[-_.]+{_C})*_*"  # one segment (file name, identifier, flag 
 
 _URL = re.compile(rf"[A-Za-z][A-Za-z+.-]*://{_W}(?::\d+)?(?:/{_W})*/?(?:[?#][\w=&%./-]*\w)?")
 _URL_HEAD = re.compile(r"(?:https?|ftp|file|ssh|wss?):/")  # https://… typed this far
+_DRIVE = re.compile(rf"[A-Za-z]:(?:[/\\]{{1,2}}{_W})*[/\\]{{0,2}}")  # C:/Users/ (: is no Bopomofo key)
 _FLAG = re.compile(rf"--{_C}(?:-{_C})*")
 _SLASH_CMD = re.compile(r"/[A-Za-z]+(?:[-_][A-Za-z]+)*")
 _AT = re.compile(rf"(?:{_W})?@{_W}(?:/{_W})*")
@@ -93,6 +94,11 @@ def _all_known(s: str, known: Callable[[str], bool]) -> bool:
     return bool(parts) and all(len(p) >= 3 and known(p.lower()) for p in parts)
 
 
+def _long_path(segs: list[str], known: Callable[[str], bool]) -> bool:
+    """Three or more folders of at least 3 letters, the first of them English words: src/monkime/pime."""
+    return (len(segs) >= 3 and all(len(x) >= 3 and x.isalpha() for x in segs) and known(segs[0].lower()))
+
+
 def _file_ok(name: str, ext: str, known: Callable[[str], bool]) -> bool:
     """Whether the file name (name.ext) looks real: names that are too short (ek.go) look like Bopomofo.
 
@@ -118,6 +124,8 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
         return COST_URL, True
     if _URL_HEAD.fullmatch(s):
         return COST_URL, False
+    if strict and len(s) > 2 and _DRIVE.fullmatch(s):
+        return COST_URL, True
     if _FLAG.fullmatch(s):
         return COST_FLAG, True
     if _AT.fullmatch(s):
@@ -148,7 +156,8 @@ def _classify(s: str, strict: bool, known: Callable[[str], bool]) -> tuple[float
                     return None
             # A pure-letter path with no extension (origin/main) looks the same as Bopomofo with the tones left out (jiapau/wu):
             # every section must be an English word for it to count
-            if not has_ext and not _all_known(s, known):
+            # or most of them in a long path (src/monkime/pime/)
+            if not has_ext and not _all_known(s, known) and not _long_path(segs, known):
                 return None
             return (COST_PATH if len(segs) >= 3 or has_ext else COST_PATH2), True
         return None
@@ -194,7 +203,7 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
         end += 1
     run = keys[start:end]
     # quick filter: if there is no sign of code structure at all, do not try them one by one
-    if not any(c in run for c in "/_@~.:-") and not any(
+    if not any(c in run for c in "/_@~.:-\\") and not any(
         a.islower() and b.isupper() for a, b in zip(run, run[1:])
     ):
         return []
@@ -203,9 +212,11 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
         s = keys[start:k]
         # the ending must be alphanumeric, the __ of a dunder, or the / of a URL or a folder (https://github.com/, src/main/:
         # left out, it would be a syllable of its own, ㄥ 鞥)
-        if not (s[-1].isalnum() or s.endswith("__") or s[-1] == "/"):
+        # A dot right after a URL with nothing after it yet: the URL goes on, or the sentence ends (ㄡ 偶 cannot be told from it)
+        dot = s[-1] == "." and (k == n or keys[k] == " ") and _URL.fullmatch(s[:-1])
+        if not (s[-1].isalnum() or s.endswith("__") or s[-1] in "/\\" or dot):
             continue
-        r = _classify(s, strict, known)
+        r = _classify(s[:-1] if dot else s, strict, known)
         if r is None:
             continue
         cost, check_tail = r
@@ -213,5 +224,5 @@ def code_spans(keys: str, start: int, known: Callable[[str], bool] = lambda w: T
             cost += COST_TONE_END
         nxt = keys[k] if k < n else ""
         glued = nxt.isascii() and nxt.isalnum() and nxt != ""
-        out.append((k, cost, glued, _tail_word(s.rstrip("/")) if check_tail else ""))
+        out.append((k, cost, glued, _tail_word(s.rstrip("/\\.")) if check_tail else ""))
     return out

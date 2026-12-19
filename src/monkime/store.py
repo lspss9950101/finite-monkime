@@ -115,6 +115,7 @@ class UserStore:
         ll = meta.get("session_ll")
         if ll and len(ll) == len(m.session_ll):
             m.session_ll = list(ll)
+        m.retyped = list(meta.get("retyped", m.retyped))
         m.drop_learned_words(meta.get("auto_words", ()))
         m.topics.load(meta.get("topics", {}))
         m.en_words = set(meta.get("en_words", []))
@@ -164,6 +165,7 @@ class UserStore:
                 "floors": [[a, b, r] for (a, b), r in m.floors.items()],
                 "dissolved": sorted(m.dissolved),
                 "session_ll": list(m.session_ll),
+                "retyped": list(m.retyped),
                 "topics": m.topics.dump(),
                 "en_words": sorted(m.en_words),
                 "symbol_picks": m.symbol_picks,
