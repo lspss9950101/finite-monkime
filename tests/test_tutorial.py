@@ -84,9 +84,9 @@ def test_outside_the_tutorial_is_learned(engine):  # noqa: F811
 
 
 def test_lessons_are_complete():
-    assert len({x["id"] for x in LESSONS}) == len(LESSONS)
+    assert [x["id"] for x in LESSONS] == ["first", "mixed", "tone", "pick", "fix", "range", "after", "complete", "raw", "symbol", "phrase", "shift"]
     for x in LESSONS:
-        assert {"id", "glyph", "name", "text", "tip", "seq", "target"} <= set(x) and ("pick" in x) == ("選字鍵" in x["seq"])
+        assert {"id", "glyph", "name", "text", "tip", "seq", "target", "goal"} <= set(x) and ("pick" in x) == ("選字鍵" in x["seq"])
     assert not re.search(r"startedAt|stars|顆星", JS)
 
 
@@ -112,8 +112,13 @@ def test_practice_is_only_for_the_window_in_front(engine, monkeypatch):  # noqa:
     assert not svc.practicing()
 
 
-def test_the_practice_phrase_is_only_in_the_tutorial(engine):  # noqa: F811
-    svc = service(engine, UserModel(), practicing=False)
-    for k in "addr;":
-        press(svc, ev(OEM.get(k) or ord(k.upper()), k))
+def test_the_phrase_lesson_works_after_the_example_was_deleted(engine):  # noqa: F811
+    lesson = next(x for x in LESSONS if x["id"] == "phrase")
+    svc = service(engine, UserModel())
+    svc.cfg.phrases = []
+    assert play(svc, lesson)[-1] == lesson["target"]
+    svc = service(engine, UserModel(), practicing=False)  # but not outside the tutorial
+    svc.cfg.phrases = []
+    for k in "monkime":
+        press(svc, ev(ord(k.upper()), k))
     assert svc._phrase is None

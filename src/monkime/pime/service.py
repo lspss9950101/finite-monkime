@@ -544,7 +544,7 @@ class MonkimeService:
 
     def _phrases(self) -> list[dict]:
         """The user's quick phrases; in the tutorial its own one too."""
-        return [phrases.PRACTICE, *self.cfg.phrases] if self.practicing() else self.cfg.phrases
+        return [phrases.EXAMPLE, *self.cfg.phrases] if self.practicing() else self.cfg.phrases
 
     def _offer_phrase(self) -> None:
         on = self.custom_dll and self._typed and not self.spell.unsure

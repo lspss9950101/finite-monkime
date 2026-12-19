@@ -28,12 +28,8 @@
       <button data-page="phrases"><svg viewBox="0 0 20 20"><path d="M3.5 6h5M3.5 10h3M3.5 14h5M11 10h5.5M14 7l3 3-3 3"/></svg>快捷輸入</button>
       <button data-page="modes"><svg viewBox="0 0 20 20"><rect x="2.5" y="6.5" width="15" height="7" rx="3.5"/><circle cx="13.5" cy="10" r="2"/></svg>中英模式</button>
       <button data-page="agent"><svg viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11"/></svg>Agent</button>
-      <button data-page="stats"><svg viewBox="0 0 20 20"><path d="M3.5 16.5h13M5.5 13.5v-4M9.5 13.5v-8M13.5 13.5v-6"/></svg>打字狀況</button>
-      <button data-page="words"><svg viewBox="0 0 20 20"><path d="M4 4.5c2.2-.8 4.300-.6 6 .6 1.700-1.200 3.800-1.400 6-.6v10.500c-2.200-.8-4.300-.6-6 .6-1.700-1.200-3.800-1.400-6-.6zM10 5.100v10.500"/></svg>我的詞</button>
-      <button data-page="history"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.5"/></svg>學習紀錄</button>
-      <button data-page="data"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="5.5" rx="6" ry="2.5"/><path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/></svg>資料</button>
-      <button data-page="update"><svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg>更新<span class="nav-badge" id="nav-update"></span></button>
-      <button data-page="diag"><svg viewBox="0 0 20 20"><path d="M2.5 10h3.5l2-4.5 4 9 2-4.5h3.5"/></svg>診斷</button>
+      <button data-page="mydata"><svg viewBox="0 0 20 20"><path d="M4 4.5c2.2-.8 4.300-.6 6 .6 1.700-1.200 3.800-1.400 6-.6v10.500c-2.200-.8-4.300-.6-6 .6-1.700-1.200-3.800-1.400-6-.6zM10 5.100v10.500"/></svg>我的資料</button>
+      <button data-page="about"><svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg>更新與診斷<span class="nav-badge" id="nav-update"></span></button>
     </div>
     <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">連線中…</span></div>
   </nav>
@@ -69,7 +65,8 @@
             <input id="practice" class="practice" autocomplete="off" spellcheck="false">
             <button class="btn ghost" id="practice-clear" title="清空重來">重來</button>
           </div>
-          <div class="goal">目標：<b id="lesson-target"></b><span class="feedback" id="feedback"></span></div>
+          <div class="goal"><span>過關條件：</span><b id="lesson-goal"></b></div>
+          <div class="feedback" id="feedback" aria-live="polite"></div>
         </div>
         <div class="stage-kb">
           <div class="kb" id="kb"></div>
@@ -130,7 +127,8 @@
 
     <!-- Input -->
     <section class="page" id="page-input">
-      <header class="head"><div><h1>輸入</h1><p class="lead">選字與按鍵的習慣。</p></div></header>
+      <header class="head"><div><h1>輸入</h1><p class="lead">每一組先選大方向就好；要細調再打開「細項」。</p></div></header>
+      <h3 class="sec">選字與按鍵</h3>
       <div class="rows">
         <div class="row">
           <div><b>選字鍵</b><span>1 到 10 個不重複的鍵</span></div>
@@ -144,18 +142,20 @@
           <div><b>Ctrl＋按鍵輸入標點</b><span>例如 Ctrl＋, 打出「，」；會蓋過程式自己的 Ctrl 快捷鍵</span></div>
           <label class="switch"><input type="checkbox" id="ctrl-punct"><i></i></label>
         </div>
+        <details class="more"><summary>細項<span>候選的說明</span></summary>
+        <div class="row">
+          <div><b>說明候選為什麼排在這裡</b><span>選字時在候選視窗旁的小視窗說明反白的候選：你打過幾次、前面的詞後面常接、多半在哪個程式打、你常犯的打錯。只用你的學習資料，沒學過的候選不說明。需要 finite-monkime 版 DLL</span></div>
+          <label class="switch"><input type="checkbox" id="explain-candidates"><i></i></label>
+        </div>
+        </details>
       </div>
-
-      <h3 class="sec">英文拼字修正<span>只修有把握的：差一個字母、修正後的字常見很多；縮寫和識別字（cfg、json、camelCase）不動</span></h3>
+      <h3 class="sec">提示與補完<span>打到一半或打錯時，在游標旁提示，按 Tab 採用</span></h3>
       <div class="rows">
         <div class="row">
-          <div><b>注音模式：選字清單放修正</b><span>英文打錯（teh、recieve），開選字清單時修正就在首選後面</span></div>
-          <label class="switch"><input type="checkbox" id="spell-candidates"><i></i></label>
+          <div><b>提示多寡</b><span>少：很有把握才提示；多：常常提示，也比較常猜錯</span></div>
+          <span class="choice" id="choice-hints"><em hidden>自訂</em><span class="seg"><button data-v="off">關</button><button data-v="few">少</button><button data-v="normal">適中</button><button data-v="many">多</button></span></span>
         </div>
-        <div class="row">
-          <div><b>小視窗提示、Tab 直接替換</b><span>英數模式，以及中文模式組字中的英文（含檔名，例如 DESGIN.md）：打錯的字在游標旁顯示修正，按 Tab 換掉。<code>a..b</code> 這種連續標點被轉成中文、或打到你選過兩次以上的 emoji 名稱（讚 → 👍）時也會提示。不理它就照打的，同一個字兩次沒換就不再提示。需要 finite-monkime 版 DLL</span></div>
-          <label class="switch"><input type="checkbox" id="spell-tab"><i></i></label>
-        </div>
+        <details class="more"><summary>細項<span>各種提示分開設定</span></summary>
         <div class="row">
           <div><b>英文補完</b><span>英數模式，以及中文模式組字中的英文、檔名、函式名打到一半（set_pro），專案用詞或你記住的英文字裡只有一個對得上時，游標旁提示，按 <kbd>Tab</kbd> 補完</span></div>
           <label class="switch"><input type="checkbox" id="complete-en"><i></i></label>
@@ -165,42 +165,63 @@
           <label class="switch"><input type="checkbox" id="complete-zh"><i></i></label>
         </div>
         <div class="row">
-          <div><b>提示多寡</b><span>猜錯一次的提示讓你多費幾個鍵的工夫。補完與拼字提示只在平均省下的鍵（猜對的機率 × 你採用的比例 × 省幾鍵）多過「猜錯的機率 × 這個數」時出現；猜對的機率照你自己的提示有多常對來調整。數字越大，提示越少、越有把握</span></div>
+          <div><b>拼字與符號提示</b><span>英數模式，以及中文模式組字中的英文（含檔名，例如 DESGIN.md）：打錯的字在游標旁顯示修正，按 <kbd>Tab</kbd> 換掉。只修有把握的：差一個字母、修正後的字常見很多；縮寫和識別字（cfg、json、camelCase）不動。<code>a..b</code> 這種連續標點被轉成中文、或打到你選過兩次以上的 emoji 名稱（讚 → 👍）時也會提示。不理它就照打的，同一個字兩次沒換就不再提示。需要 finite-monkime 版 DLL</span></div>
+          <label class="switch"><input type="checkbox" id="spell-tab"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>選字清單放拼字修正</b><span>中文模式裡英文打錯（teh、recieve），開選字清單時修正就在首選後面；不受上面「提示多寡」影響</span></div>
+          <label class="switch"><input type="checkbox" id="spell-candidates"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>提示的把握</b><span>猜錯一次的提示讓你多費幾個鍵的工夫。補完與拼字提示只在平均省下的鍵（猜對的機率 × 你採用的比例 × 省幾鍵）多過「猜錯的機率 × 這個數」時出現；猜對的機率照你自己的提示有多常對來調整。數字越大，提示越少、越有把握</span></div>
           <div class="range"><input type="range" id="hint-keys" min="0.5" max="8" step="0.5"><output id="hint-keys-out"></output></div>
         </div>
+        </details>
+      </div>
+      <h3 class="sec">沒見過的英文字<span>例如專案名稱；記住後中文模式也認得，也能用 Tab 補完</span></h3>
+      <div class="rows">
         <div class="row">
-          <div><b>說明候選為什麼排在這裡</b><span>選字時在候選視窗旁的小視窗說明反白的候選：你打過幾次、前面的詞後面常接、多半在哪個程式打、你常犯的打錯。只用你的學習資料，沒學過的候選不說明。需要 finite-monkime 版 DLL</span></div>
-          <label class="switch"><input type="checkbox" id="explain-candidates"><i></i></label>
+          <div><b>要怎麼記住</b><span>自動：打過 3 次就記住；問我：中文模式第二次打到時在游標旁問</span></div>
+          <span class="choice" id="choice-words"><em hidden>自訂</em><span class="seg"><button data-v="both">自動記，也問我</button><button data-v="auto">自動記，不問</button><button data-v="ask">問過才記</button><button data-v="none">不記</button></span></span>
         </div>
+        <details class="more"><summary>細項<span>什麼會記、怎麼回答</span></summary>
         <div class="row">
-          <div><b>自動學習常打的英文字</b><span>同一個英文字打過 3 次就記住，中文模式和英數模式都算：之後中文模式認得它，也能用 <kbd>Tab</kbd> 補完。英數模式為了不碰到密碼，只學程式裡看得到的純字母單字；密碼欄位、終端機（含 VS Code 這類有終端機的編輯器）不學</span></div>
+          <div><b>自動學習常打的英文字</b><span>同一個英文字打過 3 次就記住，中文模式和英數模式都算。英數模式為了不碰到密碼，只學程式裡看得到的純字母單字；密碼欄位、終端機（含 VS Code 這類有終端機的編輯器）不學</span></div>
           <label class="switch"><input type="checkbox" id="learn-en-words"><i></i></label>
         </div>
         <div class="row">
-          <div><b>問我要不要記住沒見過的英文字</b><span>中文模式第二次打到同一個不認得的英文字（例如專案名稱）時問：<kbd>F1</kbd> 記住、<kbd>F2</kbd> 不用、<kbd>F3</kbd> 不要再問。記住的字到處都認得，也會修正打錯的寫法</span></div>
+          <div><b>問我要不要記住</b><span>中文模式第二次打到同一個不認得的英文字時問：<kbd>F1</kbd> 記住、<kbd>F2</kbd> 不用、<kbd>F3</kbd> 不要再問。記住的字到處都認得，也會修正打錯的寫法</span></div>
           <label class="switch"><input type="checkbox" id="ask-words"><i></i></label>
         </div>
+        </details>
       </div>
-
-      <h3 class="sec">符號與 emoji<span>打名稱就找得到，例如「箭頭」→ →、「讚」→ 👍；第一頁最多兩個、放在最後</span></h3>
+      <h3 class="sec">打錯校正<span>注音按錯時自動改對</span></h3>
       <div class="rows">
         <div class="row">
-          <div><b>選字清單列出符號與 emoji</b><span>關掉的類別完全不出現；開著的照你的習慣排（常選的前面，一直沒選的不放第一頁）</span></div>
-          <label class="switch"><input type="checkbox" id="symbols"><i></i></label>
+          <div><b>校正哪些</b><span>常誤改才關；關太多，打錯就得自己刪掉重打</span></div>
+          <span class="choice" id="choice-typo"><em hidden>自訂</em><span class="seg"><button data-v="all">全部校正</button><button data-v="fuzzy">只校正模糊音</button><button data-v="off">不校正</button></span></span>
         </div>
-        <div class="row cats" id="symbol-cats"></div>
-      </div>
-      <h3 class="sec">注音打錯校正<span>關掉的錯法就不會自動校正。常誤改的再關，關太多打錯就得自己刪掉重打</span></h3>
-      <div class="rows">
+        <details class="more"><summary>細項<span>各種錯法、模糊音、候選的標示</span></summary>
+        <div class="row head-row"><div><b>錯法</b><span>亮著的會校正</span></div></div>
+        <div class="row cats" id="typo-kinds"></div>
+        <div class="row head-row"><div><b>模糊音</b><span>分不清楚的音打哪個都可以；分得清楚的就關掉，比較不會誤改</span></div></div>
+        <div class="row cats" id="fuzzy-pairs"></div>
         <div class="row">
           <div><b>選字清單裡校正來的候選</b><span>灰底：格子墊一層淡灰（需要 finite-monkime 版 DLL）；⁺ 加在字後面，官方 DLL 也看得到</span></div>
           <span class="seg" id="typo-mark"><button data-v="shade">灰底</button><button data-v="shade_plus">灰底＋⁺</button><button data-v="plus">⁺</button><button data-v="reading">讀音</button><button data-v="none">不標</button></span>
         </div>
-        <div class="row cats" id="typo-kinds"></div>
+        </details>
       </div>
-      <h3 class="sec">模糊音<span>分不清楚的音打哪個都可以；分得清楚的就關掉，比較不會誤改</span></h3>
+      <h3 class="sec">符號與 emoji<span>打名稱就找得到，例如「箭頭」→ →、「讚」→ 👍</span></h3>
       <div class="rows">
-        <div class="row cats" id="fuzzy-pairs"></div>
+        <div class="row">
+          <div><b>選字清單列出符號與 emoji</b><span>第一頁最多兩個、放在最後；照你的習慣排</span></div>
+          <label class="switch"><input type="checkbox" id="symbols"><i></i></label>
+        </div>
+        <details class="more"><summary>細項<span>要列哪些類別</span></summary>
+        <div class="row head-row"><div><b>類別</b><span>關掉的完全不出現；一直沒選的不放第一頁</span></div></div>
+        <div class="row cats" id="symbol-cats"></div>
+        </details>
       </div>
     </section>
 
@@ -271,9 +292,35 @@
       <div class="table" id="projects"></div>
     </section>
 
-    <!-- Typing status -->
-    <section class="page" id="page-stats">
-      <header class="head"><div><h1>打字狀況</h1><p class="lead">只記次數與出問題的那一小段，存在這台電腦。用來看改版後有沒有比較順，以及該先修什麼。</p></div>
+    <section class="page" id="page-mydata">
+      <header class="tabs"><h1>我的資料</h1><div class="seg" role="tablist"><button data-tab="words">我的詞</button><button data-tab="history">學習紀錄</button><button data-tab="stats">打字狀況</button><button data-tab="data">備份與匯出</button></div></header>
+      <div class="tab" id="tab-words">
+      <header class="head"><div><p class="lead">輸入法從你這裡學到的詞。可以自己加，學錯的就刪掉。只存在這台電腦。</p></div></header>
+      <form class="words-add" id="words-add">
+        <input class="field" id="word-new" maxlength="24" placeholder="新增一個詞" aria-label="要新增的詞" spellcheck="false" autocomplete="off">
+        <input class="field" id="word-reading" placeholder="讀音，可不填（例：ㄏㄡˊ ㄗ˙）" aria-label="讀音" spellcheck="false" autocomplete="off">
+        <button class="btn primary">新增</button>
+      </form>
+      <div class="words-bar">
+        <div class="seg" id="words-kind"></div>
+        <input class="field" id="words-find" type="search" placeholder="搜尋" aria-label="搜尋" spellcheck="false">
+      </div>
+      <p class="note" id="words-note"></p>
+      <div class="table" id="words"></div>
+      </div>
+      <div class="tab" id="tab-history">
+      <header class="head"><div><p class="lead">每次送出學到什麼（親自選的字、改掉的、打錯習慣、新詞），覺得學錯了可以單獨撤銷那一筆。只記學到的東西、不存整句，保留 30 天，只存在這台電腦。</p></div>
+        <div class="actions"><button class="btn ghost" id="history-clear">清空紀錄</button></div></header>
+      <div class="rows">
+        <div class="row">
+          <div><b>記錄學習</b><span>關著時不記（已經學到的照常有效，只是不能逐筆撤銷）</span></div>
+          <label class="switch"><input type="checkbox" id="learn-history"><i></i></label>
+        </div>
+      </div>
+      <div class="table" id="history"></div>
+      </div>
+      <div class="tab" id="tab-stats">
+      <header class="head"><div><p class="lead">只記次數與出問題的那一小段，存在這台電腦。用來看改版後有沒有比較順，以及該先修什麼。</p></div>
         <div class="actions"><button class="btn ghost" id="stats-refresh">重新整理</button><button class="btn ghost" id="stats-export">匯出…</button></div></header>
       <div class="export-box" id="stats-export-box" hidden>
         <div class="ask-box">
@@ -309,38 +356,9 @@
         <div><b>清除打字紀錄</b><span>只清統計與問題，不影響學到的詞</span></div>
         <div id="stats-clear-box"><button class="btn danger-btn" id="stats-clear">清除…</button></div>
       </div>
-    </section>
-
-    <!-- Data -->
-    <section class="page" id="page-history">
-      <header class="head"><div><h1>學習紀錄</h1><p class="lead">每次送出學到什麼（親自選的字、改掉的、打錯習慣、新詞），覺得學錯了可以單獨撤銷那一筆。只記學到的東西、不存整句，保留 30 天，只存在這台電腦。</p></div>
-        <div class="actions"><button class="btn ghost" id="history-clear">清空紀錄</button></div></header>
-      <div class="rows">
-        <div class="row">
-          <div><b>記錄學習</b><span>關著時不記（已經學到的照常有效，只是不能逐筆撤銷）</span></div>
-          <label class="switch"><input type="checkbox" id="learn-history"><i></i></label>
-        </div>
       </div>
-      <div class="table" id="history"></div>
-    </section>
-
-    <section class="page" id="page-words">
-      <header class="head"><div><h1>我的詞</h1><p class="lead">輸入法從你這裡學到的詞。可以自己加，學錯的就刪掉。只存在這台電腦。</p></div></header>
-      <form class="words-add" id="words-add">
-        <input class="field" id="word-new" maxlength="24" placeholder="新增一個詞" aria-label="要新增的詞" spellcheck="false" autocomplete="off">
-        <input class="field" id="word-reading" placeholder="讀音，可不填（例：ㄏㄡˊ ㄗ˙）" aria-label="讀音" spellcheck="false" autocomplete="off">
-        <button class="btn primary">新增</button>
-      </form>
-      <div class="words-bar">
-        <div class="seg" id="words-kind"></div>
-        <input class="field" id="words-find" type="search" placeholder="搜尋" aria-label="搜尋" spellcheck="false">
-      </div>
-      <p class="note" id="words-note"></p>
-      <div class="table" id="words"></div>
-    </section>
-
-    <section class="page" id="page-data">
-      <header class="head"><div><h1>資料</h1><p class="lead">學習資料只存在這台電腦。匯入、還原、重設之前都會自動留一份備份。</p></div>
+      <div class="tab" id="tab-data">
+      <header class="head"><div><p class="lead">學習資料只存在這台電腦。匯入、還原、重設之前都會自動留一份備份。</p></div>
         <div class="actions"><button class="btn ghost" id="open-folder">開啟資料夾</button><button class="btn ghost" id="export">匯出…</button><button class="btn ghost" id="import">匯入…</button></div></header>
       <h3 class="sec">從你的文字學習<span>剛開始用的時候，先讓輸入法認識你的用詞</span></h3>
       <div class="learn" id="learn">
@@ -357,11 +375,13 @@
         <div><b>重設學習資料</b><span>清空學到的詞、習慣與打錯習慣。之後仍可從備份還原。</span></div>
         <div id="reset-box"><button class="btn danger-btn" id="reset">重設…</button></div>
       </div>
+      </div>
     </section>
 
-    <!-- Updates -->
-    <section class="page" id="page-update">
-      <header class="head"><div><h1>更新</h1><p class="lead">每天到 GitHub 看一次有沒有新版本，有的話在背景下載並核對 SHA-256。只會查詢版本清單，不會送出你的任何資料。</p></div>
+    <section class="page" id="page-about">
+      <header class="tabs"><h1>更新與診斷</h1><div class="seg" role="tablist"><button data-tab="update">更新<span class="tab-badge" id="tab-new"></span></button><button data-tab="diag">診斷</button></div></header>
+      <div class="tab" id="tab-update">
+      <header class="head"><div><p class="lead">每天到 GitHub 看一次有沒有新版本，有的話在背景下載並核對 SHA-256。只會查詢版本清單，不會送出你的任何資料。</p></div>
         <div class="actions"><button class="btn ghost" id="update-check">立即檢查</button></div></header>
       <dl class="kv" id="update-kv"></dl>
       <div class="actions" id="update-actions" hidden><button class="btn ghost" id="update-skip">略過這個版本</button><button class="btn ghost" id="update-page">看更新內容</button><button class="btn primary" id="update-install">安裝</button></div>
@@ -376,17 +396,17 @@
           <span class="seg" id="update-channel"><button data-v="auto">自動</button><button data-v="stable">只看正式版</button><button data-v="prerelease">含預先發行版</button></span>
         </div>
       </div>
-    </section>
-
-    <!-- Diagnostics -->
-    <section class="page" id="page-diag">
-      <header class="head"><div><h1>診斷</h1><p class="lead">回報問題時，附上匯出的診斷檔（不含打過的字）。</p></div>
+      </div>
+      <div class="tab" id="tab-diag">
+      <header class="head"><div><p class="lead">回報問題時，附上匯出的診斷檔（不含打過的字）。</p></div>
         <div class="actions"><button class="btn ghost" id="diag-refresh">重新整理</button><button class="btn ghost" id="diag-copy">複製</button><button class="btn primary" id="diag-export">匯出診斷檔…</button></div></header>
       <div class="diag-box" id="diag-box" hidden></div>
       <dl class="kv" id="diag-kv"></dl>
       <h3 class="sec">最近的記錄</h3>
       <pre class="log" id="diag-log"></pre>
+      </div>
     </section>
+
   </main>
 </div>
 <div class="toast" id="toast" role="status"></div>

@@ -1,0 +1,109 @@
+"""The settings page: tabs, the choices that stand for several settings, and that no setting lost its control."""
+
+import json
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from monkime.pime.api import PAGES
+from monkime.pime.settings import Settings, default_style
+from monkime.pime.settings_ui import UI_DIR
+from monkime.typo import TYPO_KINDS
+
+HTML = (UI_DIR / "settings.html").read_text(encoding="utf-8")
+JS = (UI_DIR / "settings.js").read_text(encoding="utf-8")
+IDS = re.findall(r'\bid="([^"]+)"', HTML)
+
+# every setting that can be changed on the page, and where
+CONTROLS = {
+    "sel_keys": "sel-keys", "show_reading": "show-reading", "ctrl_punct": "ctrl-punct", "explain_candidates": "explain-candidates",
+    "spell_candidates": "spell-candidates", "spell_tab": "spell-tab", "complete_en": "complete-en", "complete_zh": "complete-zh",
+    "hint_keys": "hint-keys", "learn_en_words": "learn-en-words", "ask_words": "ask-words", "symbols": "symbols",
+    "symbol_off": "symbol-cats", "typo_off": "typo-kinds", "fuzzy_off": "fuzzy-pairs", "typo_mark": "typo-mark",
+    "default_mode": "default-mode", "zh_en_space": "zh-en-space", "font": "font", "font_size": "font-size", "theme": "theme-seg",
+    "accent_color": "swatches", "style": "adv-groups", "keys": "keys", "phrases": "phrases", "mcp_enabled": "mcp-enabled",
+    "mcp_read": "mcp-read", "typing_log": "typing-log", "ask_rating": "ask-rating", "learn_history": "learn-history",
+    "check_updates": "check-updates", "update_channel": "update-channel",
+}
+
+
+def test_ids_are_unique_and_all_there():
+    assert len(IDS) == len(set(IDS))
+    made = set(re.findall(r'\bid="([\w-]+)"', JS))  # put on the page by the script
+    used = set(re.findall(r'\$\("#([\w-]+)', JS))
+    assert used - set(IDS) - made - {"tab-"} == set()  # ("#tab-" + name)
+
+
+@pytest.mark.parametrize("key,control", CONTROLS.items())
+def test_every_setting_still_has_its_control(key, control):
+    assert control in IDS
+    assert re.search(rf'(setValue|setBinds)\("{key}"', JS) or key == "typing_log" and "setTypingLog(e.target.checked)" in JS
+
+
+def test_every_page_name_opens_a_page_or_tab():
+    names = dict(re.findall(r'"([^"]+)": "(\w+)"', re.search(r"const PAGE_NAMES = \{(.*?)\};", JS, re.S)[1]))
+    assert set(names) == set(PAGES)
+    for name in names.values():
+        assert f"page-{name}" in IDS or f"tab-{name}" in IDS
+    assert set(re.findall(r'data-page="(\w+)"', HTML)) == {i[5:] for i in IDS if i.startswith("page-")}
+    assert set(re.findall(r'data-tab="(\w+)"', HTML)) == {i[4:] for i in IDS if i.startswith("tab-") and i != "tab-new"}
+
+
+HARNESS = r"""
+const js = require("fs").readFileSync(0, "utf8"), given = JSON.parse(process.argv[1]);
+const el = new Proxy(function () {}, {get: (t, k) => k === Symbol.toPrimitive ? () => "" : k === "forEach" ? () => {} : k === "innerHTML" ? "" : el, set: () => true, apply: () => el});
+const probe = `globalThis.run = () => {
+  Object.assign(S, given); const out = {first: {}, back: {}, pages: {}};
+  for (const id of Object.keys(CHOICES)) {
+    out.first[id] = choiceOf(id); out.back[id] = {};
+    for (const v of Object.keys(CHOICES[id])) { Object.assign(S.values, CHOICES[id][v]()); out.back[id][v] = [choiceOf(id), CHOICES[id][v]()]; }
+  }
+  Object.assign(S.values, {spell_tab: true, complete_en: false, complete_zh: true, typo_off: ["tone"]});
+  const before = JSON.stringify(S.values); renderChoices();
+  out.custom = [choiceOf("hints"), choiceOf("typo")]; out.untouched = before === JSON.stringify(S.values) && !Object.keys(pending).length;
+  for (const n of ["words", "mydata", "diag", "about", "look", "mydata"]) out.pages[n] = place(n);
+  startSetup(); setupAns.space = "always"; out.setup = setupPlan();
+  const box = {}; drawPreview(box, false); out.ghost = /<span style="[^"]*">法<\\/span>/.test(box.innerHTML);
+  return out;
+};
+// ---- Events ----`;
+new Function("document", "window", "matchMedia", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "addEventListener", "given",
+  js.replace("// ---- Events ----", () => probe))(el, el, () => ({matches: false}), () => 0, () => 0, () => 0, () => 0, () => 0, given);
+console.log(JSON.stringify(globalThis.run()));
+"""
+
+
+@pytest.fixture(scope="module")
+def ran():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    values = {k: v for k, v in vars(Settings()).items()}
+    given = {"values": values, "style": default_style("#279165"), "fuzzyPairs": [], "typoKinds": [[k, *v] for k, v in TYPO_KINDS.items()]}
+    r = subprocess.run([node, "-e", HARNESS, json.dumps(given)], input=JS, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_choices_match_the_defaults_and_come_back(ran):
+    assert ran["first"] == {"hints": "normal", "words": "both", "typo": "all"}
+    for id_, options in ran["back"].items():
+        assert set(re.findall(r'data-v="(\w+)"', re.search(rf'id="choice-{id_}".*', HTML)[0])) == set(options)
+        assert all(now == v for v, (now, _) in options.items())
+    assert "hint_keys" not in ran["back"]["hints"]["off"][1]  # kept for when the hints are turned on again
+    assert set(ran["back"]["typo"]["fuzzy"][1]["typo_off"]) == set(TYPO_KINDS) - {"fuzzy"}
+
+
+def test_other_combinations_are_shown_as_custom_and_kept(ran):
+    assert ran["custom"] == [None, None] and ran["untouched"]
+
+
+def test_old_page_names_open_their_tab(ran):
+    assert ran["pages"]["words"] == ["mydata", "words"] and ran["pages"]["look"] == ["look", None]
+    assert ran["pages"]["mydata"][0] == "mydata" and ran["pages"]["about"] == ["about", "diag"]  # the tab opened last
+
+
+def test_quick_setup_and_preview(ran):
+    assert ran["setup"]["zh_en_space"] == "always" and ran["ghost"]
