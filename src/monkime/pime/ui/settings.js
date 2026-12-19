@@ -258,13 +258,13 @@ async function setBinds(id, list) {
   if (!Object.keys(keys).length) S.values.keys = {};
   renderKeys();
 }
-function stopRecording() { recording = null; renderKeys(); }
+function stopRecording() { const setup = recording === "setup"; recording = null; setup ? renderSetup() : renderKeys(); }
 let tapCandidate = null;
 function onRecordKey(e) {
   if (!recording) return;
   e.preventDefault(); e.stopPropagation();
   if (e.type === "keyup") {
-    if (tapCandidate && TAPS[e.code] === tapCandidate && recording === "toggle_english") { addBind(recording, tapCandidate); }
+    if (tapCandidate && TAPS[e.code] === tapCandidate && ["toggle_english", "setup"].includes(recording)) { addBind(recording, tapCandidate); }
     tapCandidate = null; return;
   }
   if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) { tapCandidate = TAPS[e.code] || null; return; }
@@ -275,6 +275,7 @@ function onRecordKey(e) {
   addBind(recording, combo);
 }
 function addBind(id, combo) {
+  if (id === "setup") return setupKey(combo);
   const list = binds(id);
   recording = null;
   if (!list.includes(combo)) setBinds(id, [...list, combo]); else renderKeys();
@@ -374,113 +375,119 @@ function renderDefaultMode() {
   document.querySelectorAll("#zh-en-space button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.values.zh_en_space || "auto")));
 }
 
-// ---- Quick setup: asks about habits, not setting names ----
-const FUZZY_EX = {"ㄣㄥ": "真／蒸、因／英", "ㄓㄗ": "知／資、找／早", "ㄔㄘ": "吃／疵、出／粗", "ㄕㄙ": "是／四、山／三",
-  "ㄈㄏ": "飛／灰、發／花", "ㄌㄋ": "蘭／男、你／李", "ㄢㄤ": "山／商、安／骯"};
+// ---- Quick setup: one question a page. Asked only what people differ in, the input method cannot learn and is noticed at once;
+// a question is one thing and no two options do the same. What is set now is marked, and a question left alone changes nothing ----
+const FUZZY_EX = {"ㄣㄥ": "真／蒸", "ㄓㄗ": "知／資", "ㄔㄘ": "吃／疵", "ㄕㄙ": "是／四", "ㄈㄏ": "飛／灰", "ㄌㄋ": "蘭／男", "ㄢㄤ": "山／商"};
+// opts: [option, what it sets, what the user will notice]
 const SETUP = [
-  {id: "where", keys: ["default_mode", "ctrl_punct", "spell_tab"], multi: true, title: "你主要在哪裡打字？", note: "可以複選。",
-   opts: [["code", "寫程式", "編輯器、終端機、AI agent"], ["chat", "聊天", "通訊軟體、社群"], ["docs", "寫文件", "文書、筆記、Email"]]},
-  {id: "fuzzy", keys: ["fuzzy_off"], multi: true, title: "下面哪幾組音你常搞混？", note: "勾的保留模糊音校正（打哪個都可以）；沒勾的關掉，比較不會被誤改。不確定就選最後一個。",
-   opts: () => [...S.fuzzyPairs.map(p => [p, `${p[0]} ↔ ${p[1]}`, FUZZY_EX[p] || ""]), ["unsure", "不確定", "全部保留"]]},
-  {id: "sel", keys: ["sel_keys"], title: "選字用哪排鍵？", note: "候選清單上的編號。",
-   opts: [["123456789", "數字 1–9", "最常見"], ["asdfghjkl", "中排 a–l", "手不用離開打字位置"]]},
-  {id: "space", keys: ["zh_en_space"], title: "中文和英文之間要空格嗎？", note: "例如「這個 function」或「這個function」。數字旁邊都不會自動加。",
-   opts: [["auto", "照我的習慣", "看你平常怎麼打，自己學"], ["always", "一律加", "自動補上空格"], ["never", "一律不加", ""]]},
-  {id: "emoji", keys: ["symbols", "symbol_off"], title: "常用 emoji 或特殊符號嗎？", note: "打名稱就找得到，例如「讚」→ 👍、「箭頭」→ →。",
-   opts: [["often", "常用", "全部類別都開"], ["some", "偶爾", "開著，照你的習慣排"], ["never", "不用", "選字清單不列符號"]]},
-  {id: "log", keys: ["typing_log", "ask_rating"], title: "願意讓輸入法記錄打字狀況嗎？", note: "只記次數與出問題的那一小段，存在這台電腦，用來找出該先改善什麼。",
-   opts: [["ask", "記錄，也可以偶爾問我感覺", "出了嚴重問題時問一下（F1–F3 回答）"], ["log", "只記錄，不要問", ""], ["no", "不要記錄", ""]]},
-  {id: "agent", keys: ["mcp_enabled"], when: a => (a.where || []).includes("code"), title: "你會用 AI agent 寫程式嗎？", note: "Claude Code、Codex、Gemini CLI 等。agent 可以把專案的用詞教給輸入法，你跟它對話時更好打。",
-   opts: [["yes", "會", "讓 agent 加入專案用詞"], ["no", "不會", "不讓 agent 連到輸入法"]]},
+  {id: "toggle", title: "用什麼鍵切換中文和英數？", key: true, opts: [
+    ["單按 Shift", () => ({keys: setupKeys(null)}), "按一下就放開；Shift＋字母照常打大寫"],
+    ["其他鍵", null, "點這裡，再按你要的鍵"]]},
+  {id: "sel", title: "選字時用哪排鍵？", opts: [
+    ["數字 1–9", () => ({sel_keys: "123456789"}), "最常見"],
+    ["字母 a–l", () => ({sel_keys: "asdfghjkl"}), "手不用離開中排；候選開著時這些字母用來選字"]]},
+  {id: "typo", title: "注音打錯時，要幫你改嗎？", opts: [
+    ["全部都改", () => CHOICES.typo.all(), "按到隔壁鍵、漏打、順序顛倒、聲調錯，都會試著改對"],
+    ["只改模糊音", () => CHOICES.typo.fuzzy(), "ㄣ／ㄥ、ㄓ／ㄗ 這類；其他照你打的轉換"],
+    ["不要改", () => CHOICES.typo.off(), "完全照你打的注音轉換"]]},
+  {id: "fuzzy", title: "哪些音你分不清楚？", note: "亮著的兩個音，打哪個都可以；分得清楚的點一下關掉。", fuzzy: true,
+    when: () => setupNow("typo_off").indexOf("fuzzy") < 0},
+  {id: "complete", title: "字打到一半，要提示後面嗎？", note: "按 Tab 採用，不理它就照常打。", opts: [
+    ["中文和英文都要", () => ({complete_zh: true, complete_en: true}), "迫不及 → 迫不及待、environ → environment"],
+    ["只要中文", () => ({complete_zh: true, complete_en: false}), "迫不及 → 迫不及待"],
+    ["只要英文", () => ({complete_zh: false, complete_en: true}), "environ → environment"],
+    ["都不要", () => ({complete_zh: false, complete_en: false}), "打字時不跳出補完"]]},
+  {id: "words", title: "遇到沒見過的英文字，要記住嗎？", note: "記住以後，打中文時夾著這個字也認得。", opts: [
+    ["自動記，也會問我", () => CHOICES.words.both(), "打過 3 次就記住；第二次打到時先問"],
+    ["只自動記", () => CHOICES.words.auto(), "打過 3 次就記住，不會問"],
+    ["問過我才記", () => CHOICES.words.ask(), "第二次打到時問，按 F1 才記住"],
+    ["不要記", () => CHOICES.words.none(), "只認得詞庫裡和你自己加的字"]]},
+  {id: "ctrl", title: "Ctrl＋逗號要做什麼？", note: "Ctrl＋句號、Ctrl＋[ 這些也一樣。", opts: [
+    ["打出「，」", () => ({ctrl_punct: true}), "會蓋過程式自己的快捷鍵"],
+    ["留給程式", () => ({ctrl_punct: false}), "編輯器的快捷鍵照常能用"]]},
+  {id: "log", title: "要記錄打字狀況嗎？", note: "只記次數和出問題的那一小段，只存在這台電腦。沒選就不記錄。", opts: [
+    ["記錄，偶爾問我", () => ({typing_log: true, ask_rating: true}), "出問題時在游標旁問「影響大嗎？」"],
+    ["只記錄", () => ({typing_log: true, ask_rating: false}), "不會問你"],
+    ["不記錄", () => ({typing_log: false}), "「打字狀況」頁不會有資料"]]},
 ];
-const setupQs = () => SETUP.filter(q => !q.when || q.when(setupAns));
-const SETUP_NAMES = {mcp_enabled: "允許 agent 呼叫輸入法", default_mode: "沒切換過的程式", ctrl_punct: "Ctrl＋按鍵輸入標點", spell_tab: "拼字與符號提示",
-  fuzzy_off: "關掉的模糊音", sel_keys: "選字鍵", zh_en_space: "中英之間的空格", symbols: "選字清單列出符號", symbol_off: "關掉的符號類別",
-  typing_log: "記錄打字狀況", ask_rating: "出問題時問我感覺"};
-let setupStep = 0, setupAns = {};
-function startSetup() {
-  setupStep = 0;
-  setupAns = {space: S.values.zh_en_space || "auto", sel: S.values.sel_keys === "asdfghjkl" ? "asdfghjkl" : "123456789",
-    log: !S.values.typing_log_asked ? null : !S.values.typing_log ? "no" : S.values.ask_rating ? "ask" : "log"};
+let setupStep = 0, setupAns = {};  // setupAns: question -> {setting: value}
+const setupSame = (a, b) => sameValue(a, b) || JSON.stringify(a) === JSON.stringify(b);
+const setupSaved = k => k === "typing_log" && !S.values.typing_log_asked ? undefined : k === "keys" ? S.values.keys || {} : S.values[k];
+function setupNow(k) {
+  for (const a of Object.values(setupAns)) if (k in a) return a[k];
+  return setupSaved(k) ?? (k.endsWith("_off") ? [] : undefined);
+}
+const setupQs = () => SETUP.filter(q => !q.when || q.when());
+/** All shortcuts with another key for switching; null: the default one. */
+function setupKeys(combo) {
+  const {toggle_english, ...rest} = S.values.keys || {};
+  return combo ? {...rest, toggle_english: [combo]} : rest;
+}
+/** Which option is marked; -1: not answered yet, or set another way on its own page. */
+function setupPicked(q) {
+  const on = q.opts.findIndex(o => o[1] && Object.entries(o[1]()).every(([k, x]) => setupSame(x, setupNow(k))));
+  return on < 0 && q.key ? 1 : on;
+}
+function startSetup() { setupStep = 0; setupAns = {}; renderSetup(); }
+function setupPick(q, i) { setupAns[q.id] = q.opts[i][1](); }
+function setupFuzzy(pair) {
+  const off = setupNow("fuzzy_off");
+  setupAns.fuzzy = {fuzzy_off: off.includes(pair) ? off.filter(p => p !== pair) : [...off, pair]};
+}
+async function setupKey(combo) {
+  if (!/^(F\d+$|Ctrl|Alt|LShift$|RShift$|Shift\+(F\d+|Space)$)/.test(combo)) { toast("這個鍵打字會用到，請加上 Ctrl 或 Alt，或用 F1–F12", true); return; }
+  recording = null;
+  const keys = setupKeys(combo), errors = await api.check_keys(keys);
+  if (errors.length) toast(errors.join("；"), true); else setupAns.toggle = {keys};
   renderSetup();
 }
-function setupPlan() {
-  const a = setupAns, v = {}, where = new Set(a.where || []);
-  if (where.size) {
-    v.default_mode = where.has("code") && !where.has("chat") && !where.has("docs") ? "en" : "zh";
-    v.ctrl_punct = !where.has("code");  // coding: Ctrl+, Ctrl+[ etc. are editor shortcuts
-    v.spell_tab = true;  // also offers emoji and punctuation, so it is useful for chatting too
+/** question -> what would really change */
+function setupChanges() {
+  return setupQs().map(q => [q, Object.fromEntries(Object.entries(setupAns[q.id] || {}).filter(([k, x]) => !setupSame(x, setupSaved(k) ?? (k.endsWith("_off") ? [] : undefined))))])
+    .filter(([, c]) => Object.keys(c).length);
+}
+const setupPlan = () => Object.assign({}, ...setupChanges().map(c => c[1]));
+const setupCombos = () => setupNow("keys").toggle_english || [];
+const comboText = c => (KM?.taps.includes(c) ? "單按 " : "") + c.split("+").map(k => PRETTY[k] || k).join("＋");
+function setupAnswer(q) {
+  if (q.fuzzy) return S.fuzzyPairs.filter(p => !setupNow("fuzzy_off").includes(p)).map(p => `${p[0]}／${p[1]}`).join("、") || "都分得清楚";
+  const on = setupPicked(q);
+  return q.key && on === 1 ? setupCombos().map(comboText).join("、") || "沒有設定" : q.opts[on][0];
+}
+function setupQuestion(q) {
+  const head = `<h2>${esc(q.title)}</h2>${q.note ? `<p class="q-note">${esc(q.note)}</p>` : ""}`;
+  if (q.fuzzy) {
+    const off = new Set(setupNow("fuzzy_off"));
+    return head + `<div class="answers two">${S.fuzzyPairs.map(p => `<button class="answer" data-fuzzy="${p}" aria-pressed="${!off.has(p)}"><b>${p[0]} ↔ ${p[1]}</b><span>${esc(FUZZY_EX[p] || "")}</span></button>`).join("")}</div>`;
   }
-  const f = new Set(a.fuzzy || []);
-  if (f.size && !f.has("unsure")) v.fuzzy_off = S.fuzzyPairs.filter(p => !f.has(p));
-  else if (f.has("unsure")) v.fuzzy_off = [];
-  if (a.sel) v.sel_keys = a.sel;
-  if (a.space) v.zh_en_space = a.space;
-  if (a.emoji === "often") { v.symbols = true; v.symbol_off = []; }
-  if (a.emoji === "some") v.symbols = true;
-  if (a.emoji === "never") v.symbols = false;
-  if (a.log) { v.typing_log = a.log !== "no"; v.ask_rating = a.log === "ask"; }
-  if (a.agent && where.has("code")) v.mcp_enabled = a.agent === "yes";
-  return Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(S.values[k]) || (k === "typing_log" && !S.values.typing_log_asked)));
+  const on = setupPicked(q), rec = recording === "setup";
+  const custom = on < 0 && q.id !== "log" ? `<p class="q-note">你另外調過細項，不選就維持現在的樣子。</p>` : "";
+  return head + `<div class="answers">${q.opts.map((o, i) => {
+    const text = q.key && i === 1 ? rec ? "按下你要的鍵…" : on === 1 ? `現在是 ${setupAnswer(q)}；點這裡換一個` : o[2] : o[2];
+    return `<button class="answer${rec && i === 1 ? " rec" : ""}" data-opt="${i}" aria-pressed="${rec ? i === 1 : i === on}"><b>${esc(o[0])}</b><span>${esc(text)}</span></button>`;
+  }).join("")}</div>` + custom;
 }
-// what happens after a change (consequences the user can understand)
-function effectOf(k, x) {
-  switch (k) {
-    case "default_mode": return x === "en" ? "第一次在某個程式打字時是英數模式，要打中文先按 Shift" : "第一次在某個程式打字時是中文模式";
-    case "ctrl_punct": return x ? "Ctrl＋, 打出「，」等；會蓋過程式自己的 Ctrl 快捷鍵" : "Ctrl＋, Ctrl＋[ 等交給程式當快捷鍵；標點改用一般方式打";
-    case "spell_tab": return x ? "打錯的英文字、常用的 emoji 會在小視窗提示，按 Tab 替換" : "不提示拼字修正與符號";
-    case "fuzzy_off": return x.length ? `這些音不再互相校正：打 ${x.map(p => p[0]).join("、")} 就是 ${x.map(p => p[0]).join("、")}，打錯要自己改` : "所有模糊音都保留：打哪個都可能被校正成另一個";
-    case "sel_keys": return x === "asdfghjkl" ? "候選清單用 a–l 選；候選開著時這些字母不會打進組字區" : "候選清單用 1–9 選";
-    case "zh_en_space": return {auto: "照你平常有沒有打空格決定", always: "中文和英文相接時自動補空格", never: "中文和英文之間不留空格"}[x];
-    case "symbols": return x ? "選字清單會列出符號與 emoji（第一頁最多兩個，放在最後）" : "選字清單不列符號與 emoji";
-    case "symbol_off": return x.length ? "部分符號類別不出現" : "所有符號類別都會出現";
-    case "typing_log": return x ? "記錄打字次數與出問題的那一小段，只存在這台電腦" : "不記錄；「打字狀況」頁不會有新資料";
-    case "mcp_enabled": return x ? "agent 只能加入專案用詞，讀不到你學到的詞" : "agent 不能透過連線加詞";
-    case "ask_rating": return x ? "出了嚴重問題時在游標旁問感覺（F1–F3 回答，越問越少）" : "不會主動問";
-  }
-  return "";
-}
-function changesHtml(plan, keys) {
-  const ks = keys.filter(k => k in plan);
-  return ks.length ? `<ul class="changes">${ks.map(k => `<li><div><b>${esc(SETUP_NAMES[k] || k)}</b><div class="meta">${esc(effectOf(k, plan[k]))}</div></div>
-      <span class="meta">${esc(k === "typing_log" && !S.values.typing_log_asked ? "還沒決定" : fmtSetting(k, S.values[k]))} → <b>${esc(fmtSetting(k, plan[k]))}</b></span></li>`).join("")}</ul>` : "";
-}
-function fmtSetting(k, x) {
-  if (typeof x === "boolean") return x ? "開" : "關";
-  if (k === "default_mode") return x === "en" ? "英數" : "中文";
-  if (k === "zh_en_space") return {auto: "照習慣", always: "一律加", never: "一律不加"}[x] || String(x);
-  if (Array.isArray(x)) return x.length ? x.map(p => k === "fuzzy_off" ? `${p[0]}↔${p[1]}` : p).join("、") : "（無）";
-  return String(x);
+function setupSummary() {
+  const changes = setupChanges();
+  return changes.length ? `<h2>要改這些</h2><p class="q-note">按「套用」才會改，其他設定不變。</p>
+    <dl class="kv">${changes.map(([q]) => `<dt>${esc(q.title)}</dt><dd><b>${esc(setupAnswer(q))}</b></dd>`).join("")}</dl>`
+    : `<h2>不用改任何設定</h2><p class="q-note">現在的設定就是你選的樣子。</p>`;
 }
 function renderSetup() {
-  const qs = setupQs(), n = qs.length, done = setupStep >= n;
-  $("#setup-steps").innerHTML = Array.from({length: n + 1}, (_, i) => `<i class="${i <= setupStep ? "on" : ""}"></i>`).join("");
+  const qs = setupQs(), q = qs[setupStep];
+  $("#setup-count").textContent = q ? `第 ${setupStep + 1} 題，共 ${qs.length} 題` : "確認";
+  $("#setup-card").innerHTML = q ? setupQuestion(q) : setupSummary();
   $("#setup-back").disabled = setupStep === 0;
-  if (done) {
-    const plan = setupPlan(), keys = Object.keys(plan);
-    const tip = (setupAns.where || []).includes("code") && setupAns.agent === "yes"
-      ? `<p class="q-note">最後，把輸入法加到你的 agent：在終端機執行一次對應的指令。之後在「Agent」頁也找得到。</p>${mcpCmds()}` : "";
-    $("#setup-card").innerHTML = `<h2>${keys.length ? "要改這些設定" : "目前的設定已經符合你的習慣"}</h2>
-      <p class="q-note">${keys.length ? "其他設定不變。按「套用」才會改。" : "不用改任何設定。"}</p>
-      ${changesHtml(plan, keys)}${tip}`;
-    $("#setup-next").textContent = keys.length ? "套用" : "完成";
-    return;
-  }
-  const q = qs[setupStep], opts = typeof q.opts === "function" ? q.opts() : q.opts;
-  const cur = q.multi ? new Set(setupAns[q.id] || []) : new Set(setupAns[q.id] ? [setupAns[q.id]] : []);
-  const plan = setupPlan(), answered = q.multi ? cur.size > 0 : setupAns[q.id] != null;
-  const changed = changesHtml(plan, q.keys);
-  const effect = !answered ? "還沒選：這題不改任何設定。"
-    : changed ? "" : "選這樣不用改設定（目前已經是這樣）。";
-  $("#setup-card").innerHTML = `<h2>${esc(q.title)}</h2><p class="q-note">${esc(q.note)}</p>
-    <div class="cats">${opts.map(([k, name, ex]) => `<button class="cat" data-opt="${esc(k)}" aria-pressed="${cur.has(k)}"><b>${esc(name)}</b>${ex ? `<small>${esc(ex)}</small>` : ""}</button>`).join("")}</div>
-    <div class="effect"><h3>選這樣會</h3>${effect ? `<p class="meta">${esc(effect)}</p>` : changed}</div>`;
-  $("#setup-next").textContent = q.multi && !cur.size ? "跳過這題" : "下一題";
+  $("#setup-next").textContent = q ? "下一題" : setupChanges().length ? "套用" : "完成";
 }
 function setupFinish(apply) {
-  if (apply) for (const [k, x] of Object.entries(setupPlan())) k === "typing_log" ? setTypingLog(x) : setValue(k, x);
+  if (apply) for (const [k, x] of Object.entries(setupPlan())) {
+    if (k === "typing_log") setTypingLog(x);
+    else if (k === "keys" && !Object.keys(x).length) { setValue("keys", null); S.values.keys = {}; }
+    else setValue(k, x);
+  }
   setValue("setup_done", true);
-  fillForm();
+  fillForm(); renderKeys();
   toast(apply ? "已套用設定" : "之後可以從「快速設定」重做");
   go(Object.keys(S.progress).length ? "look" : "tutorial");
 }
@@ -943,7 +950,7 @@ function bind() {
   });
   document.addEventListener("keydown", onRecordKey, true);
   document.addEventListener("keyup", onRecordKey, true);
-  document.addEventListener("mousedown", e => { if (recording && !e.target.closest(".kadd")) stopRecording(); });
+  document.addEventListener("mousedown", e => { if (recording && !e.target.closest(".kadd,.answer.rec")) stopRecording(); });
   $("#keys-reset").addEventListener("click", () => { keyErrors = []; setValue("keys", null); S.values.keys = {}; renderKeys(); toast("快捷鍵已恢復預設"); });
   // Chinese/English mode
   $("#modes").addEventListener("click", async e => {
@@ -960,7 +967,7 @@ function bind() {
     $("#mcp-enabled").checked = S.values.mcp_enabled; $("#mcp-read").checked = S.values.mcp_read;
     $("#mcp-read-row").classList.toggle("off", !S.values.mcp_enabled);
   });
-  document.addEventListener("click", e => {  // the Agent page and the end of the quick setup
+  document.addEventListener("click", e => {  // the Agent page
     const b = e.target.closest("[data-copy]");
     if (b) navigator.clipboard.writeText(b.previousElementSibling.textContent).then(() => toast("已複製指令"));
   });
@@ -1026,21 +1033,20 @@ function bind() {
   });
   // quick setup
   $("#setup-card").addEventListener("click", e => {
-    const b = e.target.closest("[data-opt]"); if (!b) return;
-    const q = setupQs()[setupStep], k = b.dataset.opt;
-    if (q.multi) {
-      const cur = new Set(setupAns[q.id] || []);
-      if (k === "unsure") { cur.clear(); cur.add(k); }
-      else { cur.delete("unsure"); cur.has(k) ? cur.delete(k) : cur.add(k); }
-      setupAns[q.id] = [...cur];
-    } else setupAns[q.id] = k;
+    const b = e.target.closest("[data-opt],[data-fuzzy]"); if (!b) return;
+    const q = setupQs()[setupStep], i = +b.dataset.opt, at = b.dataset.fuzzy ? `[data-fuzzy="${b.dataset.fuzzy}"]` : `[data-opt="${i}"]`;
+    if (b.dataset.fuzzy) setupFuzzy(b.dataset.fuzzy);
+    else if (q.key && i === 1) recording = recording ? null : "setup";
+    else { recording = null; setupPick(q, i); }
     renderSetup();
+    $("#setup-card " + at)?.focus();  // drawn again: the keyboard stays where it was
   });
   $("#setup-next").addEventListener("click", () => {
-    if (setupStep >= setupQs().length) return setupFinish(Object.keys(setupPlan()).length > 0);
+    recording = null;
+    if (setupStep >= setupQs().length) return setupFinish(setupChanges().length > 0);
     setupStep++; renderSetup();
   });
-  $("#setup-back").addEventListener("click", () => { if (setupStep > 0) { setupStep--; renderSetup(); } });
+  $("#setup-back").addEventListener("click", () => { recording = null; if (setupStep > 0) { setupStep--; renderSetup(); } });
   $("#setup-skip").addEventListener("click", () => setupFinish(false));
   // typing status
   $("#stats-refresh").addEventListener("click", loadStats);
