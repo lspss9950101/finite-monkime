@@ -17,12 +17,12 @@
   <a href="#功能">功能</a> ・ <a href="#安裝">安裝</a> ・ <a href="#原理">原理</a> ・ <a href="#隱私">隱私</a> ・ <a href="#開發">開發</a>
 </p>
 
-> 無限猴子定理說：給無限隻猴子無限台打字機，總有一隻會打出莎士比亞。
-> 但猴子多香蕉少，
+> 無限猴子定理說：給無限隻猴子無限台打字機，總有一隻會打出 Shakespeare。
+> 但猴子多 banana 少，
 > 或許...**一隻懂機率的就夠了。**
 
 <p align="center">
-  <img src="docs/images/hero.gif" width="720" alt="示範：一口氣打完「週末的 brunch 改到 11:30」，中間不切換中英文">
+  <img src="docs/images/hero.gif" width="720" alt="示範：照打上面的引言，中英文之間不切換；「無限台」被轉成「無線臺」，用 Shift＋← 選起來改掉">
 </p>
 
 ## 功能

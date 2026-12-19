@@ -30,7 +30,7 @@ from monkime.bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE
 from monkime.engine import Engine
 from monkime.learning import UserModel
 from monkime.pime.keys import (
-    VK_BACK, VK_DOWN, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, key_states,
+    VK_BACK, VK_CONTROL, VK_DOWN, VK_END, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, key_states,
 )
 from monkime.pime.server import Shared
 from monkime.pime.service import MonkimeService
@@ -222,7 +222,7 @@ body {{ background: #ffffff; font-family: {FONT}; }}
 .bar .mode {{ margin-left: auto; border: 1px solid #cfe0d8; border-radius: 6px; padding: 1px 8px; color: {PAL["accent"]};
               font-weight: 700; font-size: 13px; }}
 .text {{ flex: 1; padding: 18px 22px; font-size: 27px; line-height: 1.55; color: #1a1a1a; white-space: pre-wrap;
-         word-break: break-all; }}
+         overflow-wrap: anywhere; }}  /* CJK breaks anywhere anyway; English words stay whole */
 .comp {{ background: {PAL["compBg"]}; text-decoration: underline dashed {PAL["compLine"]}; text-underline-offset: 5px; }}
 .target {{ background: {PAL["targetBg"]}; color: {PAL["targetText"]}; text-decoration: underline solid {PAL["targetLine"]};
            text-decoration-thickness: 2px; text-underline-offset: 5px; }}
@@ -545,12 +545,47 @@ SHOTS = {"words": ("words.png", "words", _words), "look": ("look.png", "look", N
 W, H = 800, 240
 
 
+# Ctrl+key for full-width punctuation (CTRL_PUNCT in the service): text -> (virtual key, extra keys held, label)
+PUNCT_KEYS = {"，": (0xBC, (), "Ctrl+,"), "。": (0xBE, (), "Ctrl+."), "：": (0xBA, (VK_SHIFT,), "Ctrl+Shift+;")}
+HERO_MS = 75  # the quote is long: typed faster than the other scenes
+
+
+def punct(d: Demo, mark: str, ms: int = HERO_MS) -> None:
+    code, extra, label = PUNCT_KEYS[mark]
+    d.key(code, label, ms, down=(VK_CONTROL, *extra))
+
+
 def scene_hero(sh):
+    """The quote at the top of the README, with English in it, typed without switching; 無限台 comes out 無線臺, fixed with
+    Shift+← and the list."""
     d = Demo(sh)
-    d.type(zh(sh, "週末的") + " brunch " + zh(sh, "改到") + " 11:30")
+    d.type(zh(sh, "無限猴子定理說"), HERO_MS)
+    punct(d, "：")
+    d.key(VK_RETURN, "Enter", HERO_MS)
+    d.type(zh(sh, "給無限隻猴子無限台打字機"), HERO_MS)
+    d.hold(HOLD_MS)
+    d.key(VK_LEFT, "←", HOLD_MS // 2)  # to after 臺 (the caret was after 打字機)
+    for _ in range(2):
+        d.key(VK_LEFT, "Shift+←", HOLD_MS // 2, down=(VK_SHIFT,))
+    d.key(VK_DOWN, "↓", HOLD_MS)
+    pick_text(d, "無限台", HOLD_MS)
+    d.key(VK_END, "End", HERO_MS)
+    punct(d, "，")
+    d.type(zh(sh, "總有一隻會打出") + " Shakespeare", HERO_MS)
+    punct(d, "。")
+    d.key(VK_RETURN, "Enter", HERO_MS)
+    d.key(VK_RETURN, "Enter", HERO_MS)
+    d.type(zh(sh, "但猴子多") + " banana " + zh(sh, "少"), HERO_MS)
+    punct(d, "，")
+    d.key(VK_RETURN, "Enter", HERO_MS)
+    d.key(VK_RETURN, "Enter", HERO_MS)
+    d.type(zh(sh, "或許") + "..." + zh(sh, "一隻懂機率的就夠了"), HERO_MS)
+    punct(d, "。")
     d.hold(HOLD_MS)
     d.key(VK_RETURN, "Enter", END_MS)
-    return d.frames, 960, 300
+    want = "無限猴子定理說：給無限隻猴子無限台打字機，總有一隻會打出 Shakespeare。\n但猴子多 banana 少，\n或許...一隻懂機率的就夠了。"
+    assert d.doc == want, d.doc
+    return d.frames, 1120, 340
 
 
 def scene_mixed(sh):
