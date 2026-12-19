@@ -47,13 +47,15 @@ def run(args: list, cwd: Path | None = None, log: Path | None = None) -> None:
 def find_cmake() -> Path:
     vswhere = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
     if vswhere.exists():
-        vs = subprocess.run(
-            [vswhere, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
+        # every installation with the C++ tools, newest first (vswhere's order): the newest may lack the CMake component
+        out = subprocess.run(
+            [vswhere, "-products", "*", "-sort", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
              "installationPath"], capture_output=True, text=True,
-        ).stdout.strip()
-        cm = Path(vs) / "Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
-        if vs and cm.exists():
-            return cm
+        ).stdout
+        for vs in filter(None, map(str.strip, out.splitlines())):
+            cm = Path(vs) / "Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+            if cm.exists():
+                return cm
     found = shutil.which("cmake")
     if found:
         return Path(found)
