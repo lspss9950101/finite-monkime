@@ -193,3 +193,63 @@ def test_paths_and_urls_that_go_on(engine, text):
 
 def test_toneless_chinese_is_not_a_path(engine):
     assert best(engine, "jiapau/wu").text == "我們命題"
+
+
+# ---- Everyday things typed inside Chinese (not only programmers): files, addresses, phone numbers, ranges ----
+
+EVERYDAY = [
+    "report.pdf", "song.mp3", "video.mp4", "book.epub",  # documents, sound, video
+    "shopee.tw", "example.com.tw", "bit.ly/3abc", "youtu.be/abc123", "line.me/ti/p/abc", "gov.tw",  # addresses without https://
+    "0912-345-678", "02-2345-6789", "+886",  # phone numbers
+    "15:00-17:00", "12/19-12/25",  # ranges of times and dates
+    "COVID-19",  # capitals with a dash
+]
+
+
+@pytest.mark.parametrize("snippet", EVERYDAY)
+def test_everyday_snippet_between_chinese(engine, d, snippet):
+    keys = sentence_to_keys("寄給我", d) + f" {snippet} " + sentence_to_keys("就好", d)
+    assert best(engine, keys).text == f"寄給我 {snippet} 就好"
+
+
+@pytest.mark.parametrize("text", ["報價單.xlsx", "圖.jpeg"])
+def test_extension_right_after_a_chinese_name(engine, d, text):
+    name, ext = text.split(".")
+    keys = sentence_to_keys(f"寄給我 {name}", d) + f".{ext} " + sentence_to_keys("就好", d)
+    assert best(engine, keys).text == f"寄給我 {text} 就好"
+
+
+def test_decimal_before_a_measure_word(engine, d):
+    """1.5 stays a number although 倍 starts with a digit key (1o4); which homophone follows is the language model's call."""
+    keys = sentence_to_keys("放大", d) + " 1.5" + sentence_to_keys("倍", d)
+    out = best(engine, keys).text
+    assert out.startswith("放大 1.5") and len(out) == len("放大 1.5倍")
+
+
+@pytest.mark.parametrize("keys", ["yjo281lrufu.fm", "bkvu.so", "vmfu.c9aou.fm"])
+def test_toneless_zhuyin_ending_like_a_domain_is_not_an_address(engine, keys):
+    """.so .fm .com are Bopomofo keys too (ㄋㄟ ㄑㄩ): without www., a path or an English name it is not an address."""
+    assert code_texts(best(engine, keys)) == []
+
+
+@pytest.mark.parametrize("before, snippet, after", [
+    ("寄給我", " ~/Downloads ", "就好"),  # ~ is no Bopomofo key
+    ("放在", " Desktop/", "報告"),  # a capitalized English folder before a Chinese name
+    ("買了", " 30cm ", "的"), ("要", " 64GB ", "的"),  # a number with a unit
+    ("買了", " B2 ", "的"), ("印", " A4 ", "的"),  # capitals with digits
+])
+def test_paths_units_and_model_names(engine, d, before, snippet, after):
+    keys = sentence_to_keys(before, d) + snippet + sentence_to_keys(after, d)
+    assert best(engine, keys).text == before + snippet + after
+
+
+@pytest.mark.parametrize("keys", ["5kg", "2x"])
+def test_number_with_unit_that_reads_as_zhuyin_stays_zhuyin(engine, keys):
+    """5kg is ㄓㄜ ㄕˋ 這是 and 2x is ㄉㄚˋ ㄌㄨ 大陸: the keys are Bopomofo, so they are left to the lattice."""
+    assert code_texts(best(engine, keys)) == []
+
+
+def test_capitals_with_digits_glued_to_zhuyin(engine, d):
+    """PVP28 is PVP + 達人: capitals with digits count only when they stand alone."""
+    keys = "PVP" + sentence_to_keys("達人", d)
+    assert "PVP28" not in code_texts(best(engine, keys))
