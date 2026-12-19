@@ -1,6 +1,7 @@
 """Build the Windows installer: build/installer/finite-monkime-setup-<version>.exe.
 
     uv run python scripts/build_installer.py [--skip-dll]
+    uv run python scripts/build_installer.py --write-hashes     after regenerating data files: record the new versions
 
 The installer bundles everything itself, so users do not need to install PIME, Python, uv or Rust first:
 - slim PIME: PIMELauncher (built with cargo from the PIME source) + the finite-monkime TSF DLL (x64, x86)
@@ -8,7 +9,7 @@ The installer bundles everything itself, so users do not need to install PIME, P
 - program (src/monkime), dictionary and language model (data/), reranking model (train/out_homo2_c/)
 
 Requires: Visual Studio Build Tools (C++), Rust, Inno Setup 6 (winget install JRSoftware.InnoSetup),
-and the generated data files such as data/chinese/bigram.tsv (see README).
+and the generated data files (not in git; HASHES lists them with the version to ship). All of it is checked before anything is built.
 
 Installed folder (default C:\\Program Files\\finite-monkime):
     PIMELauncher.exe, backends.json, x64\\, x86\\     the PIME part (the DLL finds this folder from its own location)
@@ -50,6 +51,46 @@ DATA_FILES = [  # data needed at runtime (not the evaluation and training materi
     "data/chinese/forum_words.tsv", "data/chinese/official_words.tsv", "data/chinese/corpus_words.tsv",
     "data/chinese/README.md", "data/english", "train/out_homo2_c",
 ]
+
+HASHES = ROOT / "data" / "generated.sha256"  # the runtime data that is not in git, in the format of sha256sum
+
+
+def generated() -> dict[str, str]:
+    """Path -> sha256 of the data files to ship that are not in git."""
+    rows = (line.split(maxsplit=1) for line in HASHES.read_text(encoding="utf-8").splitlines() if line.strip())
+    return {path.strip(): digest for digest, path in rows}
+
+
+def sha256(path: Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def data_problems(root: Path = ROOT) -> list[str]:
+    """What is missing or not the version to ship. Without this a missing words.tsv or an old bigram.tsv would go unnoticed."""
+    out = [f"missing: {rel}" for rel in DATA_FILES if rel not in generated() and not (root / rel).exists()]
+    for rel, digest in generated().items():
+        if not (root / rel).is_file():
+            out.append(f"missing: {rel} (not in git: copy or generate it)")
+        elif (have := sha256(root / rel)) != digest:
+            out.append(f"another version: {rel} (sha256 {have[:12]}…, expected {digest[:12]}…)")
+    return out
+
+
+def check_inputs() -> None:
+    """Before the slow part: data files, Python version, Inno Setup."""
+    problems = data_problems()
+    ver = ".".join(map(str, sys.version_info[:3]))
+    if ver not in PYTHON_SHA256:
+        problems.append(f"Python {ver}: .venv must use one of {', '.join(PYTHON_SHA256)} (PYTHON_SHA256)")
+    if problems:
+        sys.exit("cannot build the installer:\n" + "\n".join(f"- {p}" for p in problems)
+                 + f"\n(if the data was regenerated on purpose: --write-hashes, and commit {HASHES.relative_to(ROOT).as_posix()})")
+    find_iscc()
+
+
+def write_hashes() -> None:
+    HASHES.write_text("".join(f"{sha256(ROOT / rel)}  {rel}\n" for rel in generated()), encoding="utf-8", newline="\n")
 
 
 def run(cmd: list, **kw) -> None:
@@ -243,11 +284,16 @@ def stage(skip_dll: bool) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--skip-dll", action="store_true", help="do not rebuild the DLL; use the one in build/pime-dll")
+    ap.add_argument("--write-hashes", action="store_true", help="record the data files as they are now in data/generated.sha256, and stop")
     args = ap.parse_args()
+    if args.write_hashes:
+        write_hashes()
+        return
     if sys.platform != "win32":
         sys.exit("can only build on Windows")
     ver = version()
     versions_agree(ver)
+    check_inputs()
     stage(args.skip_dll)
     print("installer")
     run([find_iscc(), f"/DAppVersion={ver}", f"/DStageDir={STAGE}", f"/DOutputDir={OUT}",
