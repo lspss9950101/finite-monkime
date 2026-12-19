@@ -1,4 +1,4 @@
-"""Online learning: a few engine weights adjusted per user from each committed sentence (docs/roadmap.md, 「線上學習」).
+"""Online learning: a few engine weights adjusted per user from each committed sentence (docs/weights.md, 「線上學習」).
 
 Offline learning gives the weights of the average user; the ones that differ most between people are kept here and nudged by
 SGD on every commit: how much a syllable typed without a tone costs (toneless), a space right after it (space_after_toneless),
