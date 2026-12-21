@@ -1008,7 +1008,7 @@ class Session:
 
     def letters_before(self) -> str:
         """The English letters in the document right before the composition (or the caret): the start of the word typed on now."""
-        m = re.search(r"[A-Za-z]{1,24}$", self.text_before())
+        m = re.search(r"[A-Za-z]{1,24}\Z", self.text_before())  # not $: it also matches before a new line at the end
         return m.group() if m else ""
 
     def english_hint(self, fix: bool = True, complete: bool = True) -> tuple[str, str, bool, str] | None:
@@ -1059,7 +1059,7 @@ class Session:
         at most ZH_MAX_TYPED. The sounds are those typed, if it was typed here; otherwise the dictionary's most frequent."""
         if not self.adjacent:
             return []
-        m = re.search(r"[一-鿿]+$", self.text_before()[-12:])
+        m = re.search(r"[一-鿿]+\Z", self.text_before()[-12:])
         if m is None:
             return []
         text, cells = m.group(), self.recent.cells[: self.recent.caret or 0][-12:]

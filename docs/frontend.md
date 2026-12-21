@@ -58,6 +58,8 @@
       所以程式看到的按鍵跟沒有補完時一樣。後端同時送 spellHint，終端機裡 DLL 改用小視窗（不開組字）
       淡色字等程式處理完那一鍵才建立（計時器：WM_TIMER 一定排在那一鍵的 WM_CHAR 後面）。太早建立時記事本、Word 會為了插入字元
       直接結束組字（12/17 記錄看到的）。同一個程式連續兩次一建立就被結束，DLL 在這個程式裡改用小視窗；這段組字結束時不通知後端
+    - 英文模式按 Tab（12/21）：畫面上的淡色字直接轉成正式文字（takeEnglishGhost），不清掉也不重打前面的字。以前是清掉、刪掉整個字、
+      再插入整個字三步，Overleaf（CodeMirror）偶爾只留下一部分（推測的原因，沒有重現）。其他替換只改不同的部分；替換沒做成時寫進記錄（只有長度）
     - 補完不會被送出：libIME 結束組字時（endComposition、程式強制結束的 OnCompositionTerminated）先刪掉補完的部分
     - 淡色是主題的次要文字顏色（light／dark 的 subtext），沒有底色和底線；Chromium 系的程式也會畫文字顏色
   - 接著已送出的字打（12/19，Session.zh_before、_guess_after、letters_before）：游標前的字也算詞的開頭。送出「交通」再打「大」

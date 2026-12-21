@@ -970,7 +970,7 @@ index f76ff73..9d24cc0 100644
  			::DestroyMenu(popupMenu);
  			return S_OK;
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..7d6473c 100644
+index 4ac7637..c786bfd 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -17,9 +17,14 @@
@@ -1043,7 +1043,7 @@ index 4ac7637..7d6473c 100644
  	if(client_) {
  		closeClient();
  	}
-@@ -89,9 +127,142 @@ void TextService::onFocus() {
+@@ -89,9 +127,151 @@ void TextService::onFocus() {
  bool TextService::filterKeyDown(Ime::KeyEvent& keyEvent) {
  	// if (keyEvent.isKeyToggled(VK_CAPITAL))
  	//	return true;
@@ -1054,7 +1054,16 @@ index 4ac7637..7d6473c 100644
 +		return false;
 +	++keySeq_; // finite-monkime: a ghost still waiting for its timer is dropped
 +	pendingGhost_.clear();
-+	clearEnglishGhost(true, "key"); // finite-monkime: the key must reach the program as if there were no ghost
++	// finite-monkime: the key must reach the program as if there were no ghost. Tab may take it: it stays until the backend has answered
++	const bool mayTake = englishGhost_ && keyEvent.keyCode() == VK_TAB && !keyEvent.isKeyDown(VK_SHIFT)
++		&& !keyEvent.isKeyDown(VK_CONTROL) && !keyEvent.isKeyDown(VK_MENU);
++	if (mayTake) {
++		if (client_->filterKeyDown(keyEvent, nullptr))
++			return true;  // onKeyDown: replaceBeforeCaret
++		clearEnglishGhost(true, "key");
++		return false;
++	}
++	clearEnglishGhost(true, "key");
 +	noteModifierDown(keyEvent.keyCode());
 +	// finite-monkime: passwords: the key never reaches the backend. Characters and Backspace bring the text before the caret along, so the
 +	// backend knows the word being typed on (after a click too), and ordinary text from a prompt that hides what is typed.
@@ -1188,7 +1197,7 @@ index 4ac7637..7d6473c 100644
  }
  
  // virtual
-@@ -105,9 +276,38 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
+@@ -105,9 +285,38 @@ bool TextService::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session)
  
  // virtual
  bool TextService::filterKeyUp(Ime::KeyEvent& keyEvent) {
@@ -1229,7 +1238,7 @@ index 4ac7637..7d6473c 100644
  }
  
  // virtual
-@@ -143,6 +343,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
+@@ -143,6 +352,12 @@ bool TextService::onMenu(LangBarButton* btn, ITfMenu* pMenu) {
  	return false;
  }
  
@@ -1242,7 +1251,7 @@ index 4ac7637..7d6473c 100644
  // called when a language bar button needs a menu
  // virtual
  HMENU TextService::onMenu(LangBarButton* btn) {
-@@ -187,6 +393,20 @@ void TextService::onKeyboardStatusChanged(bool opened) {
+@@ -187,6 +402,20 @@ void TextService::onKeyboardStatusChanged(bool opened) {
  // if forced is false, the composition is terminated gracefully by endComposition().
  // virtual
  void TextService::onCompositionTerminated(bool forced) {
@@ -1263,7 +1272,7 @@ index 4ac7637..7d6473c 100644
  	// we do special handling here for forced composition termination.
  	if(forced) {
  		// we're still editing our composition and have something in the preedit buffer.
-@@ -213,6 +433,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
+@@ -213,6 +442,24 @@ void TextService::onLangProfileActivated(REFIID lang) {
  	client_->onActivate();
  }
  
@@ -1288,7 +1297,7 @@ index 4ac7637..7d6473c 100644
  void TextService::onLangProfileDeactivated(REFIID lang) {
  	closeClient();
  }
-@@ -256,14 +494,14 @@ void TextService::updateCandidates(Ime::EditSession* session) {
+@@ -256,14 +503,14 @@ void TextService::updateCandidates(Ime::EditSession* session) {
  	for (size_t i = 0; i < count; ++i) {
  		candidateWindow_->add(candidates_[i], selKeys_[i]);
  	}
@@ -1305,7 +1314,7 @@ index 4ac7637..7d6473c 100644
  	}
  
  	if (validCandidateListElementId_) {
-@@ -279,8 +517,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+@@ -279,8 +526,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1316,7 +1325,7 @@ index 4ac7637..7d6473c 100644
          }
      }
  }
-@@ -327,6 +565,333 @@ void TextService::hideCandidates() {
+@@ -327,6 +574,372 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -1460,7 +1469,11 @@ index 4ac7637..7d6473c 100644
 +		return;
 +	Ime::ComPtr<TextService> self(this);
 +	auto session = Ime::ComPtr<Ime::EditSession>::make(context,
-+		[self, text](Ime::EditSession* session, TfEditCookie cookie) {
++		[self, text, seq = ghostSeq_](Ime::EditSession* session, TfEditCookie cookie) {
++			if (self->keySeq_ != seq) {  // TSF may run this later, after another key: drawn now, it would be on the next line after Enter
++				self->noteGhost("en: too late, another key came first, len=" + std::to_string(text.size()));
++				return;
++			}
 +			if (self->isComposing() && !self->englishGhost_) {
 +				self->noteGhost("en: skipped, the backend is composing");
 +				return;  // a composition of the backend's (it shows its own ghost)
@@ -1531,6 +1544,29 @@ index 4ac7637..7d6473c 100644
 +	return true;
 +}
 +
++// Tab: the ghost on the screen becomes ordinary text, as when any composition is committed. Not deleted and typed again with the word
++// before it: editors that keep their own copy of the text (CodeMirror: Overleaf) see each of those as a change of the document.
++// Returns whether it was taken; if it is not what the backend wants (a correction), it is gone and the caller replaces the text.
++bool TextService::takeEnglishGhost(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text) {
++	if (!englishGhost_ || !isComposing())
++		return false;
++	const bool same = text.size() > expect.size() && text.compare(0, expect.size(), expect) == 0
++		&& compositionString(session) == text.substr(expect.size());
++	if (!same)
++		noteGhost("en: Tab does not match the ghost, len=" + std::to_string(compositionString(session).size())
++			+ " wanted=" + std::to_string(text.size()) + "-" + std::to_string(expect.size()));
++	englishGhost_ = false;
++	ghostRefusals_ = 0;
++	endingGhost_ = true;  // the backend is not told: it was never its composition
++	if (same)
++		keepGhost();
++	else
++		setCompositionString(session, L"", 0);
++	endComposition(session->context());  // puts the caret at the end
++	endingGhost_ = false;
++	return same;
++}
++
 +// Programs that do not let us read the text before the caret (terminals): type it, i.e. backspace over the part
 +// of expect that differs from text, then the rest of text. Relies on the keys the backend has seen.
 +static bool typeOver(const std::wstring& expect, const std::wstring& text) {
@@ -1563,6 +1599,8 @@ index 4ac7637..7d6473c 100644
 +}
 +
 +bool TextService::replaceBeforeCaret(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text) {
++	if (takeEnglishGhost(session, expect, text))
++		return true;
 +	if (expect.empty() || isComposing())
 +		return false;
 +	const TfEditCookie cookie = session->editCookie();
@@ -1585,9 +1623,19 @@ index 4ac7637..7d6473c 100644
 +	ULONG got = 0;
 +	if (range->GetText(cookie, 0, &before[0], static_cast<ULONG>(n), &got) != S_OK || got == 0)
 +		return typeOver(expect, text);
-+	if (got != static_cast<ULONG>(n) || before != expect)
++	if (got != static_cast<ULONG>(n) || before != expect) {
++		noteGhost("en: Tab not applied, other text before the caret, len=" + std::to_string(expect.size()) + " got=" + std::to_string(got));
 +		return false;  // something else precedes the caret (clicked elsewhere, text changed): do nothing
-+	if (range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size())) != S_OK)
++	}
++	// only what differs: a completion just adds its rest
++	size_t same = 0;
++	while (same < expect.size() && same < text.size() && expect[same] == text[same])
++		++same;
++	if (same > 0 && IS_HIGH_SURROGATE(expect[same - 1]))
++		--same;
++	if (same > 0 && (range->ShiftStart(cookie, static_cast<LONG>(same), &moved, nullptr) != S_OK || moved != static_cast<LONG>(same)))
++		return false;
++	if (range->SetText(cookie, 0, text.c_str() + same, static_cast<LONG>(text.size() - same)) != S_OK)
 +		return false;
 +	range->Collapse(cookie, TF_ANCHOR_END);
 +	TF_SELECTION caret;
@@ -1650,7 +1698,7 @@ index 4ac7637..7d6473c 100644
  // message window
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
-@@ -336,15 +901,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+@@ -336,15 +949,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
  	messageWindow_->setFont(createFont(), /*ownFont=*/true);
  	messageWindow_->setText(message);
  	
@@ -1671,7 +1719,7 @@ index 4ac7637..7d6473c 100644
  	messageWindow_->show();
  
  	messageTimerId_ = ::SetTimer(messageWindow_->hwnd(), 1, duration * 1000, (TIMERPROC)TextService::onMessageTimeout);
-@@ -355,8 +916,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
+@@ -355,8 +964,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
@@ -1682,7 +1730,7 @@ index 4ac7637..7d6473c 100644
      }
  }
 diff --git a/PIMETextService/PIMETextService.h b/PIMETextService/PIMETextService.h
-index 557efba..98288fc 100644
+index 557efba..e99b6ef 100644
 --- a/PIMETextService/PIMETextService.h
 +++ b/PIMETextService/PIMETextService.h
 @@ -62,6 +62,7 @@ public:
@@ -1719,7 +1767,7 @@ index 557efba..98288fc 100644
  private:
  	virtual ~TextService(void);  // COM object should only be deleted using Release()
  
-@@ -157,8 +177,22 @@ private:
+@@ -157,8 +177,23 @@ private:
  	bool validCandidateListElementId_;
  	DWORD candidateListElementId_;
  	Ime::ComPtr<Ime::CandidateWindow> candidateWindow_; // this is a ref-counted COM object and should not be managed with std::unique_ptr
@@ -1736,13 +1784,14 @@ index 557efba..98288fc 100644
 +	std::string ghostNote_;
 +	void hideSpellWindow();
 +	bool clearEnglishGhost(bool now, const char* why = "");
++	bool takeEnglishGhost(Ime::EditSession* session, const std::wstring& expect, const std::wstring& text);
  	bool showingCandidates_;
  	std::vector<std::wstring> candidates_; // current candidate list
 +	std::vector<bool> candidateShaded_; // finite-monkime: candidates drawn on a faint background (candidateShaded)
  	std::unique_ptr<Ime::MessageWindow> messageWindow_;
  	UINT messageTimerId_;
  	bool updateFont_;
-@@ -170,6 +204,31 @@ private:
+@@ -170,6 +205,31 @@ private:
  
  	HMENU popupMenu_{nullptr};
  

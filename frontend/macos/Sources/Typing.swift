@@ -121,8 +121,10 @@ final class Typing {
 
     // MARK: replies
 
+    /// What a reply changes in the windows next to the caret; also for a key left to the program (Enter in a chat closes a question).
     private func showHint(_ reply: Message) {
         if let hint = reply["spellHint"] as? String { windows.hint(hint, near: caret) }
+        if reply["hideMessage"] as? Bool == true { windows.hideMessage() }
     }
 
     private var caret: NSRect { client?.caretRect() ?? .zero }
@@ -144,7 +146,6 @@ final class Typing {
         }
         windows.candidates(reply, near: { self.caret })
         showHint(reply)
-        if reply["hideMessage"] as? Bool == true { windows.hideMessage() }
         if let message = reply["showMessage"] as? Message, let text = message["message"] as? String {
             windows.message(text, seconds: message["duration"] as? Double ?? 2, near: caret)
         }
