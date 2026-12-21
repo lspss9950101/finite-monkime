@@ -308,3 +308,27 @@ def test_shift_alone_does_not_lose_the_faint_text(svc):
     svc._shift_tap = False  # (held with the mouse, or too long for a tap)
     _, r = press(svc, ev(VK_SHIFT), up=True)
     assert r["ghostHint"] == "ronment"
+
+
+@pytest.mark.parametrize("newline", ["\r", "\n", "\r\n"])
+def test_a_word_does_not_go_on_over_a_new_line(svc, newline):
+    svc.english = True
+    en(svc, "dire", before="")
+    assert svc.spell.shown == "direct　Tab"
+    key(svc, VK_RETURN)
+    assert svc.spell.shown == ""
+    learned = []
+    svc.on_english_word = learned.append
+    en(svc, "d", before="dire" + newline)
+    assert svc.spell.word == "d" and svc.spell.shown == ""  # (was: dired → direct)
+    en(svc, "ocument ", before="dire" + newline + "d")
+    assert learned == ["document"]
+
+
+@pytest.mark.parametrize("newline", ["\r", "\n"])
+def test_back_over_a_new_line(svc, newline):
+    svc.english = svc.ghost = True
+    en(svc, "dire", before="")
+    key(svc, VK_RETURN)
+    r = svc.handle({"method": "filterKeyDown", **ev(VK_BACK), "textBefore": "dire" + newline})
+    assert svc.spell.word == "dire" and r["ghostHint"] == "ct"  # (was: ect)

@@ -485,7 +485,7 @@ class MonkimeService:
         if not sp.unsure and (word == sp.word or not self._typed):
             return
         sp.resume(word)
-        self._watch.word = re.search(r"[^ .,;:!?)\"]*$", self._typed).group()  # type: ignore[union-attr]
+        self._watch.word = re.search(r"[^\s.,;:!?)\"]*\Z", self._typed).group()  # type: ignore[union-attr]
 
     def _program_shows(self, text: str) -> None:
         """The text before the caret as the program has it (DLL: with every character typed while nothing is composed). What was
@@ -1305,7 +1305,7 @@ class MonkimeService:
 
 def _last_word(text: str) -> str:
     """The English word at the end of text, as spellhint.SpellHint counts one."""
-    m = re.search(r"[A-Za-z][A-Za-z0-9_']*$", text)
+    m = re.search(r"[A-Za-z][A-Za-z0-9_']*\Z", text)  # not $: it also matches before a new line at the end
     return m.group() if m else ""
 
 
