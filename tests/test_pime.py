@@ -194,6 +194,30 @@ def test_esc_closes_only_the_question(svc, monkeypatch, mac):
     assert press(svc, esc)[0] is False
 
 
+@pytest.mark.parametrize("english", [False, True])
+def test_a_key_for_the_program_closes_the_question(svc, english):
+    """Enter that sends the message in a chat: the input method handles no key after it, so its own reply must close the question."""
+    import time
+
+    from monkime.pime.askrate import Question
+
+    answers = []
+    svc.on_answer = lambda q, a: answers.append(a)
+    svc.english = english
+    enter = {"method": "filterKeyDown", **ev(VK_RETURN)}
+    svc.ask(Question("lag", "", "很卡嗎？", time.time()))
+    svc.handle({"method": "onKeyUp", **ev(VK_RETURN)})  # (the reply that shows it)
+    r = svc.handle(enter)
+    assert not r["return"] and r["hideMessage"] is True and answers == ["ignored"]
+    assert "hideMessage" not in svc.handle(enter)  # once
+
+    svc.custom_dll = False  # the official DLL ignores this reply: the next one that it applies closes it, as before
+    svc.ask(Question("lag", "", "很卡嗎？", time.time()))
+    svc.handle({"method": "onKeyUp", **ev(VK_RETURN)})
+    assert "hideMessage" not in svc.handle(enter)
+    assert svc.handle({"method": "onKeyUp", **ev(VK_RETURN)})["hideMessage"] is True
+
+
 def test_answer_with_option_on_a_mac(svc, monkeypatch):
     """F1-F3 are brightness and Mission Control there: Option+1/2/3. The shell sends no release of ordinary keys, but says which press is new."""
     import time

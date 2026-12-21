@@ -172,7 +172,7 @@ class MonkimeService:
         self._ask = None
         self._answer_held: int | None = None  # F1/F2/F3 that answered a question, Esc that closed one or a hint: its auto-repeat and release are eaten too (issue #14)
         self._hint_closed = False  # Esc just closed the hint: not looked for again until the next key
-        self._hide_pending = False  # PIME does not apply replies to filterKeyDown: closing a message has to wait for the next reply that will be applied
+        self._hide_pending = False  # a question has ended: its message is closed with the next reply that is applied (handle)
         self.on_answer: Callable | None = None
         self.on_english_word: Callable[[str], None] | None = None  # a word finished in English mode
         self._watch = WordWatch()
@@ -261,8 +261,9 @@ class MonkimeService:
             success = False
         reply = self._reply
         self._reply = {}
-        if self._hide_pending and method in ("onKeyDown", "onKeyUp"):
-            # the question has ended: its message must be closed. PIME does not apply the reply to filterKeyDown, so wait for the reply that is applied;
+        if self._hide_pending and (method in ("onKeyDown", "onKeyUp") or method == "filterKeyDown" and not ret and self.custom_dll):
+            # the question has ended: its message must be closed. A key taken: with the reply to onKeyDown, which comes next. A key left to the
+            # program (Enter sending a chat message) may be the last one: at once; only the official DLL needs a later reply for it.
             # PIME shows first and closes after, so when the same reply carries a new message (thanks for the answer, a new question), do not close it: the new message replaces it anyway
             if "showMessage" not in reply:
                 reply["hideMessage"] = True
