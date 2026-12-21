@@ -332,3 +332,17 @@ def test_back_over_a_new_line(svc, newline):
     key(svc, VK_RETURN)
     r = svc.handle({"method": "filterKeyDown", **ev(VK_BACK), "textBefore": "dire" + newline})
     assert svc.spell.word == "dire" and r["ghostHint"] == "ct"  # (was: ect)
+
+
+@pytest.mark.parametrize("newline", ["\r", "\n", "\r\n"])
+def test_chinese_mode_does_not_go_on_over_a_new_line(svc, newline):
+    def first_key(ch, before):
+        e = char_ev(ch)
+        assert svc.handle({"method": "filterKeyDown", **e, "textBefore": before})["return"]
+        svc.handle({"method": "onKeyDown", **e, "textBefore": before, "textAfter": ""})
+
+    first_key("a", "dire" + newline)
+    assert svc.s.letters_before() == "" and svc.spell.shown == ""  # (was: direa → direct)
+    svc.handle({"method": "onCompositionTerminated"})
+    first_key("2", "迫不" + newline)
+    assert svc.s.zh_before() == []
