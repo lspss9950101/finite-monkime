@@ -100,7 +100,7 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .row>div:first-child{display:flex;flex-direction:column;min-width:0;flex:1 1 220px}  /* basis 220px: long text alone does not push the controls to the next line */
 /* the controls on the right keep their width; when the window is too narrow they move under the text instead of squeezing it */
 .row:not(.cats){flex-wrap:wrap;row-gap:10px}
-.row>:last-child:not(:first-child){flex-shrink:0;margin-left:auto;max-width:100%}
+.row:where(:not(.cats))>:last-child:not(:first-child){flex-shrink:0;margin-left:auto;max-width:100%}
 .row b{font-weight:600}
 .row>div:first-child>span{font-size:13px;color:var(--muted)}
 .row.sub{padding-left:42px}
