@@ -665,3 +665,10 @@ def test_english_mode_space_follows_the_learned_habit(svc):
     assert _type_english(svc, "ok", "好") == "好ok"
     svc.s.user._add(svc.s.user.spacing, "spaced", 20.0)
     assert _type_english(svc, "ok", "好") == "好 ok"
+
+
+def test_a_malformed_line_gets_an_error_reply(engine):
+    server = Server(Shared(engine, UserModel(), None))
+    for text in ("[]", "{", "1"):
+        client, reply = server.handle_line("c|" + text).split("|", 2)[1:]
+        assert client == "c" and json.loads(reply)["success"] is False

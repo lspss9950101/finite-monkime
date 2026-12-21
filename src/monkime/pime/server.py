@@ -1,14 +1,20 @@
 """PIME backend main program: python -m monkime.pime.server
 
-Protocol (PIMELauncher):
+Protocol (PIMELauncher, Windows only):
 - request: one per line, "<client_id>|<JSON>"
 - reply: one per line, "PIME_MSG|<client_id>|<JSON>"
 - the first request is {"method": "init", "id": <input method GUID>, ...}; {"method": "close"} means the client is leaving
 
+On macOS there is no PIMELauncher: the shell (InputMethodKit) instead connects to a Unix domain socket (SocketServer below,
+one connection per client) and sends the same messages, framed like pipe.py (4-byte length + JSON) instead of lines; no
+client_id is needed on the wire there, since the connection itself identifies the client. Either way, the actual decision
+making (Server.handle_msg, MonkimeService.handle) is exactly the same code.
+
 One Session per client (each program that loads the input method); the engine and the user model are shared.
-The user model is stored in %APPDATA%\\finite-monkime\\user_model.sqlite (see store.py; after a commit, only changed items are written, within 10 seconds at most; one backup is kept per day).
-The log file is %LOCALAPPDATA%\\finite-monkime\\pime.log.
-Local API (for the settings window and the MCP bridge): named pipe, see monkime/pipe.py and api.py.
+The user model is stored in the platform's app data folder as user_model.sqlite (see store.py and data_dir() below; after a
+commit, only changed items are written, within 10 seconds at most; one backup is kept per day).
+The log file is pime.log in the platform's log folder (see log_dir()).
+Local API (for the settings window and the MCP bridge): named pipe on Windows, Unix domain socket elsewhere; see monkime/pipe.py and api.py.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -23,7 +30,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .. import crashlog
+from .. import crashlog, pipe
 from ..dictionary import Dictionary
 from ..engine import Engine
 from ..english import EnglishLexicon
@@ -48,11 +55,15 @@ DEV_API = BUNDLE is None and os.environ.get("MONKIME_DEV_API") == "1"
 
 
 def data_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "finite-monkime"
     base = os.environ.get("APPDATA") or str(Path.home())
     return Path(base) / "finite-monkime"
 
 
 def log_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Logs" / "finite-monkime"
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
     return Path(base) / "finite-monkime"
 
@@ -454,18 +465,11 @@ class Server:
             f"前景視窗={winctx.foreground_window():#x}，打字的視窗={self.focus_hwnd:#x}"
         )
 
-    def handle_line(self, line: str) -> str | None:
-        line = line.strip()
-        if not line:
-            return None
-        client_id, sep, text = line.partition("|")
-        if not sep:
-            log.error("Malformed request (%d characters)", len(line))
-            return None
-        msg: dict = {}
+    def handle_msg(self, client_id: str, msg: dict) -> dict:
+        """Core request handling, independent of how the message arrived: the stdin/stdout line protocol (Windows,
+        PIMELauncher) and SocketServer's Unix domain socket (macOS) both parse their own framing and call this."""
+        method = msg.get("method")
         try:
-            msg = json.loads(text)
-            method = msg.get("method")
             if msg.get("ghostNote"):  # finite-monkime DLL: what went wrong drawing the completion after the caret (diagnostics)
                 log.info("Ghost, client %s (%s): %s", client_id, winctx.foreground_app(), str(msg.pop("ghostNote"))[:600])
             if method == "close":
@@ -507,7 +511,7 @@ class Server:
                     self.sync_engine()
         except Exception:
             # only the method: the request holds the keys the user typed
-            log.exception("Request handling failed: %s", msg.get("method"))
+            log.exception("Request handling failed: %s", method)
             # on error, clear this client's composition state and hand the keys back to the program, so nothing gets stuck
             svc = self.clients.get(client_id)
             if svc is not None:
@@ -518,6 +522,25 @@ class Server:
             reply = {"success": False, "return": False, "compositionString": "", "showCandidates": False}
         if "seqNum" in msg:
             reply["seqNum"] = msg["seqNum"]
+        return reply
+
+    def handle_line(self, line: str) -> str | None:
+        line = line.strip()
+        if not line:
+            return None
+        client_id, sep, text = line.partition("|")
+        if not sep:
+            log.error("Malformed request (%d characters)", len(line))
+            return None
+        try:
+            msg = json.loads(text)
+            if not isinstance(msg, dict):
+                raise ValueError("not a JSON object")
+        except ValueError:
+            log.error("Malformed JSON request (%d characters)", len(text))  # not the text: it holds the keys the user typed
+            reply = {"success": False, "return": False, "compositionString": "", "showCandidates": False}
+        else:
+            reply = self.handle_msg(client_id, msg)
         return "PIME_MSG|" + client_id + "|" + json.dumps(reply, ensure_ascii=False)
 
     def adopt(self, client_id: str) -> None:
@@ -552,6 +575,29 @@ class Starter:
             return
         self._ready.set()
 
+    def handle_msg(self, client_id: str, msg: dict) -> dict:
+        """Same role as handle_line, for a transport that already has a parsed message (SocketServer, macOS)."""
+        if not self._ready.wait(max(0.0, self._deadline - time.monotonic())):
+            return self._busy_msg(client_id, msg)
+        server = self.server
+        with server.shared.lock:
+            if client_id in self._waiting:
+                self._waiting.discard(client_id)
+                server.adopt(client_id)
+            return server.handle_msg(client_id, msg)
+
+    def _busy_msg(self, client_id: str, msg: dict) -> dict:
+        method = msg.get("method")
+        if method == "init":
+            log.warning("Still loading after %.0f s: client %s gets no conversion yet", self.HOLD, client_id)
+            self._waiting.add(client_id)
+        elif method == "close":
+            self._waiting.discard(client_id)
+        reply = {"success": True, "return": False}
+        if "seqNum" in msg:
+            reply["seqNum"] = msg["seqNum"]
+        return reply
+
     def handle_line(self, line: str) -> str | None:
         client_id, _, text = line.strip().partition("|")
         if not self._ready.wait(max(0.0, self._deadline - time.monotonic())):
@@ -565,18 +611,9 @@ class Starter:
 
     def _busy(self, client_id: str, text: str) -> str | None:
         try:
-            msg = json.loads(text)
-            method = msg.get("method")
+            reply = self._busy_msg(client_id, json.loads(text))
         except (ValueError, AttributeError):
             return None
-        if method == "init":
-            log.warning("Still loading after %.0f s: client %s gets no conversion yet", self.HOLD, client_id)
-            self._waiting.add(client_id)
-        elif method == "close":
-            self._waiting.discard(client_id)
-        reply = {"success": True, "return": False}
-        if "seqNum" in msg:
-            reply["seqNum"] = msg["seqNum"]
         return "PIME_MSG|" + client_id + "|" + json.dumps(reply)
 
     def run(self, stdin, stdout) -> None:
@@ -588,6 +625,69 @@ class Starter:
         if self._ready.is_set():
             with self.server.shared.lock:
                 self.server.shared.maybe_save(force=True)
+
+
+class SocketServer:
+    """Real-time engine protocol over a Unix domain socket (macOS: the InputMethodKit shell connects here instead of
+    PIMELauncher spawning this process with piped stdin/stdout). One connection per client; messages are framed like
+    pipe.py's local API (4-byte length + JSON), one request per message, in order. No client_id is sent on the wire:
+    the connection itself identifies the client, so one is made up here and handed to Starter.handle_msg/Server.handle_msg
+    exactly as the stdin/stdout path hands it the one PIMELauncher embeds in each line."""
+
+    def __init__(self, starter: Starter, path: Path):
+        self.starter = starter
+        self.path = path
+        self._next_id = 0
+        self._id_lock = threading.Lock()
+
+    def _client_id(self) -> str:
+        with self._id_lock:
+            self._next_id += 1
+            return f"mac-{self._next_id}"
+
+    def serve_forever(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists():  # a stale file from a backend that did not shut down cleanly; nothing else can be listening,
+            try:                # since the launcher only starts one backend at a time
+                self.path.unlink()
+            except OSError:
+                pass
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        sock.listen(16)
+        log.info("Engine socket: %s", self.path)
+        try:
+            while True:
+                conn, _ = sock.accept()
+                threading.Thread(target=self._serve, args=(conn,), name="monkime-engine-conn", daemon=True).start()
+        finally:
+            sock.close()
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _serve(self, conn: socket.socket) -> None:
+        client_id = self._client_id()
+        try:
+            while True:
+                try:
+                    msg = pipe.read_message_sock(conn)
+                except (ValueError, UnicodeDecodeError):
+                    log.exception("Malformed engine request, client %s", client_id)
+                    return
+                if msg is None:
+                    return
+                pipe.write_message_sock(conn, self.starter.handle_msg(client_id, msg))
+        except OSError as e:
+            log.debug("Engine connection ended: %s", e)
+        finally:
+            try:
+                self.starter.handle_msg(client_id, {"method": "close"})  # clean up even if the shell did not send it (crash, force-quit)
+            except Exception:
+                log.exception("Cleaning up client %s failed", client_id)
+            conn.close()
 
 
 def start_api(server: Server) -> None:
@@ -617,11 +717,12 @@ def take_stdin():
 
 def main() -> None:
     crashlog.setup(log_dir(), "pime", logging.INFO)
-    # the protocol uses the original stdout only; other output (print calls from libraries) goes to stderr so it cannot mix into the protocol
-    stdin = take_stdin()
-    stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)
-    sys.stdout = sys.stderr
-    icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # the working directory is PIME\monkime
+    if sys.platform != "darwin":  # before the engine starts loading (Starter), see take_stdin
+        # the protocol uses the original stdout only; other output (print calls from libraries) goes to stderr so it cannot mix into the protocol
+        stdin = take_stdin()
+        stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)
+        sys.stdout = sys.stderr
+    icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # the working directory is PIME\monkime (Windows only)
 
     def build() -> Server:
         shared = Shared.load(data_dir() / "user_model.sqlite", legacy_json=data_dir() / "user_model.json")
@@ -660,9 +761,16 @@ def main() -> None:
             server.custom_dll = custom_dll()
             if not server.custom_dll:
                 log.info("PIME is the official DLL: appearance settings and Tab replacement in English mode will not take effect")
+        elif sys.platform == "darwin":
+            start_api(server)  # settings window / MCP bridge: same local API, over a Unix domain socket (see pipe.py)
         return server
 
-    Starter(build).run(stdin, stdout)  # an error that ends it is logged by crashlog
+    starter = Starter(build)
+    if sys.platform == "darwin":
+        # the InputMethodKit shell connects to this socket instead of PIMELauncher spawning this process with piped stdin/stdout
+        SocketServer(starter, data_dir() / "engine.sock").serve_forever()  # an error that ends it is logged by crashlog
+        return
+    starter.run(stdin, stdout)  # an error that ends it is logged by crashlog
 
 
 if __name__ == "__main__":

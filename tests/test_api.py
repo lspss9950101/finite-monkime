@@ -122,7 +122,6 @@ def test_diag(api):
     assert res["version"] and res["user_model"]["keys"] >= 1
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="named pipe 只在 Windows")
 def test_over_named_pipe(api):
     from monkime import pipe
 
@@ -138,8 +137,12 @@ def test_over_named_pipe(api):
             with pytest.raises(RuntimeError, match="沒有開啟"):
                 c.call("words.list")
             write = {"method": "data.reset", "params": {"confirm": "reset"}, "client_pid": 1, "origin": "local"}
-            pipe.write_message(c.h, write)
-            assert not pipe.read_message(c.h)["ok"]
+            if sys.platform == "win32":
+                pipe.write_message(c.h, write)
+                assert not pipe.read_message(c.h)["ok"]
+            else:
+                pipe.write_message_sock(c.sock, write)
+                assert not pipe.read_message_sock(c.sock)["ok"]
         api.server.trusts = lambda pid: pid == os.getpid()  # a settings window
         with pipe.Client(name) as c:
             assert c.call("ping")["version"]

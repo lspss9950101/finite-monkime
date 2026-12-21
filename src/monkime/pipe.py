@@ -1,13 +1,16 @@
-"""Transport layer for the local API: a Windows named pipe (no TCP port is opened).
+"""Transport layer for the local API: a named pipe on Windows, a Unix domain socket elsewhere (no TCP port is opened either way).
 
-- Name: \\\\.\\pipe\\finite-monkime-<user SID> (one per user)
-- Permissions: the DACL allows only the current user (the OS blocks other accounts); remote clients are rejected.
-  The first instance uses FILE_FLAG_FIRST_PIPE_INSTANCE; if another process already took the name, we do not open it (and log it).
-- After a client connects, it checks that the pipe's owner is itself, to avoid connecting to a server impersonated by another account
+- Windows: \\\\.\\pipe\\finite-monkime-<user SID> (one per user). The DACL allows only the current user (the OS blocks other
+  accounts); remote clients are rejected. The first instance uses FILE_FLAG_FIRST_PIPE_INSTANCE; if another process already
+  took the name, we do not open it (and log it). After a client connects, it checks that the pipe's owner is itself, to avoid
+  connecting to a server impersonated by another account
+- Unix (macOS, Linux): a socket file under a 0700 directory in the user's own home (so other accounts cannot even traverse
+  into it); the client also checks the socket file's owner after connecting, for the same reason as above
 - Messages: a 4-byte length (little endian) + UTF-8 JSON; one response per request, and one connection can send several requests
 - One thread per connection; each handler does its own locking (see pime/api.py)
 
-Works only on Windows. On other platforms importing is fine, but creating a server or connecting raises OSError.
+`PipeServer` and `Client` are the public names; which implementation they point to depends on the platform. Both sides fill in
+`client_pid` on each request from the OS (Windows: GetNamedPipeClientProcessId; Unix: LOCAL_PEERPID/SO_PEERCRED).
 """
 
 from __future__ import annotations
@@ -16,11 +19,13 @@ import ctypes
 import json
 import logging
 import os
+import socket
 import struct
 import sys
 import threading
 from collections.abc import Callable
 from ctypes import wintypes
+from pathlib import Path
 
 log = logging.getLogger("monkime.pipe")
 
@@ -153,8 +158,23 @@ def current_user_sid() -> str:
     return _sid_cache
 
 
+def _socket_dir() -> Path:
+    """Directory for the Unix domain socket: 0700, so other accounts cannot even see what is inside it."""
+    base = Path.home() / "Library" / "Application Support" if sys.platform == "darwin" else Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home())
+    d = base / "finite-monkime"
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(d, 0o700)
+    except OSError:
+        pass
+    return d
+
+
 def pipe_name() -> str:
-    return rf"\\.\pipe\finite-monkime-{current_user_sid()}"
+    """Windows: the named pipe's path. Elsewhere: the Unix domain socket's path."""
+    if _IS_WIN:
+        return rf"\\.\pipe\finite-monkime-{current_user_sid()}"
+    return str(_socket_dir() / "api.sock")
 
 
 # ---- Read / write (4-byte length + JSON) ----
@@ -210,7 +230,7 @@ def write_message(h: int, msg: dict) -> None:
 # ---- server ----
 
 
-class PipeServer:
+class _WinPipeServer:
     """Accepts connections on a background thread; one thread per connection, calling handler(request) -> response for each request."""
 
     def __init__(self, handler: Callable[[dict], dict], name: str | None = None):
@@ -287,14 +307,14 @@ class PipeServer:
     def stop(self) -> None:
         self._stop.set()
         try:  # wake the thread that is blocked in ConnectNamedPipe
-            Client(self.name, timeout=0.5).close()
+            _WinClient(self.name, timeout=0.5).close()
         except OSError:
             pass
         if self._thread is not None:
             self._thread.join(timeout=2)
 
 
-# ---- client ----
+# ---- client (Windows) ----
 
 
 def _owner_sid(h: int) -> str:
@@ -310,7 +330,7 @@ def _owner_sid(h: int) -> str:
         _LocalFree(psd.value)
 
 
-class Client:
+class _WinClient:
     """Connects to the backend. call(method, **params) returns the result; it raises RuntimeError on failure (the message is the backend's error description)."""
 
     def __init__(self, name: str | None = None, timeout: float = 2.0, origin: str = "local"):
@@ -354,6 +374,191 @@ class Client:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+
+# ---- Unix domain socket (macOS, Linux) ----
+
+
+def _recv_exact(sock: socket.socket, n: int) -> bytes | None:
+    out = bytearray()
+    while len(out) < n:
+        chunk = sock.recv(n - len(out))
+        if not chunk:
+            return None
+        out += chunk
+    return bytes(out)
+
+
+def read_message_sock(sock: socket.socket) -> dict | None:
+    head = _recv_exact(sock, 4)
+    if head is None:
+        return None
+    (n,) = struct.unpack("<I", head)
+    if n > MAX_MESSAGE:
+        raise OSError(f"訊息太大：{n} 位元組")
+    body = _recv_exact(sock, n)
+    if body is None:
+        return None
+    msg = json.loads(body.decode("utf-8"))
+    if not isinstance(msg, dict):
+        raise ValueError("訊息要是 JSON 物件")
+    return msg
+
+
+def write_message_sock(sock: socket.socket, msg: dict) -> None:
+    body = json.dumps(msg, ensure_ascii=False).encode("utf-8")
+    sock.sendall(struct.pack("<I", len(body)) + body)
+
+
+def _peer_pid(sock: socket.socket) -> int:
+    """The connecting process's pid, straight from the kernel (not from anything the client says about itself)."""
+    if sys.platform == "darwin":
+        SOL_LOCAL, LOCAL_PEERPID = 0, 0x002
+        raw = sock.getsockopt(SOL_LOCAL, LOCAL_PEERPID, 4)
+        return struct.unpack("<i", raw)[0]
+    raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)  # Linux: struct ucred { pid, uid, gid }
+    return struct.unpack("<iII", raw)[0]
+
+
+class _UnixPipeServer:
+    """Same role as _WinPipeServer, over AF_UNIX instead of a named pipe."""
+
+    def __init__(self, handler: Callable[[dict], dict], name: str | None = None):
+        self.handler = handler
+        self.path = Path(name or pipe_name())
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._sock: socket.socket | None = None
+
+    def start(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.path.parent, 0o700)
+        except OSError:
+            pass
+        self._claim_path()
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        sock.listen(16)
+        self._sock = sock
+        self._thread = threading.Thread(target=self._accept_loop, name="monkime-pipe", daemon=True)
+        self._thread.start()
+        log.info("Local API: %s", self.path)
+
+    def _claim_path(self) -> None:
+        """Raise if another process is still listening on this path; otherwise remove a stale socket file, if any."""
+        if not self.path.exists():
+            return
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            probe.settimeout(0.5)
+            probe.connect(str(self.path))
+        except OSError:
+            pass
+        else:
+            probe.close()
+            raise OSError(f"本機 API 已經在用：{self.path}")
+        probe.close()
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def _accept_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._sock.accept()  # type: ignore[union-attr]
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), name="monkime-pipe-conn", daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        try:
+            try:
+                pid = _peer_pid(conn)
+            except OSError:
+                pid = 0
+            while True:
+                try:
+                    req = read_message_sock(conn)
+                except (ValueError, UnicodeDecodeError) as e:
+                    write_message_sock(conn, {"ok": False, "error": f"請求格式錯誤：{e}"})
+                    return
+                if req is None:
+                    return
+                req["client_pid"] = pid  # from the kernel; overwrites whatever the request says
+                try:
+                    resp = self.handler(req)
+                except Exception as e:  # a handler should not raise; to be safe
+                    log.exception("Local API handler failed")
+                    resp = {"ok": False, "error": f"內部錯誤：{e}"}
+                write_message_sock(conn, resp)
+        except OSError as e:
+            log.debug("Local API connection ended: %s", e)
+        finally:
+            conn.close()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._sock is not None:
+            try:
+                self._sock.close()  # unblocks the accept() in the background thread
+            except OSError:
+                pass
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+class _UnixClient:
+    """Same role as _WinClient, over AF_UNIX instead of a named pipe."""
+
+    def __init__(self, name: str | None = None, timeout: float = 2.0, origin: str = "local"):
+        self.path = Path(name or pipe_name())
+        self.origin = origin
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        try:
+            sock.connect(str(self.path))
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise BackendNotRunning("輸入法還沒啟動（後端在第一次用輸入法時才會啟動）")
+        try:
+            if self.path.stat().st_uid != os.getuid():
+                raise PermissionError("本機 API 的擁有者不是目前的使用者，不連線")
+        except Exception:
+            sock.close()
+            raise
+        sock.settimeout(None)
+        self.sock = sock
+
+    def call(self, method: str, **params) -> object:
+        write_message_sock(self.sock, {"method": method, "params": params, "origin": self.origin})
+        resp = read_message_sock(self.sock)
+        if resp is None:
+            raise ConnectionError("後端關閉了連線")
+        if not resp.get("ok"):
+            raise RuntimeError(resp.get("error") or "未知的錯誤")
+        return resp.get("result")
+
+    def close(self) -> None:
+        sock = getattr(self, "sock", None)
+        if sock is not None:
+            sock.close()
+            self.sock = None
+
+    def __enter__(self) -> _UnixClient:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+PipeServer = _WinPipeServer if _IS_WIN else _UnixPipeServer
+Client = _WinClient if _IS_WIN else _UnixClient
 
 
 def call(method: str, **params) -> object:
