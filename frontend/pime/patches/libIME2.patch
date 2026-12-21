@@ -778,10 +778,10 @@ index f27ba61..0fa436d 100644
      // For example, when the user click on another text editor and the input focus is 
      // grabbed by others, we're ``forced'' to terminate current composition.
 diff --git a/src/TextService.h b/src/TextService.h
-index 8247817..5e0cdb0 100644
+index 8247817..b4fae85 100644
 --- a/src/TextService.h
 +++ b/src/TextService.h
-@@ -142,6 +142,16 @@ public:
+@@ -142,6 +142,17 @@ public:
      std::wstring compositionString(EditSession* session) const;
      void setCompositionString(EditSession* session, const wchar_t* str, int len) const;
      void setCompositionCursor(EditSession* session, int pos) const;
@@ -792,13 +792,14 @@ index 8247817..5e0cdb0 100644
 +    // returns 0 when set, otherwise where it stopped (1 no composition, 2 no attribute, 3 range, 4 start beyond the text, 5 property)
 +    int setCompositionGhost(EditSession* session, int start) const;
 +    bool hasGhost() const { return composition_ != nullptr && ghostStart_ >= 0; }
++    void keepGhost() const { ghostStart_ = -1; }  // taken by the user: ordinary text now, endComposition leaves it in the document
 +    bool removeGhost(TfEditCookie cookie, ITfContext* context, const char* why = "") const;
 +    // finite-monkime: diagnostics of the ghost (the derived class writes them somewhere)
 +    virtual void ghostDiagnostic(const std::string& note) const {}
  
      // compartment handling
      ComPtr<ITfCompartment> globalCompartment(const GUID& key) const;
-@@ -273,6 +283,8 @@ private:
+@@ -273,6 +284,8 @@ private:
      TfClientId clientId_;
      DWORD activateFlags_;
      bool isKeyboardOpened_;
@@ -807,7 +808,7 @@ index 8247817..5e0cdb0 100644
  
      // event sink cookies
      SinkAdvice threadMgrEventSink_;
-@@ -282,6 +294,7 @@ private:
+@@ -282,6 +295,7 @@ private:
      DWORD langBarSinkCookie_;
  
      ComPtr<ITfComposition> composition_; // acquired when starting composition, released when ending composition
