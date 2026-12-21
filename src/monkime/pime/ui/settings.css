@@ -74,6 +74,8 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .sec span{font-weight:400;color:var(--muted);font-size:13px}
 .note{color:var(--muted);font-size:13.5px;margin:16px 2px 0}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions[hidden]{display:none}
+#update-actions{margin-top:12px}
 
 /* Buttons and controls */
 .btn{height:34px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--panel);white-space:nowrap}
