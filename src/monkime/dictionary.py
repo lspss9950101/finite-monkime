@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from .bopomofo import BOPOMOFO_SYMBOLS, TONE_MARKS, parse_syllable
 
@@ -41,8 +41,7 @@ MAX_ABBREV_PER_KEY = 50
 Tones = tuple[int, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class Entry:
+class Entry(NamedTuple):  # (a tuple: a quarter of a million are made at every start)
     word: str
     tones: Tones
     freq: int
@@ -100,6 +99,20 @@ class Dictionary:
             self.log_total = math.log(sum(base.values()) + self.smoothing * len(base))
         else:
             self.log_total = math.log(sum(word_freq.values()) + self.smoothing * len(word_freq))
+
+    def state(self) -> dict:
+        """Everything in plain containers, for snapshot.py."""
+        return {**self.__dict__, "by_bases": {k: [tuple(e) for e in v] for k, v in self.by_bases.items()},
+                "prefixes": list(self.prefixes), "syllables": list(self.syllables)}
+
+    @classmethod
+    def from_state(cls, state: dict) -> Dictionary:
+        d = object.__new__(cls)
+        d.__dict__.update(state)
+        make = Entry._make
+        d.by_bases = {k: [make(e) for e in v] for k, v in state["by_bases"].items()}
+        d.prefixes, d.syllables = set(state["prefixes"]), set(state["syllables"])
+        return d
 
     def cost(self, freq: int) -> float:
         """unigram cost = -log P(word)."""

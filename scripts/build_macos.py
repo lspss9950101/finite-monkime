@@ -116,6 +116,7 @@ def runtime(resources: Path) -> None:
     windows.run([python / "bin" / PYTHON, "-B", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", "-s", resources,
                  app / "src", python / "lib" / PYTHON],
                 stdout=subprocess.DEVNULL)
+    windows.run([python / "bin" / PYTHON, "-B", "-X", "utf8", "-m", "monkime.snapshot"])  # a faster start; made by the Python that reads it
 
 
 def core(site: Path) -> None:
@@ -167,9 +168,11 @@ def check_runtime(app: Path) -> None:
     code = (
         "import sys, onnxruntime, numpy, webview, monkime, monkime_core\n"
         "from monkime.rerank import Reranker\n"
-        "from monkime import Dictionary, Engine, EnglishLexicon\n"
+        "from monkime import Engine, EnglishLexicon\n"
         "assert Reranker.load() is not None, 'reranker'\n"
-        "assert Engine(Dictionary.load(), EnglishLexicon.load()).convert('su3cl3', n=1)[0].text == '你好'\n"
+        "from monkime import snapshot\n"
+        "d, zh_words = snapshot.load() or sys.exit('the dictionary snapshot is not used')\n"
+        "assert Engine(d, EnglishLexicon.load(), zh_words=zh_words).convert('su3cl3', n=1)[0].text == '你好'\n"
         "out = [m.__file__ for m in list(sys.modules.values()) if getattr(m, '__file__', None) and not m.__file__.startswith(sys.argv[1])]\n"
         "assert not out, out\n"
     )

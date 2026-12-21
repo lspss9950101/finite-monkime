@@ -31,7 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .. import crashlog, pipe
+from .. import crashlog, pipe, snapshot
 from ..dictionary import Dictionary
 from ..engine import Engine
 from ..english import EnglishLexicon
@@ -141,7 +141,8 @@ class Shared:
         # no typing until loading finishes: the language model and the reranking model (Rust, onnxruntime; these release the GIL) load in parallel with the dictionary
         with ThreadPoolExecutor(2) as pool:
             lm_job, rr_job = pool.submit(load_lm), pool.submit(load_reranker)
-            engine = Engine(Dictionary.load(), EnglishLexicon.load())
+            d, zh_words = snapshot.load() or (Dictionary.load(), None)  # the installers come with a snapshot
+            engine = Engine(d, EnglishLexicon.load(), zh_words=zh_words)
             engine.lm, engine.reranker = lm, reranker = lm_job.result(), rr_job.result()
         store, user = (None, UserModel()) if db_path is None else open_user_model(db_path, legacy_json)
         log.info(

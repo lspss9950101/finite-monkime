@@ -192,7 +192,9 @@ class Engine:
         config: EngineConfig | None = None,
         lm: Scorer | None = None,
         reranker: object | None = None,
+        zh_words=None,
     ):
+        """zh_words: the dictionary's completion list when it is there already (snapshot.py); otherwise it is made here."""
         self.dict = dictionary
         self._composed: dict[tuple[str, tuple[str, ...]], float] = {}  # composed_freq cache
         self.lm = lm  # general language model (lm.BigramLM), adds or subtracts on top of the user model
@@ -219,7 +221,7 @@ class Engine:
         from .completion import Lexicon
 
         self.en_words = Lexicon.from_english(self.english, self.speller)  # English completion and correction (completion.py)
-        self.zh_words = Lexicon.from_dictionary(dictionary)  # Chinese completion by reading (completion.py; about 0.1 s)
+        self.zh_words = zh_words if zh_words is not None else Lexicon.from_dictionary(dictionary)  # Chinese completion by reading (completion.py; about 0.8 s)
         # Cache: when the same keystrokes are decoded again (correction, candidate lookup), the lattice is not rebuilt. Cleared when the keystrokes change;
         # keyed by the user model's version, so it is invalidated automatically after learning
         self._memo_keys: str | None = None
