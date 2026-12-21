@@ -155,6 +155,45 @@ def test_answer_key_repeat_and_release_are_eaten(svc):
     assert press(svc, ev(F1), up=True)[0] is False
 
 
+@pytest.mark.parametrize("mac", [False, True])
+def test_esc_closes_only_the_question(svc, monkeypatch, mac):
+    """Esc closes the question as not answered: it neither reaches the program nor clears the composition, also while it is held down."""
+    import time
+
+    from monkime.pime import service
+    from monkime.pime.askrate import TIMEOUT, Question
+
+    monkeypatch.setattr(service, "ON_MAC", mac)
+    answers = []
+    svc.on_answer = lambda q, a: answers.append(a)
+    held = ev(0x1B, down=(0x1B,))
+    esc = {**held, "fresh": mac}  # the macOS shell marks a new press; it sends no release of ordinary keys
+
+    def release():
+        if not mac:
+            press(svc, ev(0x1B), up=True)
+
+    svc.ask(Question("lag", "", "很卡嗎？", time.time()))
+    eaten, r = press(svc, esc)
+    assert eaten and r["hideMessage"] is True and "showMessage" not in r and answers == ["ignored"]
+    assert press(svc, held)[0] is True  # auto-repeat
+    release()
+    assert press(svc, esc)[0] is False  # the next one is the program's
+    release()
+
+    type_keys(svc, "ji3ap")
+    svc.ask(Question("lag", "", "很卡嗎？", time.time()))
+    eaten, r = press(svc, esc)
+    assert eaten and r["hideMessage"] is True and svc.s.text == "我們"
+    release()
+    _, r = press(svc, esc)
+    assert r["compositionString"] == "" and not svc.composing
+    release()
+
+    svc.ask(Question("lag", "", "很卡嗎？", time.time() - TIMEOUT - 2))  # its window is gone already
+    assert press(svc, esc)[0] is False
+
+
 def test_answer_with_option_on_a_mac(svc, monkeypatch):
     """F1-F3 are brightness and Mission Control there: Option+1/2/3. The shell sends no release of ordinary keys, but says which press is new."""
     import time

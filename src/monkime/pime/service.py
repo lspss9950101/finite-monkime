@@ -170,7 +170,8 @@ class MonkimeService:
         self._reply: dict = {}
         # automatic question (askrate.py): the question currently shown; on_answer(question, answer) is set by Server
         self._ask = None
-        self._answer_held: int | None = None  # F1/F2/F3 that answered a question: its auto-repeat and release are eaten too (issue #14)
+        self._answer_held: int | None = None  # F1/F2/F3 that answered a question, Esc that closed one or a hint: its auto-repeat and release are eaten too (issue #14)
+        self._hint_closed = False  # Esc just closed the hint: not looked for again until the next key
         self._hide_pending = False  # PIME does not apply replies to filterKeyDown: closing a message has to wait for the next reply that will be applied
         self.on_answer: Callable | None = None
         self.on_english_word: Callable[[str], None] | None = None  # a word finished in English mode
@@ -721,7 +722,10 @@ class MonkimeService:
         if action == "commit":
             self._commit()
         elif action == "cancel":
-            s.cancel()
+            if self._offering():  # the first Esc closes only the hint, the next one clears the composition
+                self._hint_closed, self._answer_held = True, k
+            else:
+                s.cancel()
         elif action == "backspace":
             s.backspace()
         elif action == "caret_left":  # the insertion point moves one word at a time; Ctrl moves one character at a time
@@ -993,15 +997,26 @@ class MonkimeService:
         u = self.s.user
         return u is not None and u.spell_ignored.get(word.lower(), 0) >= IGNORE_LIMIT
 
+    def _offering(self) -> bool:
+        """Composing: Tab would take a hint (the small window or the faint text)."""
+        return any(h is not None for h in (self._fix, self._complete, self._symbol, self._zh_hint, self._phrase))
+
     def _compose_hint(self) -> None:
         """Update the hint next to the cursor. A failure here only loses the hint: an error that leaves on_key_down makes the server drop the composition."""
+        if self._hint_closed:
+            self._hint_closed = False
+            self._no_hint()
+            return
         try:
             self._find_hint()
         except Exception:
             log.exception("The hint next to the cursor failed")
-            self._fix = self._complete = self._symbol = self._ghost = self._zh_hint = self._phrase = None
-            if self.spell.shown:
-                self.spell.shown = self._reply["spellHint"] = ""
+            self._no_hint()
+
+    def _no_hint(self) -> None:
+        self._fix = self._complete = self._symbol = self._ghost = self._zh_hint = self._phrase = None  # (_en_hint stays: not taken, which is learned)
+        if self.spell.shown:
+            self.spell.shown = self._reply["spellHint"] = ""
 
     def _find_hint(self) -> None:
         """The current segment is a misspelled English word: show "teh → the　Tab" next to the cursor (the DLL's spellHint, the same small window as in English mode)."""
@@ -1101,10 +1116,10 @@ class MonkimeService:
         self._message(question.text, duration=int(TIMEOUT))
 
     def _ask_key(self, ev: KeyEvent) -> str | None:
-        """F1 / F2 / F3 (without a modifier; on a Mac also Option+1 / 2 / 3) are answers; after the time limit they do not count."""
+        """F1 / F2 / F3 (without a modifier; on a Mac also Option+1 / 2 / 3) are answers, Esc closes the question ("ignored"); after the time limit they do not count."""
         from .askrate import TIMEOUT
 
-        answers = MAC_ANSWER_KEYS if ON_MAC and ev.alt else ANSWER_KEYS
+        answers = MAC_ANSWER_KEYS if ON_MAC and ev.alt else {**ANSWER_KEYS, VK_ESCAPE: "ignored"}
         if ev.ctrl or ev.shift or (ev.alt and not ON_MAC) or ev.key_code not in answers:
             return None
         if time.time() - self._ask.asked_at > TIMEOUT + 1:
