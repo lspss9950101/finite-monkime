@@ -42,6 +42,26 @@ def test_service_tab_accepts_completion(engine):
         engine.set_project_words([])
 
 
+@pytest.mark.parametrize("ghost", [False, True])
+def test_esc_closes_the_hint_before_the_composition(engine, ghost):
+    svc = MonkimeService(Session(engine, UserModel()), app_lookup=lambda: "test.exe")
+    svc.ghost = ghost
+    esc = ev(0x1B, down=(0x1B,))
+    type_keys(svc, "tomor")
+    assert svc._complete == "row"
+    eaten, r = press(svc, esc)
+    assert eaten and r["compositionString"] == "tomor" and "compositionGhost" not in r and svc.spell.shown == ""
+    press(svc, esc)  # held down: the composition stays
+    assert svc.s.text == "tomor"
+    press(svc, ev(0x1B), up=True)
+    type_keys(svc, "r")
+    assert svc._complete == "ow"  # typing on brings the hint back
+    press(svc, esc)
+    press(svc, ev(0x1B), up=True)
+    _, r = press(svc, esc)
+    assert r["compositionString"] == "" and not svc.composing
+
+
 def test_user_words_are_completed(engine):
     """One word list for completion as for conversion: a word the user added is in it, by its reading. (Its prior is what
     composing it costs, so it is offered once the user types it: test_collocations_typed_are_completed.)"""

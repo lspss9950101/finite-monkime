@@ -51,7 +51,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("toggle_english", "global", "切換中文／英數", ("Shift",), "單按修飾鍵，或一般組合"),
     Action("undo_learn", "global", "撤銷剛才送出的學習", ("Ctrl+Backspace",), "送出後馬上按才有效"),
     Action("commit", "compose", "送出", ("Enter", "Ctrl+Enter")),
-    Action("cancel", "compose", "取消組字", ("Esc",)),
+    Action("cancel", "compose", "取消組字", ("Esc",), "有建議時先收起建議，再按一次才取消"),
     Action("backspace", "compose", "刪前一個詞／字", ("Backspace",),
            "句中一次刪一個詞；在最後面一次刪一個字，還沒打聲調的音節一次刪一個鍵"),
     Action("delete_forward", "compose", "刪後一個詞", ("Delete",), "游標停在詞中間時刪一個字"),
