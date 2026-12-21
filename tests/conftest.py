@@ -9,7 +9,7 @@ Frontend work: uv run pytest -m frontend. Without -m everything runs.
 import pytest
 
 FRONTEND = {
-    "test_aftercommit", "test_api", "test_combos", "test_complete", "test_crashlog", "test_hint_context", "test_history", "test_keymap",
+    "test_aftercommit", "test_api", "test_combos", "test_complete", "test_crashlog", "test_hint_context", "test_history", "test_keymap", "test_macos_shell",
     "test_phrases", "test_pime", "test_session", "test_settings_page", "test_settings_ui", "test_socket", "test_spellhint",
     "test_startup", "test_support", "test_tutorial", "test_typinglog", "test_undo", "test_updater", "test_wordask",
 }

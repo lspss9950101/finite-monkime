@@ -7,6 +7,7 @@ import pytest
 
 from monkime import Dictionary, Engine, EnglishLexicon
 from monkime.learning import UserModel
+from monkime.pime.askrate import ANSWER_NAMES
 from monkime.pime.wordask import WordAsk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,7 +33,7 @@ def test_ask_on_second_time_and_answers(engine):
     wa.auto = False
     assert wa.consider(["Zorbex"]) is None  # the first time only counts occurrences
     q = wa.consider(["Zorbex", "the"])
-    assert q is not None and q.sig == "Zorbex" and "F1 記住" in q.text
+    assert q is not None and q.sig == "Zorbex" and f"{ANSWER_NAMES[0]} 記住" in q.text
     wa.answer(q, "bad")
     assert "zorbex" in u.en_words and not wa.unknown("Zorbex")
     # said no: do not ask about this word again

@@ -470,6 +470,8 @@ class Server:
         PIMELauncher) and SocketServer's Unix domain socket (macOS) both parse their own framing and call this."""
         method = msg.get("method")
         try:
+            if isinstance(msg.get("app"), str):  # the macOS shell says which program is being typed in
+                winctx.told(msg["app"], int(msg.get("pid") or 0))
             if msg.get("ghostNote"):  # finite-monkime DLL: what went wrong drawing the completion after the caret (diagnostics)
                 log.info("Ghost, client %s (%s): %s", client_id, winctx.foreground_app(), str(msg.pop("ghostNote"))[:600])
             if method == "close":
@@ -647,15 +649,7 @@ class SocketServer:
 
     def serve_forever(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.exists():  # a stale file from a backend that did not shut down cleanly; nothing else can be listening,
-            try:                # since the launcher only starts one backend at a time
-                self.path.unlink()
-            except OSError:
-                pass
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        sock.listen(16)
+        sock = pipe.listen(self.path)
         log.info("Engine socket: %s", self.path)
         try:
             while True:
@@ -715,6 +709,19 @@ def take_stdin():
     return open(own, encoding="utf-8", errors="replace")
 
 
+def leave_with_parent(starter: Starter) -> None:
+    """macOS: the shell holds the other end of standard input; when that closes, the shell is gone. Save and leave too."""
+    while os.read(0, 4096):
+        pass
+    server = starter.server
+    if server is not None:
+        with server.shared.lock:
+            server.shared.maybe_save(force=True)
+    log.info("The shell is gone; leaving")
+    logging.shutdown()
+    os._exit(0)
+
+
 def main() -> None:
     crashlog.setup(log_dir(), "pime", logging.INFO)
     if sys.platform != "darwin":  # before the engine starts loading (Starter), see take_stdin
@@ -767,6 +774,8 @@ def main() -> None:
 
     starter = Starter(build)
     if sys.platform == "darwin":
+        if "--with-parent" in sys.argv[1:]:
+            threading.Thread(target=leave_with_parent, args=(starter,), name="parent", daemon=True).start()
         # the InputMethodKit shell connects to this socket instead of PIMELauncher spawning this process with piped stdin/stdout
         SocketServer(starter, data_dir() / "engine.sock").serve_forever()  # an error that ends it is logged by crashlog
         return

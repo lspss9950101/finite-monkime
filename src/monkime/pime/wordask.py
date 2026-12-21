@@ -22,7 +22,7 @@ import re
 import time
 
 from ..learning import UserModel
-from .askrate import Question
+from .askrate import ANSWER_NAMES, Question
 from .keys import VK_BACK, KeyEvent
 
 AUTO_AFTER = 3  # typed this many times: learned without asking (unless the user said no)
@@ -133,7 +133,8 @@ class WordAsk:
             return None
         st["last"] = now
         st["n_today"] += 1
-        text = f"記住英文字「{ask}」？　F1 記住　F2 不用　F3 不要再問"
+        yes, no, mute = ANSWER_NAMES
+        text = f"記住英文字「{ask}」？　{yes} 記住　{no} 不用　{mute} 不要再問"
         return Question("learn_word", ask, text, now, REPLIES)
 
     def answer(self, q: Question, answer: str) -> None:

@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 from .. import crashlog, pipe
+from .askrate import ANSWER_NAMES
 from .modes import ModeMemory
 from ..symbols import CATEGORIES
 from ..typo import FUZZY_PAIRS, TYPO_KINDS
@@ -193,7 +194,7 @@ class JsApi:
         return {
             "online": b.online, "info": b.info, "values": values, "defaults": defaults,
             "style": self.preview_style(values), "modes": b.get_modes(), "progress": self.progress(),
-            "dataDir": str(data_dir()), "mcpPending": b.mcp_pending,
+            "dataDir": str(data_dir()), "answerKeys": ANSWER_NAMES, "mcpPending": b.mcp_pending,
             "symbolCategories": [[k, name, ex] for k, (name, ex) in CATEGORIES.items()],
             "typoKinds": [[k, name, ex] for k, (name, ex) in TYPO_KINDS.items()],
             "fuzzyPairs": [a + b for a, b in FUZZY_PAIRS],

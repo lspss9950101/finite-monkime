@@ -41,11 +41,13 @@ class KeyEvent:
     key_code: int
     repeat_count: int = 1
     key_states: list[int] | None = None
+    fresh: bool = False  # certainly not an auto-repeat (the macOS shell tells; it sends no release of ordinary keys)
 
     @classmethod
     def from_msg(cls, msg: dict) -> KeyEvent:
         return cls(
-            msg.get("charCode", 0), msg.get("keyCode", 0), msg.get("repeatCount", 1), msg.get("keyStates")
+            msg.get("charCode", 0), msg.get("keyCode", 0), msg.get("repeatCount", 1), msg.get("keyStates"),
+            msg.get("fresh", False),
         )
 
     def down(self, vk: int) -> bool:

@@ -420,6 +420,22 @@ def _peer_pid(sock: socket.socket) -> int:
     return struct.unpack("<iII", raw)[0]
 
 
+def listen(path: Path) -> socket.socket:
+    """Listen on path. A file left by a process that is gone is replaced; raises OSError when another process still listens there."""
+    if path.exists():
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.5)
+            in_use = probe.connect_ex(str(path)) == 0
+        if in_use:
+            raise OSError(f"已經有另一個輸入法後端在執行：{path}")
+        path.unlink(missing_ok=True)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.bind(str(path))
+    os.chmod(path, 0o600)
+    sock.listen(16)
+    return sock
+
+
 class _UnixPipeServer:
     """Same role as _WinPipeServer, over AF_UNIX instead of a named pipe."""
 
@@ -436,34 +452,10 @@ class _UnixPipeServer:
             os.chmod(self.path.parent, 0o700)
         except OSError:
             pass
-        self._claim_path()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        sock.listen(16)
-        self._sock = sock
+        self._sock = listen(self.path)
         self._thread = threading.Thread(target=self._accept_loop, name="monkime-pipe", daemon=True)
         self._thread.start()
         log.info("Local API: %s", self.path)
-
-    def _claim_path(self) -> None:
-        """Raise if another process is still listening on this path; otherwise remove a stale socket file, if any."""
-        if not self.path.exists():
-            return
-        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            probe.settimeout(0.5)
-            probe.connect(str(self.path))
-        except OSError:
-            pass
-        else:
-            probe.close()
-            raise OSError(f"本機 API 已經在用：{self.path}")
-        probe.close()
-        try:
-            self.path.unlink()
-        except FileNotFoundError:
-            pass
 
     def _accept_loop(self) -> None:
         while not self._stop.is_set():

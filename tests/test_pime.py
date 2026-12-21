@@ -155,6 +155,33 @@ def test_answer_key_repeat_and_release_are_eaten(svc):
     assert press(svc, ev(F1), up=True)[0] is False
 
 
+def test_answer_with_option_on_a_mac(svc, monkeypatch):
+    """F1-F3 are brightness and Mission Control there: Option+1/2/3. The shell sends no release of ordinary keys, but says which press is new."""
+    import time
+
+    from monkime.pime import service
+    from monkime.pime.askrate import Question
+
+    answers = []
+    svc.on_answer = lambda q, a: answers.append(a)
+    option, one = ev(VK_MENU, down=(VK_MENU,)), ev(0x31, "1", down=(VK_MENU,))
+    monkeypatch.setattr(service, "ON_MAC", True)
+    svc.ask(Question("lag", "", "很卡嗎？", time.time()))
+    assert press(svc, option)[0] is False and svc._ask is not None  # Option alone keeps the question
+    assert press(svc, {**one, "fresh": True})[0] is True
+    assert press(svc, one)[0] is True  # auto-repeat
+    assert answers == ["bad"]
+    assert press(svc, ev(VK_MENU), up=True)[0] is False
+    eaten, r = press(svc, {**ev(0x31, "1"), "fresh": True})
+    assert eaten and r["compositionString"]  # the next 1 is typed (ㄅ), not taken for the held key
+
+    svc.handle({"method": "onCompositionTerminated"})
+    monkeypatch.setattr(service, "ON_MAC", False)
+    svc.ask(Question("lag", "", "很卡嗎？", time.time()))
+    press(svc, one)
+    assert answers == ["bad", "ignored"]
+
+
 def test_caps_lock_passes_through(svc):
     assert press(svc, ev(0x41, "A", toggled=(0x14,)))[0] is False
 

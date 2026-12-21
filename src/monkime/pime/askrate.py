@@ -15,10 +15,14 @@ from __future__ import annotations
 
 import datetime as _dt
 import random
+import sys
 import time
 from dataclasses import dataclass
 
 from ..typinglog import Report, TypingLog
+
+# the keys of the three answers as shown; a Mac keeps F1-F3 for brightness and Mission Control
+ANSWER_NAMES = ("⌥1", "⌥2", "⌥3") if sys.platform == "darwin" else ("F1", "F2", "F3")
 
 WEIGHTS = {
     "retype_unknown": 3.0,
@@ -69,7 +73,7 @@ def edits_of(rep: Report) -> int:
 
 
 CONSENT = "typing_log"  # kind of the consent question
-CONSENT_TEXT = "要記錄打字狀況嗎？只記次數與出問題的那一小段，只存在這台電腦。　F1 記錄　F2 不要"
+CONSENT_TEXT = f"要記錄打字狀況嗎？只記次數與出問題的那一小段，只存在這台電腦。　{ANSWER_NAMES[0]} 記錄　{ANSWER_NAMES[1]} 不要"
 CONSENT_REPLIES = {"bad": "好，開始記錄（設定視窗可以關掉）", "ok": "好，不記錄", "mute": "好，不記錄"}  # F1 / F2 / F3
 CONSENT_AFTER = 3  # ask after this many commits, not on the very first one
 CONSENT_GAP = 24 * 3600.0
@@ -162,7 +166,8 @@ class AskPolicy:
         g["last"] = now
         g["n_today"] += 1
         self.log.set_state("ask", g)
-        text = f"{describe(kind, sample, edits_of(rep))}，影響大嗎？　F1 很卡　F2 還好　F3 這類別再問"
+        bad, ok, mute = ANSWER_NAMES
+        text = f"{describe(kind, sample, edits_of(rep))}，影響大嗎？　{bad} 很卡　{ok} 還好　{mute} 這類別再問"
         return Question(kind, sig, text, now)
 
     def answer(self, q: Question, answer: str) -> None:

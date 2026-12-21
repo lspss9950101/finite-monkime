@@ -1,5 +1,6 @@
 """The engine protocol over a Unix domain socket (server.SocketServer), as the macOS shell uses it."""
 
+import os
 import shutil
 import socket
 import sys
@@ -13,6 +14,7 @@ from test_pime import char_ev, engine, ev  # noqa: F401
 
 from monkime import pipe
 from monkime.learning import UserModel
+from monkime.pime import winctx
 from monkime.pime.keys import VK_RETURN
 from monkime.pime.server import Server, Shared, SocketServer, Starter
 
@@ -95,3 +97,32 @@ def test_a_malformed_request_ends_only_its_connection(backend):
         bad.sendall(b"\x03\x00\x00\x00{{{")
         assert bad.recv(1) == b""
         assert press(good, char_ev("j"))["compositionString"]
+
+
+def test_the_shell_says_which_program_is_typed_in(backend, monkeypatch):
+    monkeypatch.setattr(winctx, "_told", ("", 0))
+    server, path = backend
+    with connect(path) as s:
+        ask(s, "init", app="com.apple.TextEdit", pid=42)
+        ask(s, "onActivate", app="com.apple.TextEdit", pid=42)
+        assert (winctx.foreground_app(), winctx.foreground_pid()) == ("com.apple.textedit", 42)
+        svc = next(iter(server.clients.values()))
+        svc._toggle_english()
+        ask(s, "onActivate", app="com.apple.Notes", pid=43)
+        assert not svc.english  # each program has its own mode
+        ask(s, "onActivate", app="com.apple.TextEdit", pid=42)
+        assert svc.english
+
+
+def test_a_second_backend_does_not_take_the_socket(backend):
+    server, path = backend
+    with pytest.raises(OSError):
+        SocketServer(Starter(lambda: server), path).serve_forever()
+    connect(path).close()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
+def test_processes_on_macos():
+    chain = winctx.process_chain(os.getpid())
+    assert chain[0][0] == os.getpid() and chain[1][0] == os.getppid() and chain[-1] == (1, "launchd")
+    assert winctx.process_alive(*chain[0]) and not winctx.process_alive(os.getpid(), "other") and not winctx.process_alive(99999999)
