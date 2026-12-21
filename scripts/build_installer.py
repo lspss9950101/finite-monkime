@@ -173,9 +173,11 @@ def check_runtime(python: Path) -> None:
         "import sys, ctypes, onnxruntime, numpy, webview, monkime, monkime_core\n"
         "from pathlib import Path\n"
         "from monkime.rerank import Reranker\n"
-        "from monkime import Dictionary, Engine, EnglishLexicon\n"
+        "from monkime import Engine, EnglishLexicon\n"
         "assert Reranker.load() is not None, 'reranker'\n"
-        "assert Engine(Dictionary.load(), EnglishLexicon.load()).convert('su3cl3', n=1)[0].text == '你好'\n"
+        "from monkime import snapshot\n"
+        "d, zh_words = snapshot.load() or sys.exit('the dictionary snapshot is not used')\n"
+        "assert Engine(d, EnglishLexicon.load(), zh_words=zh_words).convert('su3cl3', n=1)[0].text == '你好'\n"
         "buf = ctypes.create_unicode_buffer(260)\n"
         "h = ctypes.windll.kernel32.GetModuleHandleW; h.restype = ctypes.c_void_p\n"
         "ctypes.windll.kernel32.GetModuleFileNameW(ctypes.c_void_p(h('msvcp140.dll')), buf, 260)\n"
@@ -302,6 +304,7 @@ def stage(skip_dll: bool) -> None:
         if not src.exists():
             sys.exit(f"missing {rel}: see the 「資料」 generation steps in the README")
         copy(src, app / rel)
+    run([mk / "python" / "python.exe", "-X", "utf8", "-m", "monkime.snapshot"], cwd=mk)  # a faster start; made by the Python that reads it
     check_runtime(mk / "python")
     # precompile .pyc: Program Files is not writable, otherwise every start would recompile
     run([sys.executable, "-m", "compileall", "-q", "-j", "0", app / "src", mk / "python" / "Lib" / "site-packages"],

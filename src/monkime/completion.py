@@ -297,6 +297,18 @@ class Lexicon:
         lex.texts = texts
         return lex
 
+    def state(self) -> dict:
+        """Everything but the caches, in plain containers, for snapshot.py."""
+        return {k: v for k, v in self.__dict__.items() if k not in ("prior", "_multi")}
+
+    @classmethod
+    def from_state(cls, state: dict) -> Lexicon:
+        lex = object.__new__(cls)
+        lex.__dict__.update(state)
+        lex.prior = lru_cache(maxsize=65536)(lex._prior)
+        lex._multi = lru_cache(maxsize=65536)(lex._multi_raw)
+        return lex
+
     def with_words(self, words: Iterable[tuple[tuple[str, ...], str, tuple[int, ...], float]]) -> Lexicon:
         """Chinese: this list and the user's words (UserModel.words: (syllables, word, tones, frequency on libchewing's scale)),
         one word list for completion as for conversion. Their frequencies are put on this list's scale as a word Wikipedia does not
