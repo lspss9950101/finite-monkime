@@ -54,3 +54,16 @@ def test_session_predict_next(tmp_path):
     user.observe_commit([Segment(0, 3, "說", "zh")], manual={0}, prev="再")
     assert s.predict_next()[0] == "說"
     assert "見" in s.predict_next()
+
+
+def test_lines_in_any_order(tmp_path):
+    """As mix_bigram.py writes them: the lines of one previous word are not together. Both versions give the same; equal counts in file order."""
+    p = tmp_path / "bigram.tsv"
+    p.write_text("#total\t1000\n今天\t天氣\t5\n我們\t今天\t7\n今天\t晚上\t9\n今天\t早上\t5\n<s>\t今天\t4\n"
+                 "今天\t\t60\n天氣\t\t30\n晚上\t\t20\n早上\t\t10\n我們\t\t50\n", encoding="utf-8")
+    for lm in (BigramLM.load(p), BigramLM.load(p, pure=True)):
+        assert lm.predict("今天") == [("晚上", 9), ("天氣", 5), ("早上", 5)]
+        assert lm.predict("今天", 1) == [("晚上", 9)]
+        assert lm.predict("早上") == [] == lm.predict("沒有")
+        assert lm.predict(None) == [("今天", 4)]
+        assert lm.log_ratio("今天", "晚上") > lm.log_ratio("今天", "天氣") > 0 == lm.log_ratio("今天", "我們")
