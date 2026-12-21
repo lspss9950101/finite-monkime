@@ -465,13 +465,18 @@ class Server:
             f"前景視窗={winctx.foreground_window():#x}，打字的視窗={self.focus_hwnd:#x}"
         )
 
+    def note_program(self, msg: dict) -> None:
+        """The macOS shell says with every request which program is being typed in. One value for all clients is enough: a request is
+        handled from here to its reply under shared.lock (Starter.handle_msg)."""
+        if isinstance(msg.get("app"), str):
+            winctx.told(msg["app"], int(msg.get("pid") or 0))
+
     def handle_msg(self, client_id: str, msg: dict) -> dict:
         """Core request handling, independent of how the message arrived: the stdin/stdout line protocol (Windows,
         PIMELauncher) and SocketServer's Unix domain socket (macOS) both parse their own framing and call this."""
         method = msg.get("method")
         try:
-            if isinstance(msg.get("app"), str):  # the macOS shell says which program is being typed in
-                winctx.told(msg["app"], int(msg.get("pid") or 0))
+            self.note_program(msg)
             if msg.get("ghostNote"):  # finite-monkime DLL: what went wrong drawing the completion after the caret (diagnostics)
                 log.info("Ghost, client %s (%s): %s", client_id, winctx.foreground_app(), str(msg.pop("ghostNote"))[:600])
             if method == "close":
@@ -585,6 +590,7 @@ class Starter:
         with server.shared.lock:
             if client_id in self._waiting:
                 self._waiting.discard(client_id)
+                server.note_program(msg)  # adopt activates the client: for its own program
                 server.adopt(client_id)
             return server.handle_msg(client_id, msg)
 
