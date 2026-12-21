@@ -19,6 +19,7 @@ Local API (for the settings window and the MCP bridge): named pipe on Windows, U
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import os
@@ -140,9 +141,8 @@ class Shared:
         # no typing until loading finishes: the language model and the reranking model (Rust, onnxruntime; these release the GIL) load in parallel with the dictionary
         with ThreadPoolExecutor(2) as pool:
             lm_job, rr_job = pool.submit(load_lm), pool.submit(load_reranker)
-            d = Dictionary.load()
-            lm, reranker = lm_job.result(), rr_job.result()
-        engine = Engine(d, EnglishLexicon.load(), lm=lm, reranker=reranker)
+            engine = Engine(Dictionary.load(), EnglishLexicon.load())
+            engine.lm, engine.reranker = lm, reranker = lm_job.result(), rr_job.result()
         store, user = (None, UserModel()) if db_path is None else open_user_model(db_path, legacy_json)
         log.info(
             "engine loaded in %.1f s (general language model: %s, reranking: %s)",
@@ -738,6 +738,16 @@ def main() -> None:
     icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # the working directory is PIME\monkime (Windows only)
 
     def build() -> Server:
+        # Loading makes millions of objects that all stay: collecting garbage in between took a fifth of the time. They are not looked at
+        # later either (freeze): a full collection, now and then while typing, took 0.4 s
+        gc.disable()
+        try:
+            return build_server()
+        finally:
+            gc.freeze()
+            gc.enable()
+
+    def build_server() -> Server:
         shared = Shared.load(data_dir() / "user_model.sqlite", legacy_json=data_dir() / "user_model.json")
         from ..symbols import SymbolTable
 
