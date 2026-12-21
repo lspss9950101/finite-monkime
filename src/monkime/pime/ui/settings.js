@@ -75,19 +75,41 @@ async function flush() {
   if (r.error) toast("儲存失敗：" + r.error, true);
   else toast(r.online ? "已儲存，輸入法已套用" : "已儲存，輸入法下次啟動時套用");
 }
+let styleSeq = 0, liveNext = null, liveBusy = false;
 async function refreshStyle() {
-  S.style = await api.preview_style(S.values);
+  const seq = ++styleSeq; liveNext = null;
+  const style = await api.preview_style(S.values);
+  if (seq !== styleSeq) return;  // a newer change is already on its way
+  S.style = style;
   document.documentElement.style.setProperty("--accent", S.values.accent_color);
   renderPreview(); renderLookControls();
 }
+// While a color picker is open: redraw the preview only. Nothing is saved until the picker closes ("change"), and the controls
+// are not rebuilt, since replacing the input would close its picker. One request at a time; colors dragged past meanwhile are skipped.
+async function previewLive(values) {
+  liveNext = values;
+  if (liveBusy) return;
+  liveBusy = true;
+  try {
+    while (liveNext) {
+      const v = liveNext, seq = styleSeq; liveNext = null;
+      const style = await api.preview_style(v);
+      if (seq !== styleSeq) continue;  // saved meanwhile: refreshStyle draws the final color
+      S.style = style;
+      document.documentElement.style.setProperty("--accent", v.accent_color);
+      renderPreview();
+    }
+  } finally { liveBusy = false; }
+}
 function setTypingLog(on) { S.values.typing_log_asked = true; setValue("typing_log", on); $("#typing-ask").hidden = true; }
-function setStyle(path, value) {
+function withStyle(path, value) {
   const over = structuredClone(S.values.style || {});
   let node = over;
   for (const k of path.slice(0, -1)) node = node[k] = node[k] || {};
   node[path.at(-1)] = value;
-  setValue("style", over);
+  return over;
 }
+function setStyle(path, value) { setValue("style", withStyle(path, value)); }
 
 // ---- Appearance: preview (drawn the way the DLL draws) ----
 // 1:1: WebView's CSS pixels already follow screen scaling, and the DLL is also "points x screen scaling", so draw at the actual size
@@ -848,6 +870,12 @@ function bind() {
   // appearance
   $("#swatches").addEventListener("click", e => { const b = e.target.closest(".sw"); if (b) setValue("accent_color", b.dataset.c); });
   $("#swatches").addEventListener("change", e => { if (e.target.id === "accent-custom") setValue("accent_color", e.target.value.toLowerCase()); });
+  $("#swatches").addEventListener("input", e => {
+    if (e.target.id !== "accent-custom") return;
+    document.querySelectorAll("#swatches .sw").forEach(b => b.classList.remove("on"));
+    e.target.parentElement.classList.add("on");
+    previewLive({...S.values, accent_color: e.target.value.toLowerCase()});
+  });
   $("#theme-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setValue("theme", b.dataset.v); });
   $("#font").addEventListener("change", e => { const v = e.target.value; if (v && v.length < 32) setValue("font", v); });
   $("#font-size").addEventListener("input", e => { $("#font-size-out").textContent = e.target.value; setValue("font_size", +e.target.value); });
@@ -855,6 +883,14 @@ function bind() {
   $("#adv").addEventListener("toggle", renderAdvanced);
   $("#adv-theme").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { advTheme = b.dataset.v; renderAdvanced(); } });
   $("#adv-reset").addEventListener("click", () => { setValue("style", null); toast("進階外觀已恢復預設"); });
+  $("#adv").addEventListener("input", e => {
+    const t = e.target;
+    if (!t.dataset.color) return;
+    const c = t.value.toLowerCase(), chip = t.parentElement, none = chip.parentElement.querySelector("[data-none]");
+    chip.style.background = c; chip.classList.remove("none"); chip.previousElementSibling.textContent = c;
+    if (none) none.checked = false;
+    previewLive({...S.values, style: withStyle(t.dataset.color.split("."), c)});
+  });
   $("#adv").addEventListener("change", e => {
     const t = e.target, k = t.dataset.k;
     if (t.classList.contains("num")) { const v = Math.max(+t.min, Math.min(+t.max, Math.round(+t.value || 0))); setStyle([k], v); }
