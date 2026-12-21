@@ -193,7 +193,7 @@ def test_version_tag():
 
 # ---- Automatic questions ----
 
-from monkime.pime.askrate import AskPolicy, Question  # noqa: E402
+from monkime.pime.askrate import ANSWER_NAMES, AskPolicy, Question  # noqa: E402
 
 
 class Clock:
@@ -216,7 +216,7 @@ def test_ask_only_serious(tmp_path):
     assert pol.consider(Report(chars=1, keys=2, picks=1, far_picks=1, problems=[
         {"kind": "pick_far", "sig": "g4→視", "sample": {}}])) is None  # only candidates ranked too far back: not serious enough
     q = pol.consider(bad_report())
-    assert q is not None and q.kind == "retype_unknown" and "F1" in q.text and "ㄨˇ→ㄨㄛˇ" in q.text
+    assert q is not None and q.kind == "retype_unknown" and ANSWER_NAMES[0] in q.text and "ㄨˇ→ㄨㄛˇ" in q.text
     # many changes also count
     clock.t += 3600
     q = pol.consider(Report(chars=6, keys=20, picks=2, resizes=2))

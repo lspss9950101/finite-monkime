@@ -406,7 +406,7 @@ const SETUP = [
   {id: "words", title: "遇到沒見過的英文字，要記住嗎？", note: "記住以後，打中文時夾著這個字也認得。", opts: [
     ["自動記，也會問我", () => CHOICES.words.both(), "打過 3 次就記住；第二次打到時先問"],
     ["只自動記", () => CHOICES.words.auto(), "打過 3 次就記住，不會問"],
-    ["問過我才記", () => CHOICES.words.ask(), "第二次打到時問，按 F1 才記住"],
+    ["問過我才記", () => CHOICES.words.ask(), "第二次打到時問，答應才記住"],
     ["不要記", () => CHOICES.words.none(), "只認得詞庫裡和你自己加的字"]]},
   {id: "ctrl", title: "Ctrl＋逗號要做什麼？", note: "Ctrl＋句號、Ctrl＋[ 這些也一樣。", opts: [
     ["打出「，」", () => ({ctrl_punct: true}), "會蓋過程式自己的快捷鍵"],
@@ -1161,6 +1161,7 @@ function fillForm() {
   $("#ask-words").checked = v.ask_words;
   renderTypoSwitches(); renderDefaultMode(); renderChoices();
   renderSymbolCats();
+  if (S.answerKeys) document.querySelectorAll("[data-answer]").forEach(e => { e.textContent = S.answerKeys[e.dataset.answer]; });
   $("#mcp-enabled").checked = v.mcp_enabled;
   $("#mcp-read").checked = v.mcp_read;
   const ask = S.mcpPending || [];

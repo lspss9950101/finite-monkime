@@ -1,6 +1,7 @@
 """Foreground program name: the "program" layer of user learning (learning.UserModel.set_scope).
 
 PIME does not tell the backend which program is being typed in, so when composition starts we look up the executable that owns the foreground window (at typing time, the foreground window is the target program).
+On macOS the shell knows it and sends it with its requests (told): the bundle identifier in lowercase (com.apple.textedit), and the process.
 Only the executable name is taken (e.g. discord.exe), not the window title: titles can contain private content such as email subjects or the person you are talking to, and the user model is saved to disk.
 """
 
@@ -10,11 +11,18 @@ import os
 import sys
 
 _cache: dict[int, str] = {}
+_told: tuple[str, int] = ("", 0)
+
+
+def told(app: str, pid: int) -> None:
+    """The program being typed in, as the macOS shell says."""
+    global _told
+    _told = (app.lower(), pid)
 
 
 def foreground_window() -> int:
     if sys.platform != "win32":
-        return 0
+        return _told[1]
     import ctypes
 
     return ctypes.windll.user32.GetForegroundWindow() or 0
@@ -23,7 +31,7 @@ def foreground_window() -> int:
 def foreground_app() -> str:
     """Executable name (lowercase) of the foreground program; empty string if it cannot be read."""
     if sys.platform != "win32":
-        return ""
+        return _told[0]
     try:
         import ctypes
         from ctypes import wintypes
@@ -59,7 +67,7 @@ def foreground_app() -> str:
 def foreground_pid() -> int:
     """Process that owns the foreground window; 0 if unavailable."""
     if sys.platform != "win32":
-        return 0
+        return _told[1]
     try:
         import ctypes
         from ctypes import wintypes
@@ -74,8 +82,30 @@ def foreground_pid() -> int:
         return 0
 
 
+def _mac_process(pid: int) -> tuple[int, str] | None:
+    """(parent, executable name in lowercase), or None when there is no such process."""
+    import ctypes
+    import struct
+
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+    info = ctypes.create_string_buffer(64)  # struct proc_bsdshortinfo: pid, ppid, pgid, status, comm[16], ...
+    if libproc.proc_pidinfo(pid, 13, ctypes.c_uint64(0), info, 64) != 64:  # PROC_PIDT_SHORTBSDINFO
+        return None
+    parent, comm = struct.unpack_from("<4xI8x16s", info.raw)
+    path = ctypes.create_string_buffer(4096)
+    n = libproc.proc_pidpath(pid, path, len(path))
+    name = os.path.basename(path.raw[:n]) if n > 0 else comm.split(b"\0")[0]
+    return parent, name.decode("utf-8", "replace").lower()
+
+
 def process_chain(pid: int, limit: int = 16) -> list[tuple[int, str]]:
     """pid itself and its parent processes upward: [(pid, executable name in lowercase)]. Used when the MCP bridge registers, to find which terminal/editor the agent runs in."""
+    if sys.platform == "darwin":
+        chain: list[tuple[int, str]] = []
+        while pid > 0 and len(chain) < limit and (p := _mac_process(pid)) is not None:
+            chain.append((pid, p[1]))
+            pid = p[0]
+        return chain
     if sys.platform != "win32":
         return []
     try:
@@ -119,6 +149,9 @@ def process_chain(pid: int, limit: int = 16) -> list[tuple[int, str]]:
 
 def process_alive(pid: int, name: str = "") -> bool:
     """The process is still running. If name is given, it must also be the same executable (process IDs get reused)."""
+    if sys.platform == "darwin":
+        p = _mac_process(pid)
+        return p is not None and (not name or p[1] == name.lower())
     if sys.platform != "win32":
         return False
     try:

@@ -65,6 +65,10 @@ TERMINALS = frozenset({
     "windowsterminal.exe", "conhost.exe", "openconsole.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "mintty.exe", "alacritty.exe",
     "wezterm-gui.exe", "code.exe", "cursor.exe", "windsurf.exe", "putty.exe", "kitty.exe", "hyper.exe", "tabby.exe", "securecrt.exe",
     "mobaxterm.exe", "wsl.exe", "ssh.exe",
+    # macOS: bundle identifiers
+    "com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty",
+    "com.github.wez.wezterm", "dev.warp.warp-stable", "co.zeit.hyper", "org.tabby", "com.microsoft.vscode", "com.exafunction.windsurf",
+    "com.todesktop.230313mzl4w4u92",  # Cursor
 })
 log = logging.getLogger("monkime.pime")
 
@@ -74,6 +78,8 @@ TONE_MARKS = frozenset("ˉˊˇˋ˙")
 # Ctrl+key to enter punctuation (same as Microsoft Bopomofo): (virtual key code, whether Shift is held) -> punctuation
 VK_OEM_1, VK_OEM_COMMA, VK_OEM_PERIOD, VK_OEM_2 = 0xBA, 0xBC, 0xBE, 0xBF  # ; , . /
 ANSWER_KEYS = {0x70: "bad", 0x71: "ok", 0x72: "mute"}  # auto-question: F1 = very laggy, F2 = fine, F3 = do not ask about this kind again
+ON_MAC = sys.platform == "darwin"
+MAC_ANSWER_KEYS = {0x31: "bad", 0x32: "ok", 0x33: "mute"}  # with Option
 VK_OEM_4, VK_OEM_6, VK_OEM_7 = 0xDB, 0xDD, 0xDE  # [ ] '
 CTRL_PUNCT = {
     (VK_OEM_COMMA, False): "，", (VK_OEM_PERIOD, False): "。", (VK_OEM_2, False): "？",
@@ -405,12 +411,14 @@ class MonkimeService:
             return False
         self._ghost_cleared = False
         if self._answer_held is not None:
-            if ev.key_code == self._answer_held:  # auto-repeat of the answer key: the question is gone, but the key must not reach the program
+            if ev.key_code == self._answer_held and not ev.fresh:  # auto-repeat of the answer key: the question is gone, but the key must not reach the program
                 return True
             self._answer_held = None
         if self._ask is not None:
             if self._ask_key(ev) is not None:
                 return True
+            if ON_MAC and ev.key_code == VK_MENU and not self.composing:
+                return False  # may become Option+1: the question stays
             self.ask_done("ignored")  # another key was pressed (typing continues): counts as no answer; the key is handled as usual
         self._shift_tap = False
         if ev.key_code == self.cfg.pick_key:
@@ -1093,14 +1101,15 @@ class MonkimeService:
         self._message(question.text, duration=int(TIMEOUT))
 
     def _ask_key(self, ev: KeyEvent) -> str | None:
-        """F1 / F2 / F3 (without a modifier) are answers; after the time limit they do not count."""
+        """F1 / F2 / F3 (without a modifier; on a Mac also Option+1 / 2 / 3) are answers; after the time limit they do not count."""
         from .askrate import TIMEOUT
 
-        if ev.ctrl or ev.alt or ev.shift or ev.key_code not in ANSWER_KEYS:
+        answers = MAC_ANSWER_KEYS if ON_MAC and ev.alt else ANSWER_KEYS
+        if ev.ctrl or ev.shift or (ev.alt and not ON_MAC) or ev.key_code not in answers:
             return None
         if time.time() - self._ask.asked_at > TIMEOUT + 1:
             return None
-        return ANSWER_KEYS[ev.key_code]
+        return answers[ev.key_code]
 
     def ask_done(self, answer: str) -> None:
         q, self._ask = self._ask, None

@@ -120,7 +120,7 @@
 ## 安裝
 
 到 [Releases](https://github.com/lspss9950101/finite-monkime/releases) 下載最新的 `finite-monkime-setup-<版本>.exe` 執行，裝好後按 Win＋空白鍵切到「有限猴子輸入法」。
-需要的東西都在安裝檔裡。支援 Windows 10／11 x64（不支援 ARM64）。
+需要的東西都在安裝檔裡。支援 Windows 10／11 x64（不支援 ARM64）。Mac 見[下面](#macos)。
 
 安裝檔沒有數位簽章，Windows 可能會顯示「已保護您的電腦」：確認是從 Releases 頁下載的，再按「其他資訊」→「仍要執行」。
 
@@ -128,6 +128,14 @@
 - 有其他人登入這台電腦：更新會停掉他們的輸入法，要重新登入才恢復，安裝時會先問
 - 解除安裝不會刪除你的學習資料（`%APPDATA%\finite-monkime`）
 - 之後的新版本會自動下載，語言列「中／英」圖示按右鍵「安裝新版本」或設定視窗「更新與診斷」頁就能裝，學習資料會保留
+
+### macOS
+
+下載 `finite-monkime-<版本>-macos-arm64.pkg`。支援 Apple 晶片、macOS 14 以上，只裝在自己的帳號（`~/Library/Input Methods`）。
+
+- 安裝檔沒有 Apple 的簽章，第一次打開會被擋：確認是從 Releases 頁下載的，再到「系統設定 > 隱私權與安全性」最下面按「仍要打開」
+- 裝好後到「系統設定 > 鍵盤 > 輸入方式 > 編輯 > ＋ > 繁體中文」加入「有限猴子輸入法」；清單裡沒有就登出再登入
+- 移除：從輸入方式拿掉，再刪除 `~/Library/Input Methods/Monkime.app`。學習資料在 `~/Library/Application Support/finite-monkime`，不會跟著刪
 
 ## 原理
 
@@ -162,7 +170,7 @@ uv sync --extra ui --extra rerank                    # 建立環境（ui：設�
 uv run scripts/build_english.py                      # 產生英文詞頻表（不在版控內，見下方「資料來源」）
 uv run python -m monkime "au/6wu0 2k7"               # 轉換一串大千按鍵（不給參數進入互動模式）
 uv run python -m monkime.evaluate --errors --latency # 評測（加 --no-tone 測省略聲調）
-uv run pytest                                        # 單元測試
+uv run pytest                                        # 單元測試（-m frontend 只跑前端；-m backend 只跑後端，需要「資料來源」產生的檔案）
 uv run --with pillow python scripts/make_readme_images.py  # 重新產生 README 的圖片（見 docs/images）
 ```
 

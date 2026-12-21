@@ -111,6 +111,16 @@
 - 不做：下一詞預測的顯示（2026-12-16 決定，改成開始打了以後補完，見[待辦](roadmap.md)「決定不做」）、數字鍵盤在組字中的輸入
 
 
+## macOS 殼層（frontend/macos，開發中）
+- 架構：Monkime.app（Swift、InputMethodKit）-> Unix domain socket（engine.sock）-> 同一個後端。訊息與 PIME 相同（service.py），引擎沒有改
+- 殼層啟動後端（`--with-parent`），握著它的標準輸入；殼層結束，後端存檔後跟著結束。後端還沒好或斷線時按鍵直接交給程式，不等
+- 一個程式一條連線（一個 Session）。正在打字的程式由殼層附在每個請求裡（`app`＝bundle id、`pid`），winctx 照用
+- 按鍵：用位置換成 Windows 虛擬鍵碼，字元照 ABC 鍵盤。按住 Option 選字不用攔截鍵盤，InputMethodKit 會送修飾鍵；含 Command 的一律給程式，
+  按過 Command 或滑鼠的 Shift 不算單按
+- 游標旁詢問的回答鍵是 ⌥1／⌥2／⌥3（Windows 是 F1–F3）：Mac 的 F1–F3 預設是亮度和 Mission Control，輸入法收不到。改成標準功能鍵時 F1–F3 也能用
+- 組字區只有底線（目前分段粗線），補完用小視窗：淡色字在程式自己結束組字時可能留在文件裡，先不做
+- 還沒做：設定視窗的實測、終端機裡英數模式按 Tab 取代、簽章
+
 ## 本機服務與儲存
 順序：SQLite 儲存（完成，store.py）→ named pipe API（完成，pipe.py、pime/api.py）→ 設定視窗（完成）→ stdio MCP 橋接（完成，mcp.py）。
 MCP：專案用詞的正本是專案裡的 .monkime/（索引 index.md、每個分類一檔 terms/<分類>.txt、未分類 terms.txt；跟著 git 走，見 termfiles.py）；橋接程式在專案資料夾啟動，啟動時同步檔案給輸入法，
