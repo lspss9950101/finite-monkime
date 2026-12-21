@@ -75,13 +75,18 @@ async function flush() {
   if (r.error) toast("儲存失敗：" + r.error, true);
   else toast(r.online ? "已儲存，輸入法已套用" : "已儲存，輸入法下次啟動時套用");
 }
+function paintAccent(color) {  // this window's own theme color, and the monkey at top left (monkey.py)
+  const root = document.documentElement.style;
+  root.setProperty("--accent", color);
+  for (const [k, c] of Object.entries(S.style.monkey || {})) root.setProperty("--monkey-" + k, c);
+}
 let styleSeq = 0, liveNext = null, liveBusy = false;
 async function refreshStyle() {
   const seq = ++styleSeq; liveNext = null;
   const style = await api.preview_style(S.values);
   if (seq !== styleSeq) return;  // a newer change is already on its way
   S.style = style;
-  document.documentElement.style.setProperty("--accent", S.values.accent_color);
+  paintAccent(S.values.accent_color);
   renderPreview(); renderLookControls();
 }
 // While a color picker is open: redraw the preview only. Nothing is saved until the picker closes ("change"), and the controls
@@ -96,7 +101,7 @@ async function previewLive(values) {
       const style = await api.preview_style(v);
       if (seq !== styleSeq) continue;  // saved meanwhile: refreshStyle draws the final color
       S.style = style;
-      document.documentElement.style.setProperty("--accent", v.accent_color);
+      paintAccent(v.accent_color);
       renderPreview();
     }
   } finally { liveBusy = false; }

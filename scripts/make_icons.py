@@ -21,14 +21,16 @@ import tempfile
 import zlib
 from pathlib import Path
 
+from monkime.pime.monkey import SHADES
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "frontend" / "pime" / "monkime"
 UI = ROOT / "src" / "monkime" / "pime" / "ui"  # settings window: logo.svg at top left, window icon icon.ico
 SIZES = (16, 20, 24, 32, 40, 48, 64)
 BIG = 256  # only put into icon.ico, saved as PNG
 
-G, GD, GL, INK = "#279165", "#1d7550", "#e3f4ea", "#123a2a"  # theme green, dark green, light green, eyes
-HAT, HAT_HI = "#183f2e", "#225a41"
+G, GD, GL, INK = (SHADES[k] for k in ("face", "ear", "light", "ink"))  # theme green, dark green, light green, eyes
+HAT, HAT_HI = SHADES["hat"], SHADES["hat-hi"]
 GOLD, GOLD_D = "#d2b35c", "#a8873a"
 ENG_INK = {"light": "#1f1f1f", "dark": "#f3f3f3"}  # by taskbar brightness
 
