@@ -17,6 +17,7 @@ from monkime.learning import UserModel
 from monkime.pime import winctx
 from monkime.pime.keys import VK_RETURN
 from monkime.pime.server import Server, Shared, SocketServer, Starter
+from monkime.pime.service import MonkimeService
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Unix domain sockets")
 
@@ -112,6 +113,54 @@ def test_the_shell_says_which_program_is_typed_in(backend, monkeypatch):
         assert not svc.english  # each program has its own mode
         ask(s, "onActivate", app="com.apple.TextEdit", pid=42)
         assert svc.english
+
+
+def test_programs_typing_at_once_keep_their_own_identity(backend, monkeypatch):
+    """Which program is typed in is one value for the whole backend: it must stay the client's own until its request is done (shared.lock)."""
+    monkeypatch.setattr(winctx, "_told", ("", 0))
+    server, path = backend
+    seen: list[tuple[str, str]] = []
+    handle = MonkimeService.handle
+
+    def slow(self, msg):
+        before = winctx.foreground_app()
+        time.sleep(0.002)  # lets the other connections in, if anything does
+        reply = handle(self, msg)
+        seen.extend([(msg["app"], before), (msg["app"], winctx.foreground_app())])
+        return reply
+
+    monkeypatch.setattr(MonkimeService, "handle", slow)
+
+    def client(n: int) -> None:
+        with connect(path) as s:
+            ask(s, "init", app=f"app{n}", pid=n)
+            for _ in range(20):
+                ask(s, "onActivate", app=f"app{n}", pid=n)
+
+    threads = [threading.Thread(target=client, args=(n,)) for n in range(1, 5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(20)
+    assert len(seen) == 4 * 20 * 2 and all(app == got for app, got in seen)
+
+
+def test_a_client_that_waited_for_the_engine_gets_its_own_mode(engine, monkeypatch):
+    """The activation made up for it (adopt) is for its own program, not for the one that asked last."""
+    monkeypatch.setattr(winctx, "_told", ("", 0))
+    server = Server(Shared(engine, UserModel(), None))
+    server.modes.set("com.apple.terminal", True)
+    loaded = threading.Event()
+    monkeypatch.setattr(Starter, "HOLD", 0.0)
+    starter = Starter(lambda: (loaded.wait(10), server)[1])
+    notes, terminal = {"app": "com.apple.Notes", "pid": 1}, {"app": "com.apple.Terminal", "pid": 2}
+    for name, program in (("notes", notes), ("terminal", terminal)):
+        starter.handle_msg(name, {"method": "init", **program})
+    loaded.set()
+    assert starter._ready.wait(10)
+    starter.handle_msg("terminal", {"method": "onKeyUp", "keyCode": 0, **terminal})
+    starter.handle_msg("notes", {"method": "onKeyUp", "keyCode": 0, **notes})
+    assert server.clients["terminal"].english and not server.clients["notes"].english
 
 
 def test_a_second_backend_does_not_take_the_socket(backend):

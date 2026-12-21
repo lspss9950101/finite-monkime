@@ -24,6 +24,7 @@ Swift ＋ InputMethodKit。只負責按鍵、組字區和視窗；轉換都在�
 | `Sources/Typing.swift` | 一個程式的打字：按鍵 -> 後端 -> 顯示 |
 | `Sources/Keys.swift` | Mac 按鍵 -> 後端用的虛擬鍵碼 |
 | `Sources/Connection.swift` | 啟動後端、socket |
+| `Sources/AfterUnlock.swift` | 解鎖螢幕後切回這個輸入法（macOS 會停在鎖定畫面用的 ABC） |
 | `Sources/Windows.swift` | 候選、提示、訊息視窗 |
 | `Tests/main.swift` | 用假的程式和真的後端打字（`uv run pytest tests/test_macos_shell.py`） |
 

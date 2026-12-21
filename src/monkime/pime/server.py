@@ -19,6 +19,7 @@ Local API (for the settings window and the MCP bridge): named pipe on Windows, U
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import os
@@ -140,9 +141,8 @@ class Shared:
         # no typing until loading finishes: the language model and the reranking model (Rust, onnxruntime; these release the GIL) load in parallel with the dictionary
         with ThreadPoolExecutor(2) as pool:
             lm_job, rr_job = pool.submit(load_lm), pool.submit(load_reranker)
-            d = Dictionary.load()
-            lm, reranker = lm_job.result(), rr_job.result()
-        engine = Engine(d, EnglishLexicon.load(), lm=lm, reranker=reranker)
+            engine = Engine(Dictionary.load(), EnglishLexicon.load())
+            engine.lm, engine.reranker = lm, reranker = lm_job.result(), rr_job.result()
         store, user = (None, UserModel()) if db_path is None else open_user_model(db_path, legacy_json)
         log.info(
             "engine loaded in %.1f s (general language model: %s, reranking: %s)",
@@ -465,13 +465,18 @@ class Server:
             f"前景視窗={winctx.foreground_window():#x}，打字的視窗={self.focus_hwnd:#x}"
         )
 
+    def note_program(self, msg: dict) -> None:
+        """The macOS shell says with every request which program is being typed in. One value for all clients is enough: a request is
+        handled from here to its reply under shared.lock (Starter.handle_msg)."""
+        if isinstance(msg.get("app"), str):
+            winctx.told(msg["app"], int(msg.get("pid") or 0))
+
     def handle_msg(self, client_id: str, msg: dict) -> dict:
         """Core request handling, independent of how the message arrived: the stdin/stdout line protocol (Windows,
         PIMELauncher) and SocketServer's Unix domain socket (macOS) both parse their own framing and call this."""
         method = msg.get("method")
         try:
-            if isinstance(msg.get("app"), str):  # the macOS shell says which program is being typed in
-                winctx.told(msg["app"], int(msg.get("pid") or 0))
+            self.note_program(msg)
             if msg.get("ghostNote"):  # finite-monkime DLL: what went wrong drawing the completion after the caret (diagnostics)
                 log.info("Ghost, client %s (%s): %s", client_id, winctx.foreground_app(), str(msg.pop("ghostNote"))[:600])
             if method == "close":
@@ -585,6 +590,7 @@ class Starter:
         with server.shared.lock:
             if client_id in self._waiting:
                 self._waiting.discard(client_id)
+                server.note_program(msg)  # adopt activates the client: for its own program
                 server.adopt(client_id)
             return server.handle_msg(client_id, msg)
 
@@ -732,6 +738,16 @@ def main() -> None:
     icon_dir = os.path.abspath(os.path.join("input_methods", "monkime"))  # the working directory is PIME\monkime (Windows only)
 
     def build() -> Server:
+        # Loading makes millions of objects that all stay: collecting garbage in between took a fifth of the time. They are not looked at
+        # later either (freeze): a full collection, now and then while typing, took 0.4 s
+        gc.disable()
+        try:
+            return build_server()
+        finally:
+            gc.freeze()
+            gc.enable()
+
+    def build_server() -> Server:
         shared = Shared.load(data_dir() / "user_model.sqlite", legacy_json=data_dir() / "user_model.json")
         from ..symbols import SymbolTable
 

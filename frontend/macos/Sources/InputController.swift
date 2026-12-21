@@ -79,7 +79,10 @@ final class InputController: IMKInputController {
         typing(for: client).activate(IMKClient(client))
     }
 
-    override func deactivateServer(_ sender: Any!) { typing?.deactivate() }
+    override func deactivateServer(_ sender: Any!) {
+        AfterUnlock.shared.lastUsed = Date()
+        typing?.deactivate()
+    }
 
     override func commitComposition(_ sender: Any!) { typing?.end() }
 

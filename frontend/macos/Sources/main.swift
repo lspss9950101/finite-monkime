@@ -10,5 +10,6 @@ let server = IMKServer(name: Bundle.main.infoDictionary?["InputMethodConnectionN
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
     if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { InputController.forget(app) }
 }
+AfterUnlock.shared.watch()
 Backend.shared.start()
 NSApplication.shared.run()
