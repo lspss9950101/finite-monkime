@@ -29,3 +29,8 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+strict_markers = true
+markers = [
+    "frontend: frontend, protocol and local API; passes without the generated word lists (set in tests/conftest.py)",
+    "backend: engine; needs the generated word lists, data/generated.sha256 (set in tests/conftest.py)",
+]

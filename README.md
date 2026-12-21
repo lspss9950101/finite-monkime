@@ -162,7 +162,7 @@ uv sync --extra ui --extra rerank                    # 建立環境（ui：設�
 uv run scripts/build_english.py                      # 產生英文詞頻表（不在版控內，見下方「資料來源」）
 uv run python -m monkime "au/6wu0 2k7"               # 轉換一串大千按鍵（不給參數進入互動模式）
 uv run python -m monkime.evaluate --errors --latency # 評測（加 --no-tone 測省略聲調）
-uv run pytest                                        # 單元測試
+uv run pytest                                        # 單元測試（-m frontend 只跑前端；-m backend 只跑後端，需要「資料來源」產生的檔案）
 uv run --with pillow python scripts/make_readme_images.py  # 重新產生 README 的圖片（見 docs/images）
 ```
 
