@@ -970,7 +970,7 @@ index f76ff73..9d24cc0 100644
  			::DestroyMenu(popupMenu);
  			return S_OK;
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
-index 4ac7637..f14c7b8 100644
+index 4ac7637..c786bfd 100644
 --- a/PIMETextService/PIMETextService.cpp
 +++ b/PIMETextService/PIMETextService.cpp
 @@ -17,9 +17,14 @@
@@ -1325,7 +1325,7 @@ index 4ac7637..f14c7b8 100644
          }
      }
  }
-@@ -327,6 +574,368 @@ void TextService::hideCandidates() {
+@@ -327,6 +574,372 @@ void TextService::hideCandidates() {
  	showingCandidates_ = false;
  }
  
@@ -1469,7 +1469,11 @@ index 4ac7637..f14c7b8 100644
 +		return;
 +	Ime::ComPtr<TextService> self(this);
 +	auto session = Ime::ComPtr<Ime::EditSession>::make(context,
-+		[self, text](Ime::EditSession* session, TfEditCookie cookie) {
++		[self, text, seq = ghostSeq_](Ime::EditSession* session, TfEditCookie cookie) {
++			if (self->keySeq_ != seq) {  // TSF may run this later, after another key: drawn now, it would be on the next line after Enter
++				self->noteGhost("en: too late, another key came first, len=" + std::to_string(text.size()));
++				return;
++			}
 +			if (self->isComposing() && !self->englishGhost_) {
 +				self->noteGhost("en: skipped, the backend is composing");
 +				return;  // a composition of the backend's (it shows its own ghost)
@@ -1694,7 +1698,7 @@ index 4ac7637..f14c7b8 100644
  // message window
  void TextService::showMessage(Ime::EditSession* session, std::wstring message, int duration) {
  	// remove previous message if there's any
-@@ -336,15 +945,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+@@ -336,15 +949,11 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
  	messageWindow_->setFont(createFont(), /*ownFont=*/true);
  	messageWindow_->setText(message);
  	
@@ -1715,7 +1719,7 @@ index 4ac7637..f14c7b8 100644
  	messageWindow_->show();
  
  	messageTimerId_ = ::SetTimer(messageWindow_->hwnd(), 1, duration * 1000, (TIMERPROC)TextService::onMessageTimeout);
-@@ -355,8 +960,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
+@@ -355,8 +964,7 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
          RECT textRect;
          // get the position of composition area from TSF
          if (selectionRect(session, &textRect)) {
