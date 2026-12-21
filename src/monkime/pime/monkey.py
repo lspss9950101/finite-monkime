@@ -11,6 +11,7 @@ import re
 GREEN = "#279165"  # the face; also the default theme color
 SHADES = {"face": GREEN, "ear": "#1d7550", "light": "#e3f4ea", "ink": "#123a2a", "hat": "#183f2e", "hat-hi": "#225a41"}
 FACE_L = (0.50, 0.74)  # the face stays between the cap and eyes (dark) and the light parts, whatever color is picked
+BADGE_L = (0.42, 0.64)  # the taskbar's 「中」: white on the color, on a dark or light taskbar
 CHROMA_MAX = 1.6  # the other shades follow the face's vividness only this far
 
 
@@ -55,6 +56,14 @@ def palette(accent: str) -> dict[str, str]:
                 lightness += l1 - l0
             out[name] = _to_hex(lightness, chroma * min(CHROMA_MAX, c1 / c0), hue + h1 - h0)
     return out
+
+
+def badge(accent: str) -> str:
+    """The background of the taskbar's 「中」 for a theme color."""
+    lightness, chroma, hue = _to_oklch(accent)
+    if BADGE_L[0] <= lightness <= BADGE_L[1]:
+        return accent.lower()
+    return _to_hex(min(BADGE_L[1], max(BADGE_L[0], lightness)), chroma, hue)
 
 
 def themed_svg(svg: str) -> str:

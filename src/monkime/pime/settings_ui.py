@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from .. import crashlog, pipe
-from . import monkey
+from . import icons, monkey
 from .askrate import ANSWER_NAMES
 from .modes import ModeMemory
 from ..symbols import CATEGORIES
@@ -260,9 +260,14 @@ class JsApi:
     def set_settings(self, values: dict) -> dict:
         try:
             self._backend.set_settings(values)
+            if "accent_color" in values and self._window is not None:
+                window_icon(self._window, self._accent())
             return {"ok": True, "online": self._backend.online}
         except Exception as e:
             return self._err(e)
+
+    def _accent(self) -> str:
+        return self._backend.get_settings()[0]["accent_color"]
 
     def set_mode(self, app: str, mode: str | None) -> dict:
         try:
@@ -516,25 +521,29 @@ def bring_to_front(hwnd: int) -> None:
         user32.SetForegroundWindow(hwnd)
 
 
-def window_icon(window) -> None:
-    """The taskbar and Alt+Tab use the monkey icon (otherwise it would be Python's)."""
+def window_icon(window, accent: str) -> None:
+    """The taskbar and Alt+Tab use the monkey icon (otherwise it would be Python's), in the theme color."""
     if sys.platform != "win32":
         return
     try:
-        from System import Action
+        from System import Action, Array, Byte
         from System.Drawing import Icon
+        from System.IO import MemoryStream
 
-        icon = UI_DIR / "icon.ico"
-        if icon.exists():
+        file = UI_DIR / "icon.ico"
+        if file.exists():
+            data = file.read_bytes()
+            if accent.lower() != monkey.GREEN:
+                data = icons.monkey_icon(data, accent)
             form = window.native
-            form.BeginInvoke(Action(lambda: setattr(form, "Icon", Icon(str(icon)))))
+            form.BeginInvoke(Action(lambda: setattr(form, "Icon", Icon(MemoryStream(Array[Byte](data))))))
     except Exception:
         log.exception("Settings window icon failed")
 
 
-def on_shown(window) -> None:
+def on_shown(window, accent: str) -> None:
     round_corners(window)
-    window_icon(window)
+    window_icon(window, accent)
     if sys.platform == "win32":
         try:
             bring_to_front(int(window.native.Handle.ToInt64()))
@@ -624,7 +633,7 @@ def main(argv: list[str] | None = None) -> None:
         background_color="#1b1d1c" if dark else "#ffffff", frameless=True, easy_drag=False, shadow=True,
     )
     api._window = window
-    window.events.shown += lambda: on_shown(window)
+    window.events.shown += lambda: on_shown(window, api._accent())
     webview.start(debug=args.debug)
     if api.reopen_page is not None:  # closed itself after the input method restarted: the backend opens the new one (one it trusts)
         for page in dict.fromkeys([api.reopen_page, ""]):  # a version before 0.2.4 knows only the Chinese page names: then the first page

@@ -31,7 +31,7 @@ from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..completion import zh_segments
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render, text_lang
-from . import phrases
+from . import icons, phrases
 from .modes import ModeMemory
 from .settings import Settings
 from .spellhint import once_only
@@ -165,6 +165,7 @@ class MonkimeService:
         self._shift_tap = False
         self._just_committed = False
         self._window = ""  # current use of the candidate window: "" closed, "reading" raw input, "cands" picking
+        self._icon_version = self.cfg.version  # settings version the taskbar icon was last sent for (「中」 is in the theme color)
         self._ui_version = -1  # appearance settings version already sent to PIME (resent when the settings file changes)
         self._reading = ""  # raw input shown in the candidate window
         self._reply: dict = {}
@@ -261,6 +262,11 @@ class MonkimeService:
             success = False
         reply = self._reply
         self._reply = {}
+        if self.icon_dir and self._icon_version != self.cfg.version:
+            # with whatever is answered first: PIME takes the icon from every reply, also of keys left to the program (filterKeyDown)
+            if "addButton" not in reply:
+                reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
+            self._icon_version = self.cfg.version
         if self._hide_pending and (method in ("onKeyDown", "onKeyUp") or method == "filterKeyDown" and not ret and self.custom_dll):
             # the question has ended: its message must be closed. A key taken: with the reply to onKeyDown, which comes next. A key left to the
             # program (Enter sending a chat message) may be the last one: at once; only the official DLL needs a later reply for it.
@@ -1161,7 +1167,7 @@ class MonkimeService:
 
     def _mode_icon(self) -> str:
         if not self.english:
-            return os.path.join(self.icon_dir, "chi.ico")
+            return icons.mode_icon(os.path.join(self.icon_dir, "chi.ico"), self.cfg.accent_color)
         # English is an open box: the text color must be the reverse of the taskbar (it is resent on every focus change, so it catches up quickly after a theme change)
         return os.path.join(self.icon_dir, "eng-light.ico" if taskbar_is_light() else "eng-dark.ico")
 

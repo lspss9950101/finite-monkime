@@ -539,6 +539,23 @@ def test_mode_icon_follows_taskbar(engine, monkeypatch, tmp_path):
     assert s._mode_icon().endswith("eng-dark.ico")
 
 
+def test_new_theme_color_reaches_the_icon_with_the_first_reply(engine, monkeypatch, tmp_path):
+    """Also when the key goes to the program (English mode): not only once something is composed or Shift is pressed."""
+    import monkime.pime.service as service
+
+    monkeypatch.setattr(service.icons, "mode_icon", lambda shipped, accent: f"chi-{accent}.ico")
+    s = MonkimeService(Session(engine, UserModel()), icon_dir=str(tmp_path))
+    assert "changeButton" not in s.handle({"method": "onCompartmentChanged"})
+    s.cfg.accent_color = "#db1f70"
+    s.cfg.version += 1
+    r = s.handle({"method": "filterKeyUp", "keyCode": VK_LEFT})
+    assert not r["return"] and r["changeButton"] == [{"id": "windows-mode-icon", "icon": "chi-#db1f70.ico"}]
+    assert "changeButton" not in s.handle({"method": "filterKeyUp", "keyCode": VK_LEFT})  # once
+    s.cfg.version += 1
+    r = s.handle({"method": "onActivate"})
+    assert "addButton" in r and "changeButton" not in r
+
+
 def test_two_windows_composing_at_the_same_time(engine):
     """A composes, B types in another program, A goes on: what A commits counts for A's program."""
     user, front = UserModel(), ["a.exe"]
