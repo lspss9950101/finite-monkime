@@ -27,6 +27,27 @@ def test_version_order():
     assert parse_version("nightly") is None
 
 
+@pytest.fixture(autouse=True)
+def windows(monkeypatch):
+    """The releases here have the Windows installer, whatever system runs the tests."""
+    monkeypatch.setattr(up, "ASSET", ".exe")
+    monkeypatch.setattr(up, "ON_MAC", False)
+
+
+def test_a_mac_takes_the_pkg_and_opens_it(tmp_path, monkeypatch):
+    rel = release("v0.2.0")
+    assert pick([rel], "0.1.0").asset.endswith(".exe")
+    monkeypatch.setattr(up, "ASSET", "-macos-arm64.pkg")
+    monkeypatch.setattr(up, "ON_MAC", True)
+    assert pick([rel], "0.1.0") is None  # no installer for a Mac in this release
+    rel["assets"].append({"name": "finite-monkime-0.2.0-macos-arm64.pkg", "size": 1, "digest": DIGEST, "browser_download_url": "https://example/pkg"})
+    assert pick([rel], "0.1.0").asset == "finite-monkime-0.2.0-macos-arm64.pkg"
+    started = []
+    monkeypatch.setattr(up.subprocess, "run", lambda cmd, **kw: started.append(cmd))
+    up._start_installer(tmp_path / "x.pkg")
+    assert started == [["open", str(tmp_path / "x.pkg")]]
+
+
 def test_pick_channels():
     rels = [release("v0.1.0-alpha", pre=True), release("v0.1.0"), release("v0.2.0-beta", pre=True), release("v0.3.0", draft=True)]
     # a pre-release installed: pre-releases count

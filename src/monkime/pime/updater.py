@@ -12,6 +12,7 @@
   restart. Not as a child of this process: PIMELauncher keeps itself and its backends in a job object that kills everything in it when
   it closes, and the installer stops PIMELauncher, so a child of the backend would be killed halfway (the launcher never came back).
   Its log goes to updates\\install.log.
+- On macOS the asset is the .pkg, opened with the Installer (it asks the user itself and restarts the input method when done).
 - Running from a git checkout (development) does not check by itself.
 """
 
@@ -39,6 +40,8 @@ CHECK_EVERY = 24 * 3600  # seconds between automatic checks
 FIRST_DELAY = 90  # after the backend starts (it is busy loading)
 TIMEOUT = 20
 CHANNELS = ("auto", "stable", "prerelease")
+ON_MAC = sys.platform == "darwin"
+ASSET = "-macos-arm64.pkg" if ON_MAC else ".exe"  # the end of the installer's file name; every version of the Windows one is an .exe
 INSTALLER_ARGS = "/SILENT /SP- /NORESTART"
 
 _VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
@@ -72,7 +75,7 @@ class Release:
 
 
 def pick(releases: list[dict], current: str, channel: str = "auto", skipped: str = "") -> Release | None:
-    """The newest release newer than current that has an installer (.exe), from the GitHub API's release list."""
+    """The newest release newer than current that has an installer for this system (ASSET), from the GitHub API's release list."""
     now = parse_version(current)
     if now is None:
         return None
@@ -85,7 +88,7 @@ def pick(releases: list[dict], current: str, channel: str = "auto", skipped: str
         key = parse_version(version)
         if key is None or key <= now or version == skipped or (is_prerelease(version) and not pre):
             continue
-        exe = next((a for a in r.get("assets", []) if str(a.get("name", "")).lower().endswith(".exe")), None)
+        exe = next((a for a in r.get("assets", []) if str(a.get("name", "")).lower().endswith(ASSET)), None)
         if exe is None:
             continue
         digest = str(exe.get("digest") or "")
@@ -118,6 +121,9 @@ def installer_command(path: Path) -> str:
 def _start_installer(path: Path) -> None:
     """Handed to File Explorer, which runs it: outside PIMELauncher's job object (see the module docstring), so it outlives the backend
     and the launcher it stops. File Explorer passes no arguments to a program, so it runs a batch file that starts the installer."""
+    if ON_MAC:
+        subprocess.run(["open", str(path)], check=True)
+        return
     cmd = path.parent / "install.cmd"
     text = installer_command(path)
     try:  # cmd.exe reads a batch file in the console (OEM) code page; a user name it cannot hold: switch to UTF-8 first
@@ -251,7 +257,7 @@ class Updater:
             log.warning("Downloaded installer %s does not match its digest; deleted", rel.asset)
             return
         part.replace(dest)
-        for old in self.folder.glob("*.exe"):  # earlier downloads
+        for old in self.folder.glob(f"*{ASSET}"):  # earlier downloads
             if old != dest:
                 old.unlink(missing_ok=True)
         self.state["file"] = str(dest)

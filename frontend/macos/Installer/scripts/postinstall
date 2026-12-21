@@ -1,0 +1,5 @@
+#!/bin/sh
+# $2: where the app was put. The running one saves and leaves; macOS starts the new one at the next key
+pkill -x -U "$(id -u)" Monkime
+"$2/Monkime.app/Contents/MacOS/Monkime" --register
+exit 0

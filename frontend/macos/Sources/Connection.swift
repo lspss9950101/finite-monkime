@@ -15,11 +15,14 @@ final class Backend {
     func start() {
         lock.lock()
         defer { lock.unlock() }
-        guard let program = Self.command.first, process?.isRunning != true, Date().timeIntervalSince(started) > 3 else { return }
+        guard var program = Self.command.first, process?.isRunning != true, Date().timeIntervalSince(started) > 3 else { return }
         started = Date()
+        if !program.hasPrefix("/") { program = (Bundle.main.resourcePath ?? "") + "/" + program }  // the installed app brings its own Python
         let p = Process()
         p.executableURL = URL(fileURLWithPath: program)
         p.arguments = Array(Self.command.dropFirst()) + ["--with-parent"]
+        // nothing is written into the app, and nothing outside it is loaded
+        p.environment = ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"]) { _, new in new }
         p.standardInput = Pipe()  // stays open as long as this process lives
         p.standardOutput = FileHandle.nullDevice
         p.standardError = Self.errorLog() ?? FileHandle.nullDevice

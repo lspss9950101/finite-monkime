@@ -12,6 +12,12 @@ Swift ＋ InputMethodKit。只負責按鍵、組字區和視窗；轉換都在�
 需要 Command Line Tools（`xcode-select --install`）。第一次安裝後，到「系統設定 > 鍵盤 > 輸入方式 > 編輯 > ＋ > 繁體中文」加入
 「有限猴子輸入法」；清單裡沒有就登出再登入。repo 放在「文件」資料夾時，macOS 會問要不要讓它讀那個資料夾，要允許（引擎從 repo 執行）。
 
+發 release 用的安裝檔（自帶 Python、程式和資料，不需要這個 repo）：
+
+    uv run python scripts/build_macos.py --package
+
+產生 `build/macos/finite-monkime-<版本>-macos-arm64.pkg`，和 Windows 的安裝檔一起放上 GitHub Release（檔名結尾要是 `-macos-arm64.pkg`，自動更新靠它找）。
+
 | 檔案 | 內容 |
 |---|---|
 | `Sources/InputController.swift` | InputMethodKit 的部分：文字欄位、選單 |
