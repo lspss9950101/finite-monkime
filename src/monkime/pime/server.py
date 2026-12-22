@@ -228,8 +228,6 @@ class Server:
         self.custom_dll = True  # main() replaces it with the actual detection result (dll.custom_dll)
         self.agents = AgentRegistry()  # which windows have an agent (MCP registration); main() replaces it with one that saves
         self.updater = None  # updater.Updater (main() makes it; none in tests unless set)
-        self._announced = ""  # the new version already told about (announce_update)
-        self._announce_lock = threading.Lock()
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
@@ -250,35 +248,33 @@ class Server:
         svc.open_settings = self.open_settings
         svc.window_lookup = winctx.foreground_window
         svc.practicing = lambda: self.practice_pid != 0 and winctx.foreground_pid() == self.practice_pid
-        svc.update_ready = self.update_ready
-        svc.install_update = self.install_update
-        if sys.platform == "darwin":  # Windows puts a dot on the 中/英 icon instead
-            svc.announce_update = self.announce_update
+        svc.update_available = self.update_available
+        svc.install_update = self.install_from_menu
         return svc
 
     # ---- Updates (updater.py) ----
 
-    def update_ready(self) -> str:
-        """Version of a downloaded, verified newer release, or ""."""
-        rel = self.updater.ready() if self.updater is not None and self.settings.check_updates else None
+    def update_available(self) -> str:
+        """Version of a newer release that can be installed, or ""."""
+        rel = self.updater.available() if self.updater is not None and self.settings.check_updates else None
         return rel.version if rel else ""
 
-    def announce_update(self) -> str:
-        """A downloaded new version to tell about, once for all programs (Mac), or ""."""
-        version = self.update_ready()
-        with self._announce_lock:
-            if not version or version == self._announced:
-                return ""
-            self._announced = version
-        return version
-
     def install_update(self) -> str:
-        """Start the installer (it stops this backend); "" or why not."""
+        """Download the new version and start its installer (it stops this backend), in the background; "" or why not."""
         if self.updater is None:
             return "沒有更新功能"
-        with self.shared.lock:
-            self.shared.maybe_save(force=True)  # the installer asks the backend to save too; this way nothing depends on it
-        return self.updater.install()
+
+        def save() -> None:
+            with self.shared.lock:
+                self.shared.maybe_save(force=True)  # the installer asks the backend to save too; this way nothing depends on it
+
+        return self.updater.install(before=save)
+
+    def install_from_menu(self) -> str:
+        """The settings window shows how far the download is."""
+        err = self.install_update()
+        self.open_settings("update")
+        return err
 
     # ---- Settings window and permissions ----
 
@@ -359,7 +355,7 @@ class Server:
         if self.updater is not None:
             self.updater.channel = s.update_channel
         if self.icon_dir and sys.platform == "win32":
-            chi = "chi-new.ico" if self.update_ready() else "chi.ico"  # with the "new version" dot (MonkimeService._check_badge)
+            chi = "chi-new.ico" if self.update_available() else "chi.ico"  # with the "new version" dot (MonkimeService._check_badge)
             icons.publish(os.path.join(self.icon_dir, chi), s.accent_color)  # the taskbar's 「中」 follows it at once
         if s.online_weights and online.engine is not engine:
             online.attach(engine)
@@ -375,7 +371,8 @@ class Server:
         elif svc is not None and rep.committed and self.updater is not None and self.settings.check_updates:
             rel = self.updater.announce()  # once per version, right after a commit (not in the middle of typing)
             if rel is not None:
-                svc._message(f"有新版本 {rel.version}，已下載好。語言列「中／英」圖示按右鍵可以安裝", 6)
+                where = "可以在輸入法選單裡安裝" if sys.platform == "darwin" else "語言列「中／英」圖示按右鍵可以安裝"
+                svc._message(f"有新版本 {rel.version}，{where}", 6)
         if not self.settings.typing_log_on:
             if svc is not None and rep.committed and self.settings.typing_log and not self.settings.typing_log_asked:
                 self._ask_consent(svc)

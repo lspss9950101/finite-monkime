@@ -1,13 +1,15 @@
-"""Checking for new releases on GitHub, downloading the installer and starting it (setting check_updates, on by default).
+"""Checking for new releases on GitHub (setting check_updates, on by default); downloading and starting the installer when the user says so.
 
 - What is sent: one request for the release list (api.github.com, no account), with the User-Agent finite-monkime/<version>.
   Nothing about the user; GitHub sees the IP address. At most once a day (and when asked in the settings window).
 - Which releases count: a newer version than this one (semver: 0.1.0-alpha < 0.1.0 < 0.2.0-alpha). Pre-releases are included when
   this version is one, or when the setting update_channel says so ("auto" / "stable" / "prerelease"). Drafts never; a version the user
   skipped neither.
-- A newer one is downloaded in the background (data folder\\updates) and checked against the SHA-256 GitHub gives for the file
-  (asset digest): a file that does not match, or one without a digest, is deleted and never started.
-- Installing is the user's choice (the language bar menu or the settings window): the installer is started by File Explorer, with
+- Checking downloads nothing: a newer one is only offered (the language bar menu, the settings window). When the user chooses to install,
+  its installer is downloaded in the background (data folder\\updates; status() has the progress), checked against the SHA-256 GitHub
+  gives for the file (asset digest) and started. A file that does not match is deleted and never started; a release without a digest is
+  not offered. A verified file is kept, so installing again (administrator rights refused) does not download it again.
+- The installer is started by File Explorer, with
   /SILENT: it asks for administrator rights, saves what was learned, replaces the files and starts the new version; nothing needs a
   restart. Not as a child of this process: PIMELauncher keeps itself and its backends in a job object that kills everything in it when
   it closes, and the installer stops PIMELauncher, so a child of the backend would be killed halfway (the launcher never came back).
@@ -71,7 +73,7 @@ class Release:
     asset: str  # file name of the installer
     url: str  # where to download it
     size: int
-    sha256: str  # "" when GitHub gave no digest (then it is never installed)
+    sha256: str  # "" when GitHub gave no digest (then it is never offered)
 
 
 def pick(releases: list[dict], current: str, channel: str = "auto", skipped: str = "") -> Release | None:
@@ -105,11 +107,15 @@ def _fetch_json(url: str, version: str) -> list[dict]:
         return json.loads(r.read().decode("utf-8"))
 
 
-def _download(url: str, dest: Path, version: str) -> None:
+def _download(url: str, dest: Path, version: str, progress: Callable[[int], None]) -> None:
+    """progress is told the bytes so far."""
     req = urllib.request.Request(url, headers={"User-Agent": f"finite-monkime/{version}"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r, dest.open("wb") as f:
+        done = 0
         while chunk := r.read(1 << 16):
             f.write(chunk)
+            done += len(chunk)
+            progress(done)
 
 
 def installer_command(path: Path) -> str:
@@ -143,18 +149,20 @@ class Updater:
     and which versions were already announced."""
 
     def __init__(self, current: str, folder: Path, fetch: Callable[[str], list[dict]] | None = None,
-                 download: Callable[[str, Path], None] | None = None, launch: Callable[[Path], None] | None = None,
+                 download: Callable[[str, Path, Callable[[int], None]], None] | None = None, launch: Callable[[Path], None] | None = None,
                  clock: Callable[[], float] = time.time):
         self.current = current
         self.folder = folder
         self._fetch = fetch or (lambda url: _fetch_json(url, current))
-        self._download = download or (lambda url, dest: _download(url, dest, current))
+        self._download = download or (lambda url, dest, progress: _download(url, dest, current, progress))
         self._launch = launch or _start_installer
         self.clock = clock
         self.channel = "auto"
         self.lock = threading.Lock()
         self.error = ""
-        self.busy = False
+        self.phase = ""  # what is going on: "check", "download", "verify", or "" (_claim)
+        self.done = 0  # bytes downloaded so far
+        self.started = ""  # version whose installer was started
         self._stop = threading.Event()
         self.state = self._load()
 
@@ -178,19 +186,24 @@ class Updater:
         r = self.state.get("latest")
         return Release(**r) if r else None
 
-    def ready(self) -> Release | None:
-        """The newer release whose installer is downloaded and verified (what the menu offers)."""
+    @property
+    def busy(self) -> bool:
+        return bool(self.phase)
+
+    def _newer(self) -> Release | None:
         rel = self.latest
-        path = self.state.get("file")
-        if rel is None or not path or parse_version(rel.version) is None or parse_version(rel.version) <= parse_version(self.current):
-            return None
-        if rel.version == self.state.get("skipped") or not Path(path).exists():
+        if rel is None or parse_version(rel.version) is None or parse_version(rel.version) <= parse_version(self.current):
             return None
         return rel
 
+    def available(self) -> Release | None:
+        """The newer release that can be installed (what the menu offers). Nothing of it has to be downloaded yet."""
+        rel = self._newer()
+        return rel if rel is not None and rel.sha256 and rel.version != self.state.get("skipped") else None
+
     def announce(self) -> Release | None:
-        """The ready release, once per version (for a one-time hint)."""
-        rel = self.ready()
+        """The available release, once per version (for a one-time hint)."""
+        rel = self.available()
         if rel is None or rel.version in self.state.get("announced", []):
             return None
         self.state.setdefault("announced", []).append(rel.version)
@@ -198,85 +211,100 @@ class Updater:
         return rel
 
     def status(self) -> dict:
-        rel = self.latest
-        newer = rel is not None and parse_version(rel.version) > parse_version(self.current)
+        rel = self._newer()
         return {
-            "current": self.current, "latest": rel.version if rel and newer else None, "page": rel.page if rel and newer else None,
-            "ready": self.ready() is not None, "skipped": self.state.get("skipped") or None, "busy": self.busy,
+            "current": self.current, "latest": rel.version if rel else None, "page": rel.page if rel else None,
+            "available": self.available() is not None, "skipped": self.state.get("skipped") or None,
+            "phase": self.phase, "done": self.done, "size": rel.size if rel else 0, "started": self.started or None,
             "last_check": self.state.get("checked"), "error": self.error or None, "dev": is_dev_checkout(),
         }
 
     # ---- actions ----
 
     def check_in_background(self) -> None:
-        """check() in a thread; busy is already true when this returns."""
-        if self._claim():
+        """check() in a thread; phase is already set when this returns."""
+        if self._claim("check"):
             threading.Thread(target=self._check, name="monkime-update-check", daemon=True).start()
 
-    def _claim(self) -> bool:
+    def _claim(self, phase: str) -> bool:
+        """One thing at a time: false if a check or an installation is going on."""
         with self.lock:
-            if self.busy:
+            if self.phase:
                 return False
-            self.busy = True
+            self.phase, self.error, self.done, self.started = phase, "", 0, ""
             return True
 
     def check(self) -> Release | None:
-        """Ask GitHub now; download a newer installer if there is one. Returns the newer release (None if up to date, busy or on error)."""
-        return self._check() if self._claim() else None
+        """Ask GitHub now. Returns the newer release (None if up to date, busy or on error)."""
+        return self._check() if self._claim("check") else None
 
     def _check(self) -> Release | None:
         try:
-            self.error = ""
             rel = pick(self._fetch(RELEASES), self.current, self.channel, self.state.get("skipped", ""))
             self.state["checked"] = self.clock()
             self.state["latest"] = asdict(rel) if rel else None
             self._save()
-            if rel is not None:
-                self._fetch_installer(rel)
+            if rel is not None and not rel.sha256:
+                self.error = "GitHub 沒有提供這個版本的 SHA-256，不能從這裡安裝"
             return rel
         except Exception as e:  # offline, rate limited, ...: try again next time
             self.error = f"{type(e).__name__}: {e}"
             log.info("Update check failed: %s", self.error)
             return None
         finally:
-            self.busy = False
+            self.phase = ""
 
-    def _fetch_installer(self, rel: Release) -> None:
-        if not rel.sha256:
-            self.error = "GitHub 沒有提供這個檔案的 SHA-256，不自動安裝"
-            return
-        dest = self.folder / rel.asset
-        if self.state.get("file") == str(dest) and dest.exists() and _sha256(dest) == rel.sha256:
-            return
-        self.folder.mkdir(parents=True, exist_ok=True)
-        part = dest.with_suffix(dest.suffix + ".part")
-        self._download(rel.url, part)
-        if _sha256(part) != rel.sha256:
-            part.unlink(missing_ok=True)
-            self.error = "下載的檔案和 GitHub 給的 SHA-256 不符，已刪除"
-            log.warning("Downloaded installer %s does not match its digest; deleted", rel.asset)
-            return
-        part.replace(dest)
-        for old in self.folder.glob(f"*{ASSET}"):  # earlier downloads
-            if old != dest:
-                old.unlink(missing_ok=True)
-        self.state["file"] = str(dest)
-        self._save()
-
-    def install(self) -> str:
-        """Start the downloaded installer; returns "" or why it was not started. Checked once more right before starting."""
-        rel = self.ready()
+    def install(self, before: Callable[[], None] = lambda: None) -> str:
+        """Download the available release, verify it and start its installer, in a thread: status() tells how far it is. before runs right
+        before the installer starts. Returns "" or why it did not begin; asking again while it is going on changes nothing."""
+        rel = self.available()
         if rel is None:
-            return "沒有已下載的新版本"
-        path = Path(self.state["file"])
-        if _sha256(path) != rel.sha256:
-            path.unlink(missing_ok=True)
-            self.state.pop("file", None)
-            self._save()
-            return "安裝檔和 GitHub 給的 SHA-256 不符，已刪除"
-        log.info("Starting the installer of %s", rel.version)
-        self._launch(path)
+            return "沒有可以安裝的新版本"
+        if not self._claim("download"):
+            return "正在檢查更新，請稍後再試" if self.phase == "check" else ""
+        threading.Thread(target=self._install, args=(rel, before), name="monkime-update-install", daemon=True).start()
         return ""
+
+    def _install(self, rel: Release, before: Callable[[], None]) -> None:
+        try:
+            path = self._fetch_installer(rel)
+            if path is None:
+                self.error = "下載的檔案和 GitHub 給的 SHA-256 不符，已刪除。請再按一次安裝"
+                log.warning("Downloaded installer %s does not match its digest; deleted", rel.asset)
+                return
+            before()
+            log.info("Starting the installer of %s", rel.version)
+            self._launch(path)
+            self.started = rel.version
+        except Exception as e:  # offline, disk full, ...: the user can try again
+            self.error = f"安裝沒有完成：{type(e).__name__}: {e}"
+            log.warning("Installing %s failed", rel.version, exc_info=True)
+        finally:
+            self.phase = ""
+
+    def _fetch_installer(self, rel: Release) -> Path | None:
+        """The verified installer, downloaded unless it already is there; None (and no file) if it is not what GitHub says it is."""
+        dest = self.folder / rel.asset
+        if dest.exists() and _sha256(dest) == rel.sha256:  # also catches a file changed after the download
+            self.done = rel.size
+            return dest
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for old in self.folder.glob(f"*{ASSET}*"):  # earlier downloads, also unfinished ones
+            old.unlink(missing_ok=True)
+        part = dest.with_suffix(dest.suffix + ".part")
+
+        def progress(done: int) -> None:
+            self.done = done
+
+        try:
+            self._download(rel.url, part, progress)
+            self.phase = "verify"
+            if _sha256(part) != rel.sha256:
+                return None
+            part.replace(dest)
+            return dest
+        finally:
+            part.unlink(missing_ok=True)
 
     def skip(self, version: str | None) -> None:
         """Do not offer this version (None: offer again)."""

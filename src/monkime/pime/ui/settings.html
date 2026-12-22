@@ -381,10 +381,11 @@
     <section class="page" id="page-about">
       <header class="tabs"><h1>更新與診斷</h1><div class="seg" role="tablist"><button data-tab="update">更新<span class="tab-badge" id="tab-new"></span></button><button data-tab="diag">診斷</button></div></header>
       <div class="tab" id="tab-update">
-      <header class="head"><div><p class="lead">每天看一次有沒有新版本。</p><details class="why"><summary>詳細</summary><p>每天到 GitHub 看一次有沒有新版本，有的話在背景下載並核對 SHA-256。只會查詢版本清單，不會送出你的任何資料。</p></details></div>
+      <header class="head"><div><p class="lead">每天看一次有沒有新版本。</p><details class="why"><summary>詳細</summary><p>每天到 GitHub 看一次有沒有新版本，有的話會提示你。按「安裝」才會下載，並核對 SHA-256 後再安裝。檢查時只會查詢版本清單，不會送出你的任何資料。</p></details></div>
         <div class="actions"><button class="btn ghost" id="update-check">立即檢查</button></div></header>
       <dl class="kv" id="update-kv"></dl>
-      <div class="actions" id="update-actions" hidden><button class="btn ghost" id="update-skip">略過這個版本</button><button class="btn ghost" id="update-page">看更新內容</button><button class="btn primary" id="update-install">安裝</button></div>
+      <div class="dl" id="update-progress" hidden><div class="meter" role="progressbar" aria-label="下載進度" aria-valuemin="0" aria-valuemax="100"><i></i></div><span></span></div>
+      <div class="actions" id="update-actions" hidden><button class="btn ghost" id="update-skip">略過這個版本</button><button class="btn ghost" id="update-page">看更新內容</button><button class="btn primary" id="update-install">下載並安裝</button></div>
       <div class="note">安裝時要確認系統權限，裝完不用重開機。<details class="why"><summary>詳細</summary><p>安裝時會跳出系統的權限確認；學到的東西會先存好，裝完自動啟動新版本，不用重開機。</p></details></div>
       <div class="rows">
         <div class="row">

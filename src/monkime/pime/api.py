@@ -16,9 +16,9 @@ it is not a defense against malicious programs under the same account (those cou
 | ping | | version, process |
 | settings.open | page | open the settings window (the start menu shortcut) |
 | data.flush | | write pending learning data now (the installer) |
-| update.status | | current version, newer release found (latest, page), whether its installer is downloaded and verified (ready), skipped version, busy, last check, error |
-| update.check | | look for a new release now (in the background: poll update.status until busy is false) |
-| update.install | | start the downloaded installer (it stops the backend, installs and starts the new version) |
+| update.status | | current version, newer release found (latest, page), whether it can be installed (available), what is going on (phase: "check", "download", "verify" or ""), bytes downloaded (done) of size, version whose installer was started (started), skipped version, last check, error |
+| update.check | | look for a new release now (in the background: poll update.status until phase is ""; downloads nothing) |
+| update.install | | download the new version, verify it and start its installer (in the background: poll update.status; the installer stops the backend, installs and starts the new version) |
 | update.skip | version | do not offer this version (null: offer it again) |
 | diag.brief | | versions and which models are loaded; nothing about the user |
 | settings.get | | current settings values, defaults, full appearance |
@@ -214,7 +214,7 @@ class Api:
         return self._updater().status()
 
     def update_check(self) -> dict:
-        """Not under the lock that typing needs: the download can take a while."""
+        """Not under the lock that typing needs: GitHub can take a while to answer."""
         self._updater().check_in_background()
         return {}
 
