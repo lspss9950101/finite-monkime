@@ -1,7 +1,9 @@
 """Checking for updates (pime/updater.py): which release counts, the SHA-256 check, installing, skipping, the one-time hint, the menu."""
 
-import os
 import hashlib
+import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -66,45 +68,125 @@ def test_pick_channels():
 def make(tmp_path, releases, payload=PAYLOAD, clock=lambda: 1000.0):
     launched = []
 
-    def download(url, dest: Path):
+    def download(url, dest: Path, progress):
+        downloads.append(url)
         dest.write_bytes(payload)
+        progress(len(payload))
+
+    downloads = []
 
     u = Updater("0.1.0-alpha", tmp_path / "updates", fetch=lambda url: releases, download=download, launch=launched.append, clock=clock)
+    u.downloads = downloads
     return u, launched
 
 
-def test_check_downloads_and_verifies(tmp_path):
+def install(u, **kw):
+    """install() and wait for its thread."""
+    err = u.install(**kw)
+    end = time.monotonic() + 10
+    while u.busy:
+        assert time.monotonic() < end
+        time.sleep(0.005)
+    return err
+
+
+def test_check_downloads_nothing_until_install(tmp_path):
     u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True)])
     rel = u.check()
-    assert rel.version == "0.2.0-alpha" and u.ready() == rel
-    assert u.status()["latest"] == "0.2.0-alpha" and u.status()["ready"]
-    assert u.install() == "" and launched == [tmp_path / "updates" / "finite-monkime-setup-0.2.0-alpha.exe"]
-    # the state survives a restart
-    again, _ = make(tmp_path, [])
-    assert again.ready().version == "0.2.0-alpha"
+    assert rel.version == "0.2.0-alpha" and u.available() == rel
+    assert u.status()["latest"] == "0.2.0-alpha" and u.status()["available"] and u.status()["phase"] == ""
+    assert u.downloads == [] and not list((tmp_path / "updates").glob("*.exe*"))
+    again, launched = make(tmp_path, [])  # the state survives a restart
+    assert again.available().version == "0.2.0-alpha"
+    order = []
+    again._launch = lambda path: order.append(path)
+    assert install(again, before=lambda: order.append("saved")) == "" and len(again.downloads) == 1
+    assert order == ["saved", tmp_path / "updates" / "finite-monkime-setup-0.2.0-alpha.exe"]
+    assert again.status()["started"] == "0.2.0-alpha" and not again.status()["error"]
+
+
+def test_progress_and_one_installation_at_a_time(tmp_path):
+    u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True)])
+    u.check()
+    half, go = threading.Event(), threading.Event()
+
+    def download(url, dest, progress):
+        u.downloads.append(url)
+        progress(5)
+        half.set()
+        assert go.wait(10)
+        dest.write_bytes(PAYLOAD)
+
+    u._download = download
+    assert u.install() == "" and half.wait(10)
+    s = u.status()
+    assert (s["phase"], s["done"], s["size"]) == ("download", 5, len(PAYLOAD))
+    assert u.install() == "" and u.check() is None  # pressed again, or the daily check: nothing new begins
+    go.set()
+    assert install(u) == ""
+    assert len(u.downloads) == 1 and len(launched) >= 1
+
+
+def test_verified_file_is_not_downloaded_again(tmp_path):
+    """The user refused administrator rights and tries again."""
+    u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True)])
+    u.check()
+    install(u), install(u)
+    assert len(u.downloads) == 1 and len(launched) == 2
+
+
+def test_earlier_download_is_replaced(tmp_path):
+    u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True)])
+    u.check()
+    install(u)
+    u._fetch = lambda url: [release("v0.3.0-alpha", pre=True)]
+    u.check()
+    install(u)
+    assert launched[-1].name == "finite-monkime-setup-0.3.0-alpha.exe"
+    assert list((tmp_path / "updates").glob("*.exe*")) == [launched[-1]]
 
 
 def test_mismatching_download_is_deleted(tmp_path):
     u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True)], payload=b"something else")
     u.check()
-    assert u.ready() is None and "SHA-256" in u.error
+    install(u)
+    assert "SHA-256" in u.error and launched == [] and not u.status()["started"]
     assert not list((tmp_path / "updates").glob("*.exe*"))
-    assert u.install() and launched == []
+    assert u.available() is not None  # can be tried again
 
 
-def test_no_digest_is_never_installed(tmp_path):
+def test_failed_download_can_be_tried_again(tmp_path):
+    u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True)])
+    u.check()
+    good = u._download
+
+    def fail(url, dest, progress):
+        dest.write_bytes(b"MZ")
+        raise OSError("connection lost")
+
+    u._download = fail
+    install(u)
+    assert "connection lost" in u.status()["error"] and launched == []
+    assert not list((tmp_path / "updates").glob("*.exe*"))
+    u._download = good
+    install(u)
+    assert u.status()["error"] is None and len(launched) == 1
+
+
+def test_no_digest_is_never_offered(tmp_path):
     u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True, digest=None)])
     u.check()
-    assert u.ready() is None and u.status()["latest"] == "0.2.0-alpha"
-    assert u.install() and launched == []
+    assert u.available() is None and u.status()["latest"] == "0.2.0-alpha" and "SHA-256" in u.error
+    assert install(u) and launched == [] and u.downloads == []
 
 
 def test_installer_changed_after_download(tmp_path):
     u, launched = make(tmp_path, [release("v0.2.0-alpha", pre=True)])
     u.check()
-    Path(u.state["file"]).write_bytes(b"swapped")
-    assert "SHA-256" in u.install() and launched == []
-    assert u.ready() is None
+    install(u)
+    launched[0].write_bytes(b"swapped")
+    install(u)
+    assert len(u.downloads) == 2 and launched[1].read_bytes() == PAYLOAD
 
 
 def test_offline_is_quiet(tmp_path):
@@ -121,9 +203,9 @@ def test_skip_and_announce_once(tmp_path):
     assert u.announce().version == "0.2.0-alpha"
     assert u.announce() is None  # once per version
     u.skip("0.2.0-alpha")
-    assert u.ready() is None and u.status()["skipped"] == "0.2.0-alpha"
+    assert u.available() is None and u.status()["skipped"] == "0.2.0-alpha"
     u.skip(None)
-    assert u.ready() is not None
+    assert u.available() is not None
 
 
 def test_settings():
@@ -144,13 +226,13 @@ def svc():
     return MonkimeService(Session(Engine(Dictionary.load(), EnglishLexicon.load()), UserModel()), app_lookup=lambda: "test.exe")
 
 
-def test_menu_offers_ready_update(svc):
+def test_menu_offers_available_update(svc):
     from monkime.pime.service import ID_UPDATE
 
     items = svc.handle({"method": "onMenu", "id": "windows-mode-icon"})["return"]
     assert all(i.get("id") != ID_UPDATE for i in items)
     started = []
-    svc.update_ready = lambda: "0.2.0"
+    svc.update_available = lambda: "0.2.0"
     svc.install_update = lambda: started.append(1) or ""
     items = svc.handle({"method": "onMenu", "id": "windows-mode-icon"})["return"]
     assert items[0] == {"text": "安裝新版本 0.2.0 (&U)", "id": ID_UPDATE}
@@ -175,11 +257,17 @@ def test_server_hints_once_after_commit(tmp_path):
             svc.s.type(k)
         svc.s.commit()
     assert len(shown) == 1 and "0.2.0-alpha" in shown[0]
-    assert svc.update_ready() == "0.2.0-alpha"
+    assert svc.update_available() == "0.2.0-alpha"
     server.settings.check_updates = False
-    assert svc.update_ready() == ""
+    assert svc.update_available() == ""
     server.settings.check_updates = True
-    assert server.install_update() == "" and len(launched) == 1
+    opened = []
+    server.open_settings = opened.append
+    assert svc.install_update() == "" and opened == ["update"]  # from the menu: the window shows the progress
+    end = time.monotonic() + 10
+    while u.busy and time.monotonic() < end:
+        time.sleep(0.005)
+    assert len(launched) == 1
 
 
 def test_installer_command_starts_it_silently_with_a_log(tmp_path):

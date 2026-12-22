@@ -6,7 +6,7 @@ Output in frontend/pime/monkime/:
 - icon.ico: input method icon, a monkey wearing a doctor's cap (16–64 px bitmaps + 256 px PNG)
 - chi.ico: Chinese mode, theme-green background with 「中」 in white
 - eng-light.ico / eng-dark.ico: English mode, hollow frame + 「英」; dark ink for light taskbars, light ink for dark taskbars
-- chi-new.ico / eng-light-new.ico / eng-dark-new.ico: the same with an orange dot in the top right corner (a new version is downloaded and ready)
+- chi-new.ico / eng-light-new.ico / eng-dark-new.ico: the same with an orange dot in the top right corner (there is a new version)
 - also copied to src/monkime/pime/ui/: icon.ico (settings window icon), logo.svg (top left of the settings window)
 
 At 48 px and below, a close-up version is used (the taskbar scales 32 or 48 px images down): the head nearly fills the frame, the ears show only a little, the eyes are enlarged, and the cap is simplified to a flat soft cushion plus one gold button.

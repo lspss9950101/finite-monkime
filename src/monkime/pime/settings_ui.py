@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -430,8 +431,12 @@ class JsApi:
         """A release page of this project in the browser (only those: the page must not open other things)."""
         from .updater import REPO
 
-        if sys.platform == "win32" and url.startswith(f"https://github.com/{REPO}/releases/"):
+        if not url.startswith(f"https://github.com/{REPO}/releases/"):
+            return
+        if sys.platform == "win32":
             os.startfile(url)  # noqa: S606
+        elif sys.platform == "darwin":
+            subprocess.run(["open", url], check=False)
 
     # ---- Tutorial progress (data_dir/tutorial.json: {lesson id: true}) ----
 

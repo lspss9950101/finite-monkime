@@ -701,24 +701,39 @@ async function loadDiag() {
 
 // ---- Updates (updater.py) ----
 let updateInfo = null, updatePoll = 0;
-async function loadUpdate() {
+async function loadUpdate(quiet = false) {
   clearTimeout(updatePoll);
-  if (!S.online) { $("#update-kv").innerHTML = `<dt>狀態</dt><dd>${esc(S.info)}</dd>`; $("#update-actions").hidden = true; return; }
+  if (!S.online) { $("#update-kv").innerHTML = `<dt>狀態</dt><dd>${esc(S.info)}</dd>`; $("#update-actions").hidden = $("#update-progress").hidden = true; return; }
   const r = await api.call("update.status");
-  if (r.error) { toast(r.error, true); return; }
-  const u = updateInfo = r.result;
+  if (r.error) { if (!quiet) toast(r.error, true); return; }
+  const before = updateInfo, u = updateInfo = r.result;
   const when = u.last_check ? new Date(u.last_check * 1000).toLocaleString() : "還沒檢查過";
-  const latest = u.busy ? "檢查中…" : u.latest ? (u.ready ? `${u.latest}（已下載）` : `${u.latest}（還沒下載好）`) : "已是最新版";
+  const latest = u.phase === "check" ? "檢查中…" : u.latest || "已是最新版";
   const rows = [["目前版本", u.current], ["最新版本", latest], ["上次檢查", when]];
   if (u.skipped) rows.push(["略過的版本", u.skipped]);
   if (u.error) rows.push(["問題", u.error]);
   if (u.dev) rows.push(["說明", "從原始碼執行，不會自動檢查"]);
   $("#update-kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
   $("#update-actions").hidden = !u.latest;
-  $("#update-install").disabled = !u.ready;
-  $("#update-check").disabled = u.busy;
-  $("#nav-update").textContent = $("#tab-new").textContent = u.ready ? "新" : "";
-  if (u.busy) updatePoll = setTimeout(loadUpdate, 1500);
+  const installing = u.phase === "download" || u.phase === "verify";
+  const pct = u.size ? Math.min(100, Math.floor(u.done / u.size * 100)) : 0, mb = n => (n / 1e6).toFixed(1);
+  $("#update-progress").hidden = !installing;
+  $("#update-progress i").style.width = pct + "%";
+  $("#update-progress .meter").setAttribute("aria-valuenow", pct);
+  $("#update-progress span").textContent = u.phase === "verify" ? "核對檔案…" : `下載中 ${pct}%（${mb(u.done)}／${mb(u.size)} MB）`;
+  $("#update-install").disabled = !u.available || !!u.phase;
+  $("#update-check").disabled = $("#update-skip").disabled = !!u.phase;
+  for (const el of [$("#nav-update"), $("#tab-new")]) {
+    const dot = !installing && u.available;
+    el.textContent = installing ? pct + "%" : "";
+    el.classList.toggle("new-dot", dot);
+    if (dot) { el.setAttribute("role", "img"); el.setAttribute("aria-label", "有新版本"); }
+    else { el.removeAttribute("role"); el.removeAttribute("aria-label"); }
+  }
+  if (u.started && !(before && before.started)) toast(/Mac/.test(navigator.platform) ? "安裝程式已打開，請照它的步驟完成"
+    : "已啟動安裝程式：設定視窗會先關閉，輸入法暫停約一分鐘，裝好後兩者都會自動回來");
+  clearTimeout(updatePoll);  // another call may have finished meanwhile
+  if (u.phase) updatePoll = setTimeout(() => loadUpdate(quiet), installing ? 300 : 1000);
 }
 function renderUpdateSettings() {
   $("#check-updates").checked = S.values.check_updates !== false;
@@ -967,8 +982,9 @@ function bind() {
     loadUpdate();
   });
   $("#update-install").addEventListener("click", async () => {
-    const r = await api.call("update.install"); if (r.error) { toast(r.error, true); return; }
-    toast("已啟動安裝程式：設定視窗會先關閉，輸入法暫停約一分鐘，裝好後兩者都會自動回來");
+    $("#update-install").disabled = true;
+    const r = await api.call("update.install"); if (r.error) toast(r.error, true);
+    loadUpdate();
   });
   $("#update-skip").addEventListener("click", async () => {
     if (!updateInfo || !updateInfo.latest) return;
@@ -1253,7 +1269,7 @@ async function init() {
   renderLesson();
   go(PAGE_NAMES[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
-  addEventListener("focus", () => api.alive());  // the input method restarted meanwhile (an update): this window is replaced by a new one
+  addEventListener("focus", () => { api.alive(); if (S.online) loadUpdate(true); });  // and an installation begun from the menu shows in the sidebar  // the input method restarted meanwhile (an update): this window is replaced by a new one
 }
 // ---- Trial box: WebView does not draw the input method's composition background (only the underline), so while composing it draws its own layer (colors follow the DLL: S.style) ----
 (() => {

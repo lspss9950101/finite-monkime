@@ -200,10 +200,10 @@ add_terms 同時寫檔案與輸入法；輸入法記錄每個詞是哪些專案�
 - 後端啟動 90 秒後、之後每 24 小時，向 `api.github.com/repos/<repo>/releases` 查一次（不用帳號，User-Agent `finite-monkime/<版本>`，不帶使用者資料）。
   從 git 原始碼跑的不自動檢查（設 `MONKIME_UPDATE_DEV=1` 例外）。失敗（離線、限流）安靜跳過，下次再查
 - 版本照 semver 比（0.1.0-alpha < 0.1.0 < 0.2.0-alpha）。update_channel：auto＝裝的是預先發行版就含預先發行版；stable；prerelease。草稿、略過的版本不算
-- 比較新的版本在背景下載到資料夾的 `updates\`，和 GitHub 給的 asset digest（SHA-256）比對：不符或沒有 digest 就刪掉、不提供安裝。
-  安裝前再比對一次（下載後被換掉也不會執行）。同一個帳號底下的惡意程式本來就能做任何事，這一層擋的是下載損毀與被竄改的鏡像
-- 提示：下載好之後，下一次送出時在游標旁提示一次（每個版本一次，不在組字中間跳出）；語言列圖示右鍵選單最上面多「安裝新版本 X」；設定視窗「更新」頁可立即檢查、安裝、略過、看更新內容
+- 檢查只提示、不下載。按「安裝」才在背景下載到資料夾的 `updates\`，和 GitHub 給的 asset digest（SHA-256）比對，相符就啟動；不符就刪掉，沒有 digest 的版本不提供安裝。
+  已下載且相符的檔案會留著，取消系統權限後再按安裝不用重新下載；每次啟動前都會再比對。同一個帳號底下的惡意程式本來就能做任何事，這一層擋的是下載損毀與被竄改的鏡像
+- 提示：發現新版本後，下一次送出時在游標旁提示一次（每個版本一次，不在組字中間跳出）；語言列圖示右鍵選單最上面多「安裝新版本 X」（開始下載，並打開設定視窗的「更新」頁看進度）；設定視窗「更新」頁可立即檢查、安裝、略過、看更新內容，下載時有進度條
 - 安裝：先存學習資料，再用 ShellExecute 啟動安裝檔 `/SILENT /SP- /NORESTART`（獨立行程，不是後端的子行程，因為安裝檔會停掉後端）。
   跳出系統權限確認，之後照一般更新：存檔、停 PIMELauncher、換檔、用檔案總管重新啟動 PIMELauncher，不用重開機
-- API：update.status、update.check（背景執行，不佔打字的鎖）、update.install、update.skip；只有後端開的設定視窗能用（MCP 不行）
+- API：update.status、update.check（背景執行，不佔打字的鎖）、update.install（也是背景執行，進度看 update.status 的 phase、done、size）、update.skip；只有後端開的設定視窗能用（MCP 不行）
 
