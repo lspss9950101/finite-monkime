@@ -24,7 +24,7 @@ button{cursor:pointer;white-space:nowrap}  /* a narrow window must not break a b
 .side{background:var(--side);display:flex;flex-direction:column;padding:20px 12px 14px;gap:20px;border-right:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:12px;padding:0 8px}
 .cap{display:inline-grid;place-items:center;position:relative;background:var(--cap);border:1px solid var(--cap-edge);border-bottom-width:3px;border-radius:7px}
-.brand-logo{width:46px;height:46px;flex:none}
+.brand-logo{width:46px;height:46px;flex:none;pointer-events:none}
 .brand-name{font:600 16px/1.2 "Segoe UI Variable Display","Microsoft JhengHei UI",sans-serif;display:flex;flex-direction:column}
 .brand-name small{font-size:12.5px;font-weight:400;color:var(--muted)}
 .nav{display:flex;flex-direction:column;gap:2px}
@@ -74,6 +74,8 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .sec span{font-weight:400;color:var(--muted);font-size:13px}
 .note{color:var(--muted);font-size:13.5px;margin:16px 2px 0}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions[hidden]{display:none}
+#update-actions{margin-top:12px}
 
 /* Buttons and controls */
 .btn{height:34px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--panel);white-space:nowrap}

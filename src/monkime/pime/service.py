@@ -31,7 +31,7 @@ from ..bopomofo import KEY_TO_SYMBOL, KEY_TO_TONE, keys_to_display
 from ..completion import zh_segments
 from ..session import PAGE_SIZE, Session
 from ..spacing import SpacingPolicy, render, text_lang
-from . import phrases
+from . import icons, phrases
 from .modes import ModeMemory
 from .settings import Settings
 from .spellhint import once_only
@@ -130,6 +130,8 @@ class MonkimeService:
         self.practicing: Callable[[], bool] = lambda: False  # typing in the tutorial: nothing is learned
         self.update_ready: Callable[[], str] = lambda: ""  # version of a downloaded newer release (Server.update_ready)
         self.install_update: Callable[[], str] | None = None  # starts its installer (Server.install_update)
+        self._badge = False  # the mode icon has the "new version" dot (_mode_icon)
+        self._badge_checked = float("-inf")  # time.monotonic() of the last look (_check_badge)
         self.window_lookup: Callable[[], object] | None = None  # the window being typed in (how relevant each project is, is kept per window)
         self.project_lookup = project_lookup  # the projects that agents in the foreground window are working on (server.current_projects)
         self.preview: tuple[str, list[int] | None] | None = None  # current composition text and segments (for the trial box)
@@ -165,6 +167,7 @@ class MonkimeService:
         self._shift_tap = False
         self._just_committed = False
         self._window = ""  # current use of the candidate window: "" closed, "reading" raw input, "cands" picking
+        self._icon_version = self.cfg.version  # settings version the taskbar icon was last sent for (「中」 is in the theme color)
         self._ui_version = -1  # appearance settings version already sent to PIME (resent when the settings file changes)
         self._reading = ""  # raw input shown in the candidate window
         self._reply: dict = {}
@@ -261,6 +264,11 @@ class MonkimeService:
             success = False
         reply = self._reply
         self._reply = {}
+        if self.icon_dir and (self._check_badge() or self._icon_version != self.cfg.version):
+            # with whatever is answered first: PIME takes the icon from every reply, also of keys left to the program (filterKeyDown)
+            if "addButton" not in reply:
+                reply["changeButton"] = [self._mode_button()]
+            self._icon_version = self.cfg.version
         if self._hide_pending and (method in ("onKeyDown", "onKeyUp") or method == "filterKeyDown" and not ret and self.custom_dll):
             # the question has ended: its message must be closed. A key taken: with the reply to onKeyDown, which comes next. A key left to the
             # program (Enter sending a chat message) may be the last one: at once; only the official DLL needs a later reply for it.
@@ -360,9 +368,7 @@ class MonkimeService:
             remembered = self.modes.get(self.app_lookup())  # the mode this program used last time
             self.english = remembered if remembered is not None else self.cfg.default_mode == "en"
         if self.icon_dir:
-            self._reply["addButton"] = [{
-                "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,
-            }]
+            self._reply["addButton"] = [{**self._mode_button(), "tooltip": "中英切換（單按 Shift）", "commandId": 1}]
 
     # ---- keys: filter decides whether to eat them; on actually handles them ----
 
@@ -1157,13 +1163,37 @@ class MonkimeService:
         if notify:
             self._message("英數" if self.english else "中文", 1)
         if self.icon_dir:
-            self._reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
+            self._reply["changeButton"] = [self._mode_button()]
+
+    def _mode_button(self) -> dict:
+        """iconFollows: our DLL changes 「中」 by itself when the theme color changes (icons.publish); English is not followed."""
+        return {"id": "windows-mode-icon", "icon": self._mode_icon(), "iconFollows": "" if self.english else icons.followed()}
 
     def _mode_icon(self) -> str:
+        new = "-new" if self._badge else ""  # a downloaded new version is waiting: the same icon with a dot in the top right corner
         if not self.english:
-            return os.path.join(self.icon_dir, "chi.ico")
+            return icons.mode_icon(os.path.join(self.icon_dir, f"chi{new}.ico"), self.cfg.accent_color)
         # English is an open box: the text color must be the reverse of the taskbar (it is resent on every focus change, so it catches up quickly after a theme change)
-        return os.path.join(self.icon_dir, "eng-light.ico" if taskbar_is_light() else "eng-dark.ico")
+        return icons.mode_icon(os.path.join(self.icon_dir, f"eng-{'light' if taskbar_is_light() else 'dark'}{new}.ico"))
+
+    def _check_badge(self) -> bool:
+        """Whether the "new version" dot has to appear or go away; looked at once a second at most (it looks for the downloaded file).
+        When it changes, chi.txt changes too, so the 「中」 of every program follows (icons.publish)."""
+        now = time.monotonic()
+        if now - self._badge_checked < 1:
+            return False
+        self._badge_checked = now
+        try:
+            badge = bool(self.update_ready())
+        except Exception:  # only a dot: never worth failing a keystroke
+            log.exception("Checking for a ready update failed")
+            return False
+        if badge == self._badge:
+            return False
+        self._badge = badge
+        if sys.platform == "win32":
+            icons.publish(os.path.join(self.icon_dir, "chi-new.ico" if badge else "chi.ico"), self.cfg.accent_color)
+        return True
 
     def _message(self, text: str, duration: int = 2) -> None:
         self._reply["showMessage"] = {"message": text, "duration": duration}

@@ -1,6 +1,8 @@
 """PIME backend: runs the service and server protocol with fake key events (no PIME installation needed)."""
 
 import json
+import time
+from pathlib import Path
 
 import pytest
 
@@ -537,6 +539,58 @@ def test_mode_icon_follows_taskbar(engine, monkeypatch, tmp_path):
     assert s._mode_icon().endswith("eng-light.ico")
     monkeypatch.setattr(service, "taskbar_is_light", lambda: False)
     assert s._mode_icon().endswith("eng-dark.ico")
+
+
+def test_mode_icon_shows_dot_when_update_ready(engine, monkeypatch, tmp_path):
+    """A downloaded new version puts a dot on the 中/英 icon with the next reply (looked at once a second at most), says so in chi.txt
+    for the other programs, and goes away when it is installed or skipped."""
+    import monkime.pime.service as service
+
+    monkeypatch.setattr(service, "taskbar_is_light", lambda: False)
+    monkeypatch.setattr(service.sys, "platform", "win32")
+    published = []
+    monkeypatch.setattr(service.icons, "publish", lambda shipped, accent: published.append(Path(shipped).name))
+    s = MonkimeService(Session(engine, UserModel()), icon_dir=str(tmp_path))
+    ready = [""]
+    s.update_ready = lambda: ready[0]
+
+    def reply(method="onKeyUp"):
+        r = s.handle({"method": method, "keyCode": 65})
+        s._badge_checked = float("-inf")
+        return r
+
+    assert "changeButton" not in reply()
+    ready[0] = "0.2.0"
+    s._badge_checked = time.monotonic()
+    assert s.handle({"method": "filterKeyUp", "keyCode": 65}).get("changeButton") is None  # not a second after the last look
+    s._badge_checked = float("-inf")
+    assert reply("filterKeyUp")["changeButton"][0]["icon"].endswith("chi-new.ico")
+    assert published == ["chi-new.ico"]
+    assert "changeButton" not in reply()  # only when it changes
+    s.english = True
+    assert s._mode_icon().endswith("eng-dark-new.ico")
+    assert s.handle({"method": "onActivate", "isKeyboardOpen": True})["addButton"][0]["icon"].endswith("eng-dark-new.ico")
+    ready[0] = ""
+    s._badge_checked = float("-inf")
+    assert reply()["changeButton"][0]["icon"].endswith("eng-dark.ico")
+    assert published == ["chi-new.ico", "chi.ico"]
+
+
+def test_new_theme_color_reaches_the_icon_with_the_first_reply(engine, monkeypatch, tmp_path):
+    """Also when the key goes to the program (English mode): not only once something is composed or Shift is pressed."""
+    import monkime.pime.service as service
+
+    monkeypatch.setattr(service.icons, "mode_icon", lambda shipped, accent: f"chi-{accent}.ico")
+    s = MonkimeService(Session(engine, UserModel()), icon_dir=str(tmp_path))
+    assert "changeButton" not in s.handle({"method": "onCompartmentChanged"})
+    s.cfg.accent_color = "#db1f70"
+    s.cfg.version += 1
+    r = s.handle({"method": "filterKeyUp", "keyCode": VK_LEFT})
+    assert not r["return"] and r["changeButton"] == [{"id": "windows-mode-icon", "icon": "chi-#db1f70.ico", "iconFollows": ""}]
+    assert "changeButton" not in s.handle({"method": "filterKeyUp", "keyCode": VK_LEFT})  # once
+    s.cfg.version += 1
+    r = s.handle({"method": "onActivate"})
+    assert "addButton" in r and "changeButton" not in r
 
 
 def test_two_windows_composing_at_the_same_time(engine):
