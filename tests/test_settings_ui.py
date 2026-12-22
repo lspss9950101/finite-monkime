@@ -154,3 +154,22 @@ def test_debug_window_does_not_reopen(tmp_path, monkeypatch):
     api = ui.JsApi(ui.Backend(tmp_path / "settings.json", tmp_path / "app_modes.json"), tmp_path / "tutorial.json", reopen=False)
     api._window = object()
     assert api.alive() is True and api.reopen_page is None
+
+
+def test_the_process_ends_although_the_closed_page_never_answers(tmp_path):
+    """pywebview leaves a thread waiting for a page that is gone; one that still saves something is waited for."""
+    import subprocess
+    import sys
+
+    saved = tmp_path / "saved"
+    code = f"""
+import threading, time
+from pathlib import Path
+from monkime.pime.settings_ui import leave
+threading.Thread(target=threading.Event().wait).start()
+threading.Thread(target=lambda: (time.sleep(0.3), Path({str(saved)!r}).write_text("x"))).start()
+leave(1.0)
+"""
+    r = subprocess.run([sys.executable, "-c", code], timeout=30, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert saved.exists()
