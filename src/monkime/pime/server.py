@@ -228,6 +228,8 @@ class Server:
         self.custom_dll = True  # main() replaces it with the actual detection result (dll.custom_dll)
         self.agents = AgentRegistry()  # which windows have an agent (MCP registration); main() replaces it with one that saves
         self.updater = None  # updater.Updater (main() makes it; none in tests unless set)
+        self._announced = ""  # the new version already told about (announce_update)
+        self._announce_lock = threading.Lock()
 
     def _new_service(self) -> MonkimeService:
         sh = self.shared
@@ -250,6 +252,8 @@ class Server:
         svc.practicing = lambda: self.practice_pid != 0 and winctx.foreground_pid() == self.practice_pid
         svc.update_ready = self.update_ready
         svc.install_update = self.install_update
+        if sys.platform == "darwin":  # Windows puts a dot on the 中/英 icon instead
+            svc.announce_update = self.announce_update
         return svc
 
     # ---- Updates (updater.py) ----
@@ -258,6 +262,15 @@ class Server:
         """Version of a downloaded, verified newer release, or ""."""
         rel = self.updater.ready() if self.updater is not None and self.settings.check_updates else None
         return rel.version if rel else ""
+
+    def announce_update(self) -> str:
+        """A downloaded new version to tell about, once for all programs (Mac), or ""."""
+        version = self.update_ready()
+        with self._announce_lock:
+            if not version or version == self._announced:
+                return ""
+            self._announced = version
+        return version
 
     def install_update(self) -> str:
         """Start the installer (it stops this backend); "" or why not."""

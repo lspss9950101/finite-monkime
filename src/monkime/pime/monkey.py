@@ -71,3 +71,9 @@ def themed_svg(svg: str) -> str:
     names = {color: name for name, color in SHADES.items()}
     return re.sub(r'\b(fill|stroke)="(#[0-9a-f]{6})"',
                   lambda m: f'style="{m[1]}:var(--monkey-{names[m[2]]},{m[2]})"' if m[2] in names else m[0], svg)
+
+
+def colored_svg(svg: str, accent: str) -> str:
+    """The drawing in the shades of a theme color, written in (for an image, where CSS variables do not reach)."""
+    shades, names = palette(accent), {color: name for name, color in SHADES.items()}
+    return re.sub(r'\b(fill|stroke)="(#[0-9a-f]{6})"', lambda m: f'{m[1]}="{shades[names[m[2]]]}"' if m[2] in names else m[0], svg)
