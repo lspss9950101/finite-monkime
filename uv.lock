@@ -83,7 +83,7 @@ wheels = [
 
 [[package]]
 name = "monkime"
-version = "0.2.5a0"
+version = "0.2.6a0"
 source = { editable = "." }
 dependencies = [
     { name = "monkime-core" },
