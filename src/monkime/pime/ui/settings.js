@@ -139,7 +139,7 @@ function drawPreview(el, dark) {
   };
   const seg = (text, kind) => `<span style="background:${pal[kind + "Bg"] || "transparent"};color:${pal[kind + "Text"] || appText};${lineCss(kind)}">${text}</span>`;
   const keys = (v.sel_keys || "").trim() ? v.sel_keys : "";
-  const cands = ["輸入法", "輸入", "書", "樹", "shu"];
+  const cands = ["輸入法", "輸入", "書", "樹", "叔"];
   const corrected = 3;  // 樹: shown as a corrected candidate (typo_mark shade)
   const corner = {2: 8, 3: 4}[st.corner] ?? 0;
   const barH = st.barHeightPct;

@@ -6,6 +6,7 @@ Output in frontend/pime/monkime/:
 - icon.ico: input method icon, a monkey wearing a doctor's cap (16–64 px bitmaps + 256 px PNG)
 - chi.ico: Chinese mode, theme-green background with 「中」 in white
 - eng-light.ico / eng-dark.ico: English mode, hollow frame + 「英」; dark ink for light taskbars, light ink for dark taskbars
+- chi-new.ico / eng-light-new.ico / eng-dark-new.ico: the same with an orange dot in the top right corner (a new version is downloaded and ready)
 - also copied to src/monkime/pime/ui/: icon.ico (settings window icon), logo.svg (top left of the settings window)
 
 At 48 px and below, a close-up version is used (the taskbar scales 32 or 48 px images down): the head nearly fills the frame, the ears show only a little, the eyes are enlarged, and the cap is simplified to a flat soft cushion plus one gold button.
@@ -33,6 +34,7 @@ G, GD, GL, INK = (SHADES[k] for k in ("face", "ear", "light", "ink"))  # theme g
 HAT, HAT_HI = SHADES["hat"], SHADES["hat-hi"]
 GOLD, GOLD_D = "#d2b35c", "#a8873a"
 ENG_INK = {"light": "#1f1f1f", "dark": "#f3f3f3"}  # by taskbar brightness
+BADGE = "#f26b1d"  # the "new version" dot: orange, clear of the green and of both taskbar inks
 
 
 def monkey_small(size: int) -> str:
@@ -101,6 +103,18 @@ def mode_eng(size: int, ink: str) -> str:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">'
             f'<rect x="{h}" y="{h}" width="{size - sw}" height="{size - sw}" rx="{r - h}" fill="none" stroke="{ink}" stroke-width="{sw}"/>'
             f'{_glyph("英", size, ink, 0.66)}</svg>')
+
+
+def with_badge(svg: str, size: int) -> str:
+    """The icon with a dot in the top right corner, cut out of it with a transparent ring so it reads on any background."""
+    r = max(2.6, size * 0.2)
+    gap = max(1.0, size * 0.06)
+    cx, cy = size - r, r
+    head, _, rest = svg.partition(">")
+    body = rest.removesuffix("</svg>")
+    return (f'{head}><defs><mask id="b"><rect width="{size}" height="{size}" fill="#fff"/>'
+            f'<circle cx="{cx}" cy="{cy}" r="{r + gap}" fill="#000"/></mask></defs>'
+            f'<g mask="url(#b)">{body}</g><circle cx="{cx}" cy="{cy}" r="{r}" fill="{BADGE}"/></svg>')
 
 
 # ---- Drawing with headless Edge: all images are laid out on one transparent-background page, then cut apart after the screenshot ----
@@ -211,6 +225,9 @@ def main() -> None:
         "chi.ico": (mode_chi, SIZES),
         "eng-light.ico": (lambda s: mode_eng(s, ENG_INK["light"]), SIZES),
         "eng-dark.ico": (lambda s: mode_eng(s, ENG_INK["dark"]), SIZES),
+        "chi-new.ico": (lambda s: with_badge(mode_chi(s), s), SIZES),
+        "eng-light-new.ico": (lambda s: with_badge(mode_eng(s, ENG_INK["light"]), s), SIZES),
+        "eng-dark-new.ico": (lambda s: with_badge(mode_eng(s, ENG_INK["dark"]), s), SIZES),
     }
     jobs = [(make(s), s) for make, sizes in icons.values() for s in sizes]
     pixels = iter(rasterize(jobs))
