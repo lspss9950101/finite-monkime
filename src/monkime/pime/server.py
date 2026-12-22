@@ -39,7 +39,7 @@ from ..learning import UserModel
 from ..lm import BigramLM
 from ..session import Session
 from ..store import UserStore, open_user_model
-from . import phrases, winctx
+from . import icons, phrases, winctx
 from .agents import AgentRegistry
 from .askrate import CONSENT
 from .althook import VK_F24, AltHook
@@ -345,6 +345,8 @@ class Server:
         engine, online = self.shared.engine, self.shared.user.online
         if self.updater is not None:
             self.updater.channel = s.update_channel
+        if self.icon_dir and sys.platform == "win32":
+            icons.publish(os.path.join(self.icon_dir, "chi.ico"), s.accent_color)  # the taskbar's 「中」 follows it at once
         if s.online_weights and online.engine is not engine:
             online.attach(engine)
         elif not s.online_weights and online.engine is not None:

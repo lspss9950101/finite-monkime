@@ -235,7 +235,7 @@ index 6a7aae5..9e298b0 100644
  
  	HWND targetHwnd = NULL;
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..2f3c463 100644
+index 8b4e4a7..3c811ec 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,13 +25,19 @@
@@ -612,7 +612,7 @@ index 8b4e4a7..2f3c463 100644
  			handleRpcResponse(initResp);
  
  			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
-@@ -734,9 +943,61 @@ void Client::startAsyncConnect() {
+@@ -734,9 +943,76 @@ void Client::startAsyncConnect() {
  }
  
  
@@ -663,6 +663,21 @@ index 8b4e4a7..2f3c463 100644
 +		connectReason_ = "connection lost";
 +	}
 +	ensureConnected(); // connects when disconnected, starts over when connecting got stuck
++	if (state_ == State::Ready && typedInHere()) {
++		for (auto& button : buttons_)
++			button.second->followIcon();
++	}
++}
++
++bool Client::typedInHere() {
++	HWND front = ::GetForegroundWindow();
++	if (front == NULL)
++		return false;
++	const DWORD self = ::GetCurrentThreadId(), thread = ::GetWindowThreadProcessId(front, NULL);
++	if (thread == self)
++		return true;
++	GUITHREADINFO info = { sizeof(info) }; // the window with the keyboard may belong to another thread (Store apps)
++	return ::GetGUIThreadInfo(thread, &info) && info.hwndFocus != NULL && ::GetWindowThreadProcessId(info.hwndFocus, NULL) == self;
 +}
 +
  json Client::createRpcRequest(const char* methodName) {
@@ -674,7 +689,7 @@ index 8b4e4a7..2f3c463 100644
  
  	// TODO: add other environment info?
  	return request;
-@@ -772,6 +1033,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
+@@ -772,6 +1048,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
  		state_ = State::Disconnected;
  		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
  		if (methodName != "onDeactivate" && isActivated_) {
@@ -683,7 +698,7 @@ index 8b4e4a7..2f3c463 100644
  		}
  	}
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
-index feb9813..a9fa986 100644
+index feb9813..8e44276 100644
 --- a/PIMETextService/PIMEClient.h
 +++ b/PIMETextService/PIMEClient.h
 @@ -65,12 +65,13 @@ public:
@@ -711,7 +726,7 @@ index feb9813..a9fa986 100644
  	// called when a compartment value is changed
  	void onCompartmentChanged(const GUID& key);
  
-@@ -94,10 +97,24 @@ public:
+@@ -94,10 +97,25 @@ public:
  
  private:
  	void startAsyncConnect();
@@ -721,6 +736,7 @@ index feb9813..a9fa986 100644
 +	void startWatch();
 +	void stopWatch();
 +	void checkConnection();
++	static bool typedInHere(); // the program in front is typed in on this thread
 +	static void CALLBACK onWatchTimer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time);
 +	static constexpr UINT kWatchMs = 1000;
 +	UINT_PTR watchTimer_ = 0;
@@ -736,7 +752,7 @@ index feb9813..a9fa986 100644
  
  	nlohmann::json createRpcRequest(const char* methodName);
  	bool callRpcMethod(nlohmann::json& request, nlohmann::json& response, int timeoutMs = kDefaultRpcTimeoutMs);
-@@ -119,6 +136,7 @@ private:
+@@ -119,6 +137,7 @@ private:
  	void updateKeyboardStatus(nlohmann::json& msg);
  	void updateCandidateList(nlohmann::json& msg, Ime::EditSession* session);
  	void updateUI(nlohmann::json& data);
@@ -914,10 +930,57 @@ index 08b07f7..be91c06 100644
  
  #endif
 diff --git a/PIMETextService/PIMELangBarButton.cpp b/PIMETextService/PIMELangBarButton.cpp
-index f76ff73..9d24cc0 100644
+index f76ff73..33eeb28 100644
 --- a/PIMETextService/PIMELangBarButton.cpp
 +++ b/PIMETextService/PIMELangBarButton.cpp
-@@ -139,17 +139,47 @@ void LangBarButton::updateFromJson(json& info) {
+@@ -86,11 +86,46 @@ void LangBarButton::setIconFile(std::wstring filePath) {
+ 	}
+ }
+ 
++void LangBarButton::followIcon() {
++	if (followFile_.empty())
++		return;
++	WIN32_FILE_ATTRIBUTE_DATA attr;
++	if (!::GetFileAttributesExW(followFile_.c_str(), GetFileExInfoStandard, &attr) || attr.nFileSizeLow == 0 || attr.nFileSizeLow > 2048
++		|| ::CompareFileTime(&attr.ftLastWriteTime, &followStamp_) == 0)
++		return;
++	HANDLE file = ::CreateFileW(followFile_.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
++		FILE_ATTRIBUTE_NORMAL, NULL);
++	if (file == INVALID_HANDLE_VALUE)
++		return;
++	char buf[2048];
++	DWORD read = 0;
++	const BOOL ok = ::ReadFile(file, buf, sizeof(buf), &read, NULL);
++	::CloseHandle(file);
++	if (!ok)
++		return;
++	std::string path(buf, read);
++	while (!path.empty() && (path.back() == '\n' || path.back() == '\r' || path.back() == ' '))
++		path.pop_back();
++	if (path.empty())
++		return;
++	followStamp_ = attr.ftLastWriteTime;
++	setIconFile(utf8ToUtf16(path.c_str()));
++}
++
+ void LangBarButton::updateFromJson(json& info) {
+ 	if (!info.is_object()) {
+ 		return;
+ 	}
+ 
++	auto& followValue = info["iconFollows"]; // finite-monkime: "" stops following
++	if (followValue.is_string()) {
++		std::wstring follow = utf8ToUtf16(followValue.get<std::string>().c_str());
++		if (follow != followFile_) {
++			followFile_ = std::move(follow);
++			followStamp_ = {};
++		}
++	}
++
+ 	auto& iconValue = info["icon"];
+ 	if (iconValue.is_string()) {
+ 		setIconFile(utf8ToUtf16(iconValue.get<std::string>().c_str()));
+@@ -139,17 +174,47 @@ void LangBarButton::updateFromJson(json& info) {
  	}
  }
  
@@ -969,6 +1032,29 @@ index f76ff73..9d24cc0 100644
  				service->onCommand(ret, TextService::COMMAND_MENU);
  			::DestroyMenu(popupMenu);
  			return S_OK;
+diff --git a/PIMETextService/PIMELangBarButton.h b/PIMETextService/PIMELangBarButton.h
+index a81c1e1..d6de900 100644
+--- a/PIMETextService/PIMELangBarButton.h
++++ b/PIMETextService/PIMELangBarButton.h
+@@ -41,6 +41,9 @@ public:
+ 	}
+ 
+     void setIconFile(std::wstring filePath);
++	// finite-monkime: a small file holding the icon's current path (iconFollows); looked at every second in the program in front,
++	// so a new theme color shows without waiting for a key
++	void followIcon();
+ 	TextService* textService() const;
+ 
+ 	// ITfLangBarItemButton
+@@ -53,6 +56,8 @@ protected:
+ private:
+ 	std::string id_;
+     std::wstring iconFile_;
++	std::wstring followFile_; // finite-monkime
++	FILETIME followStamp_ = {};
+ };
+ 
+ } // namespace PIME
 diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
 index 4ac7637..c786bfd 100644
 --- a/PIMETextService/PIMETextService.cpp

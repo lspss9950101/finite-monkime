@@ -3,7 +3,9 @@ much to run on the user's computer).
 
 The settings window's icon is used from memory. The taskbar's 「中」 has to be a file: every program loads it itself (PIME's DLL), so
 - the name contains the color: the DLL keeps icons by path and would go on showing the earlier color;
-- programs in a sandbox (Start menu search, Store apps) must be allowed to read the folder, as they are for Program Files.
+- programs in a sandbox (Start menu search, Store apps) must be allowed to read the folder, as they are for Program Files;
+- a program learns of a new color with the next reply, so chi.txt in the folder holds the current icon's path: our DLL looks at it
+  every second in the program in front (iconFollows), and the icon changes while the settings window is still open.
 Whenever something fails, the shipped green icon is used.
 """
 
@@ -14,6 +16,7 @@ import os
 import struct
 import subprocess
 import sys
+import threading
 import zlib
 from functools import lru_cache
 from itertools import combinations
@@ -90,6 +93,41 @@ def _share(folder: Path) -> None:
 
 
 _made: dict[tuple[str, str], str] = {}
+_shared: set[Path] = set()
+_lock = threading.Lock()  # (settings are applied by the local API's thread too)
+_followed: tuple[str, str] | None = None  # (what chi.txt says, its path)
+
+
+def _ready(folder: Path) -> None:
+    if folder not in _shared:
+        folder.mkdir(parents=True, exist_ok=True)
+        _share(folder)
+        _shared.add(folder)
+
+
+def publish(shipped: str, accent: str, folder: Path | None = None) -> None:
+    """chi.txt says which 「中」 is current. Called whenever settings are applied; written only when it changes."""
+    global _followed
+    with _lock:
+        try:
+            icon = mode_icon(shipped, accent, folder)
+            folder = folder or icon_folder()
+            file = folder / "chi.txt"
+            if _followed == (icon, str(file)) and file.exists():
+                return
+            _ready(folder)
+            tmp = file.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(icon, encoding="utf-8")
+            tmp.replace(file)
+            _followed = (icon, str(file))
+        except Exception:
+            log.exception("Could not say which taskbar icon is current")
+            _followed = None
+
+
+def followed() -> str:
+    """The file our DLL follows the 「中」 icon by; "" when it could not be written."""
+    return _followed[1] if _followed is not None else ""
 
 
 def mode_icon(shipped: str, accent: str, folder: Path | None = None) -> str:
@@ -106,8 +144,7 @@ def mode_icon(shipped: str, accent: str, folder: Path | None = None) -> str:
         folder = folder or icon_folder()
         file = folder / f"chi-{color[1:]}-{zlib.crc32(ico):08x}.ico"  # the checksum: an update may bring another drawing
         if not file.exists():
-            folder.mkdir(parents=True, exist_ok=True)
-            _share(folder)
+            _ready(folder)
             tmp = file.with_suffix(f".{os.getpid()}.tmp")
             tmp.write_bytes(recolor(ico, {monkey.GREEN: color, WHITE: WHITE}))
             tmp.replace(file)

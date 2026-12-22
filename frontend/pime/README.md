@@ -100,3 +100,7 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 
 ## 圖示
 `uv run python scripts/make_icons.py` 重新產生（用 GDI 畫微軟正黑體的字）。
+
+工作列的「中」跟著主題色：後端把 chi.ico 重新上色存到 `%LOCALAPPDATA%\finite-monkime\icons`（icons.py），
+同一個資料夾的 `chi.txt` 寫著目前該用哪個檔案。送圖示時帶 `iconFollows`（chi.txt 的路徑），DLL 每秒檢查連線時，
+前景程式順便看 chi.txt 有沒有變，所以在設定視窗換色，不用按鍵就會換。英數模式的圖示不跟（`iconFollows` 是空字串）。

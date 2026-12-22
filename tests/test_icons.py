@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from monkime.pime import icons, monkey
+from test_pime import engine  # noqa: F401
 from monkime.pime.settings_ui import UI_DIR
 
 SHIPPED = Path(__file__).resolve().parents[1] / "frontend" / "pime" / "monkime" / "chi.ico"
@@ -21,6 +22,8 @@ def pixels(ico, size):
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setattr(icons, "_made", {})
+    monkeypatch.setattr(icons, "_shared", set())
+    monkeypatch.setattr(icons, "_followed", None)
     monkeypatch.setattr(icons, "_share", lambda folder: None)
 
 
@@ -79,3 +82,58 @@ def test_the_mode_icon_follows_the_setting(tmp_path, monkeypatch):
     assert s._mode_icon() == str(SHIPPED)
     cfg.accent_color = "#db1f70"
     assert "db1f70" in s._mode_icon()
+
+
+def test_chi_txt_says_which_icon_is_current(tmp_path):
+    """The DLL follows it every second in the program in front: a new color shows without waiting for a key."""
+    folder = tmp_path / "made"
+    icons.publish(str(SHIPPED), monkey.GREEN, folder)
+    pointer = folder / "chi.txt"
+    assert icons.followed() == str(pointer) and pointer.read_text(encoding="utf-8") == str(SHIPPED)
+    icons.publish(str(SHIPPED), "#db1f70", folder)
+    made = pointer.read_text(encoding="utf-8")
+    assert "db1f70" in made and Path(made).exists()
+    stamp = pointer.stat().st_mtime_ns
+    icons.publish(str(SHIPPED), "#db1f70", folder)
+    assert pointer.stat().st_mtime_ns == stamp  # unchanged: not written again (the DLL would read it again)
+    assert not list(folder.glob("*.tmp"))
+
+
+def test_nothing_is_followed_when_chi_txt_cannot_be_written(tmp_path, monkeypatch):
+    def fail(folder):
+        raise OSError("no permission")
+
+    monkeypatch.setattr(icons, "_share", fail)
+    icons.publish(str(SHIPPED), monkey.GREEN, tmp_path / "made")
+    assert icons.followed() == ""
+
+
+def test_chinese_is_followed_and_english_is_not(tmp_path, monkeypatch):
+    from monkime.pime import service
+    from monkime.pime.service import MonkimeService
+    from monkime.pime.settings import Settings
+
+    monkeypatch.setattr(service, "taskbar_is_light", lambda: True)
+    icons.publish(str(SHIPPED), "#db1f70", tmp_path / "made")
+    s = MonkimeService.__new__(MonkimeService)
+    s.cfg, s.icon_dir, s.english = Settings(), str(SHIPPED.parent), False
+    s.cfg.accent_color = "#db1f70"
+    button = s._mode_button()
+    assert button["iconFollows"] == str(tmp_path / "made" / "chi.txt")
+    assert (tmp_path / "made" / "chi.txt").read_text(encoding="utf-8") == button["icon"]
+    s.english = True
+    assert s._mode_button()["iconFollows"] == ""
+
+
+def test_applying_settings_updates_chi_txt(engine, monkeypatch):
+    """The settings window changes the color: the backend says so at once (sync_engine), not with the next key."""
+    from monkime.learning import UserModel
+    from monkime.pime import server as backend
+
+    monkeypatch.setattr(backend.sys, "platform", "win32")
+    seen = []
+    monkeypatch.setattr(icons, "publish", lambda shipped, accent: seen.append((Path(shipped).name, accent)))
+    server = backend.Server(backend.Shared(engine, UserModel(), None), icon_dir=str(SHIPPED.parent))
+    server.settings.accent_color = "#db1f70"
+    server.sync_engine()
+    assert seen[-1] == ("chi.ico", "#db1f70")

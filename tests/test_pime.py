@@ -549,7 +549,7 @@ def test_new_theme_color_reaches_the_icon_with_the_first_reply(engine, monkeypat
     s.cfg.accent_color = "#db1f70"
     s.cfg.version += 1
     r = s.handle({"method": "filterKeyUp", "keyCode": VK_LEFT})
-    assert not r["return"] and r["changeButton"] == [{"id": "windows-mode-icon", "icon": "chi-#db1f70.ico"}]
+    assert not r["return"] and r["changeButton"] == [{"id": "windows-mode-icon", "icon": "chi-#db1f70.ico", "iconFollows": ""}]
     assert "changeButton" not in s.handle({"method": "filterKeyUp", "keyCode": VK_LEFT})  # once
     s.cfg.version += 1
     r = s.handle({"method": "onActivate"})

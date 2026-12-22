@@ -265,7 +265,7 @@ class MonkimeService:
         if self.icon_dir and self._icon_version != self.cfg.version:
             # with whatever is answered first: PIME takes the icon from every reply, also of keys left to the program (filterKeyDown)
             if "addButton" not in reply:
-                reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
+                reply["changeButton"] = [self._mode_button()]
             self._icon_version = self.cfg.version
         if self._hide_pending and (method in ("onKeyDown", "onKeyUp") or method == "filterKeyDown" and not ret and self.custom_dll):
             # the question has ended: its message must be closed. A key taken: with the reply to onKeyDown, which comes next. A key left to the
@@ -366,9 +366,7 @@ class MonkimeService:
             remembered = self.modes.get(self.app_lookup())  # the mode this program used last time
             self.english = remembered if remembered is not None else self.cfg.default_mode == "en"
         if self.icon_dir:
-            self._reply["addButton"] = [{
-                "id": "windows-mode-icon", "icon": self._mode_icon(), "tooltip": "中英切換（單按 Shift）", "commandId": 1,
-            }]
+            self._reply["addButton"] = [{**self._mode_button(), "tooltip": "中英切換（單按 Shift）", "commandId": 1}]
 
     # ---- keys: filter decides whether to eat them; on actually handles them ----
 
@@ -1163,7 +1161,11 @@ class MonkimeService:
         if notify:
             self._message("英數" if self.english else "中文", 1)
         if self.icon_dir:
-            self._reply["changeButton"] = [{"id": "windows-mode-icon", "icon": self._mode_icon()}]
+            self._reply["changeButton"] = [self._mode_button()]
+
+    def _mode_button(self) -> dict:
+        """iconFollows: our DLL changes 「中」 by itself when the theme color changes (icons.publish); English is not followed."""
+        return {"id": "windows-mode-icon", "icon": self._mode_icon(), "iconFollows": "" if self.english else icons.followed()}
 
     def _mode_icon(self) -> str:
         if not self.english:
