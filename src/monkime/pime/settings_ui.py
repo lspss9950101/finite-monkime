@@ -675,5 +675,18 @@ def main(argv: list[str] | None = None) -> None:
                 log.exception("Could not ask the input method to open the settings window again (page %r)", page)
 
 
+def leave(timeout: float = 3.0) -> None:
+    """End the process now that the window is closed. Calls from the page run in threads that hand their result back to it: pywebview
+    waits forever when the page is gone by then (its answer never comes), so the process stayed, on macOS as a dead icon in the Dock.
+    Threads that still save something get a moment to finish."""
+    end = time.monotonic() + timeout
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and not t.daemon:
+            t.join(max(0.0, end - time.monotonic()))
+    logging.shutdown()
+    os._exit(0)
+
+
 if __name__ == "__main__":
     main()
+    leave()

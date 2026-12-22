@@ -1269,7 +1269,8 @@ async function init() {
   renderLesson();
   go(PAGE_NAMES[window.START_PAGE] || window.START_PAGE || (!S.values.setup_done ? "setup" : Object.keys(S.progress).length ? "look" : "tutorial"));
   addEventListener("beforeunload", flush);
-  addEventListener("focus", () => { api.alive(); if (S.online) loadUpdate(true); });  // and an installation begun from the menu shows in the sidebar  // the input method restarted meanwhile (an update): this window is replaced by a new one
+  // the input method restarted meanwhile (an update): this window is replaced by a new one; an installation begun from the menu shows in the sidebar
+  addEventListener("focus", () => { api.alive(); if (S.online) loadUpdate(true); });
 }
 // ---- Trial box: WebView does not draw the input method's composition background (only the underline), so while composing it draws its own layer (colors follow the DLL: S.style) ----
 (() => {
