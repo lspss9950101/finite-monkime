@@ -1,0 +1,7 @@
+#!/bin/sh
+# $2: where the app goes. Close its settings window before the files under it are replaced: it would stay open with the old version, and
+# versions up to 0.2.6 leave a dead process in the Dock when it closes. Changes are saved as they are made, so nothing is lost
+app=$(printf '%s' "$2/Monkime.app/" | sed 's/[][\\.*^$+?(){}|]/\\&/g')
+window="^${app}.* -m monkime\\.pime\\.settings_ui"
+pkill -U "$(id -u)" -f "$window" && sleep 1 && pkill -KILL -U "$(id -u)" -f "$window"
+exit 0
