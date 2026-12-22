@@ -130,6 +130,8 @@ class MonkimeService:
         self.practicing: Callable[[], bool] = lambda: False  # typing in the tutorial: nothing is learned
         self.update_ready: Callable[[], str] = lambda: ""  # version of a downloaded newer release (Server.update_ready)
         self.install_update: Callable[[], str] | None = None  # starts its installer (Server.install_update)
+        self.announce_update: Callable[[], str] = lambda: ""  # Mac: a downloaded new version not yet told about (Server.announce_update)
+        self._announce_checked = float("-inf")  # time.monotonic() of the last look (_update_note)
         self._badge = False  # the mode icon has the "new version" dot (_mode_icon)
         self._badge_checked = float("-inf")  # time.monotonic() of the last look (_check_badge)
         self.window_lookup: Callable[[], object] | None = None  # the window being typed in (how relevant each project is, is kept per window)
@@ -269,6 +271,8 @@ class MonkimeService:
             if "addButton" not in reply:
                 reply["changeButton"] = [self._mode_button()]
             self._icon_version = self.cfg.version
+        if method == "onKeyDown" and "showMessage" not in reply and (note := self._update_note()):
+            reply["showMessage"] = {"message": note, "duration": 5}
         if self._hide_pending and (method in ("onKeyDown", "onKeyUp") or method == "filterKeyDown" and not ret and self.custom_dll):
             # the question has ended: its message must be closed. A key taken: with the reply to onKeyDown, which comes next. A key left to the
             # program (Enter sending a chat message) may be the last one: at once; only the official DLL needs a later reply for it.
@@ -1194,6 +1198,22 @@ class MonkimeService:
         if sys.platform == "win32":
             icons.publish(os.path.join(self.icon_dir, "chi-new.ico" if badge else "chi.ico"), self.cfg.accent_color)
         return True
+
+    def _update_note(self) -> str:
+        """Mac has no taskbar icon to put the "new version" dot on: it is said once near the caret instead, after a key that leaves nothing
+        composed (something was just committed), when no question is showing. Looked at once a second at most."""
+        if self.composing or self._hide_pending or self.practicing():
+            return ""
+        now = time.monotonic()
+        if now - self._announce_checked < 1:
+            return ""
+        self._announce_checked = now
+        try:
+            version = self.announce_update()
+        except Exception:  # only a note: never worth failing a keystroke
+            log.exception("Checking for a ready update failed")
+            return ""
+        return f"新版本 {version} 已下載，在輸入法選單裡安裝" if version else ""
 
     def _message(self, text: str, duration: int = 2) -> None:
         self._reply["showMessage"] = {"message": text, "duration": duration}

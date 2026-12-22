@@ -576,6 +576,52 @@ def test_mode_icon_shows_dot_when_update_ready(engine, monkeypatch, tmp_path):
     assert published == ["chi-new.ico", "chi.ico"]
 
 
+def test_mac_tells_once_that_a_new_version_is_ready(engine, monkeypatch):
+    """Mac has no 中/英 icon for the dot: a note near the caret instead, once for all programs, after a key that commits
+    (not in the middle of composing), looked at once a second at most."""
+    import monkime.pime.server as server_mod
+
+    server = Server(Shared(engine, UserModel(), None))
+    ready = [""]
+    monkeypatch.setattr(server, "update_ready", lambda: ready[0])
+    with monkeypatch.context() as m:  # only while wiring: sys is the same module everywhere
+        m.setattr(server_mod.sys, "platform", "darwin")
+        a, b = server._new_service(), server._new_service()
+
+    def commit(svc):
+        type_keys(svc, "su3")
+        svc._announce_checked = float("-inf")
+        _, r = press(svc, ev(VK_RETURN))
+        note = r.get("showMessage", {}).get("message", "")
+        return note if "新版本" in note else None  # other messages (questions) may come too
+
+    assert commit(a) is None
+    ready[0] = "0.2.5"
+    a._announce_checked = float("-inf")
+    _, r = press(a, char_ev("s"))
+    assert "showMessage" not in r  # composing: not now
+    a._announce_checked = time.monotonic()
+    _, r = press(a, ev(VK_ESCAPE))
+    assert "showMessage" not in r  # not a second after the last look
+    assert "0.2.5" in commit(a)
+    assert commit(a) is None and commit(b) is None  # once, also for the other program
+    ready[0] = "0.2.6"
+    assert "0.2.6" in commit(b)
+
+
+def test_windows_does_not_tell_with_a_note(engine, monkeypatch):
+    import monkime.pime.server as server_mod
+
+    server = Server(Shared(engine, UserModel(), None))
+    monkeypatch.setattr(server, "update_ready", lambda: "0.2.5")
+    with monkeypatch.context() as m:
+        m.setattr(server_mod.sys, "platform", "win32")
+        svc = server._new_service()
+    type_keys(svc, "su3")
+    _, r = press(svc, ev(VK_RETURN))
+    assert "showMessage" not in r
+
+
 def test_new_theme_color_reaches_the_icon_with_the_first_reply(engine, monkeypatch, tmp_path):
     """Also when the key goes to the program (English mode): not only once something is composed or Shift is pressed."""
     import monkime.pime.service as service
