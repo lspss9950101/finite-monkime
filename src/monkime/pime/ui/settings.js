@@ -723,7 +723,13 @@ async function loadUpdate(quiet = false) {
   $("#update-progress span").textContent = u.phase === "verify" ? "核對檔案…" : `下載中 ${pct}%（${mb(u.done)}／${mb(u.size)} MB）`;
   $("#update-install").disabled = !u.available || !!u.phase;
   $("#update-check").disabled = $("#update-skip").disabled = !!u.phase;
-  $("#nav-update").textContent = $("#tab-new").textContent = installing ? pct + "%" : u.available ? "新" : "";
+  for (const el of [$("#nav-update"), $("#tab-new")]) {
+    const dot = !installing && u.available;
+    el.textContent = installing ? pct + "%" : "";
+    el.classList.toggle("new-dot", dot);
+    if (dot) { el.setAttribute("role", "img"); el.setAttribute("aria-label", "有新版本"); }
+    else { el.removeAttribute("role"); el.removeAttribute("aria-label"); }
+  }
   if (u.started && !(before && before.started)) toast(/Mac/.test(navigator.platform) ? "安裝程式已打開，請照它的步驟完成"
     : "已啟動安裝程式：設定視窗會先關閉，輸入法暫停約一分鐘，裝好後兩者都會自動回來");
   clearTimeout(updatePoll);  // another call may have finished meanwhile

@@ -47,6 +47,10 @@ button{cursor:pointer;white-space:nowrap}  /* a narrow window must not break a b
 .tab{display:none}
 .tab.on{display:block}
 .tab-badge:not(:empty){margin-left:6px;font-size:12px}
+/* there is a new version: the orange dot of the taskbar icon (make_icons.py BADGE) */
+.new-dot::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#f26b1d;vertical-align:middle}
+.tab-badge.new-dot{margin-left:7px}
+.seg button.on .tab-badge{display:none}  /* already on that page */
 .more{border-top:1px solid var(--line)}
 .more>summary{list-style:none;cursor:pointer;padding:11px 18px;font-size:13.5px;display:flex;gap:10px;align-items:baseline}
 .more>summary::-webkit-details-marker{display:none}
