@@ -523,6 +523,9 @@ def bring_to_front(hwnd: int) -> None:
 
 def window_icon(window, accent: str) -> None:
     """The taskbar and Alt+Tab use the monkey icon (otherwise it would be Python's), in the theme color."""
+    if sys.platform == "darwin":
+        dock_icon(accent)
+        return
     if sys.platform != "win32":
         return
     try:
@@ -539,6 +542,29 @@ def window_icon(window, accent: str) -> None:
             form.BeginInvoke(Action(lambda: setattr(form, "Icon", Icon(MemoryStream(Array[Byte](data))))))
     except Exception:
         log.exception("Settings window icon failed")
+
+
+def dock_icon(accent: str) -> None:
+    """Mac: the Dock shows this window's process as python3, with no icon of its own: the monkey in the theme color instead.
+    From the SVG, so it is sharp at any size."""
+    try:
+        import AppKit
+        from Foundation import NSData
+        from PyObjCTools import AppHelper
+
+        logo = UI_DIR / "logo.svg"
+        if not logo.exists():
+            return
+        data = monkey.colored_svg(logo.read_text(encoding="utf-8"), accent).encode()
+
+        def apply() -> None:
+            image = AppKit.NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(data, len(data)))
+            if image is not None:
+                AppKit.NSApplication.sharedApplication().setApplicationIconImage_(image)
+
+        AppHelper.callAfter(apply)  # AppKit only on the main thread
+    except Exception:
+        log.exception("Dock icon failed")
 
 
 def on_shown(window, accent: str) -> None:

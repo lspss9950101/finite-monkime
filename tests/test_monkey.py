@@ -35,3 +35,12 @@ def test_page_has_the_drawing_with_variables():
     for name, color in monkey.SHADES.items():
         assert color in LOGO and f"var(--monkey-{name},{color})" in html
     assert 'fill="#d2b35c"' in html  # the gold stays
+
+
+def test_colored_drawing_for_the_dock():
+    """The Mac Dock icon: the colors written in, since an image has no CSS variables."""
+    assert monkey.colored_svg(LOGO, monkey.GREEN) == LOGO
+    p = monkey.palette("#db1f70")
+    svg = monkey.colored_svg(LOGO, "#db1f70")
+    assert all(c not in svg for c in monkey.SHADES.values()) and all(c in svg for c in p.values())
+    assert 'fill="#d2b35c"' in svg and "var(" not in svg
