@@ -1,6 +1,7 @@
 """Icons in the theme color: recolored from the shipped ones, one file per color, the shipped one when that fails."""
 
 import struct
+import zlib
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,8 @@ def pixels(ico, size):
 
 
 @pytest.fixture(autouse=True)
-def fresh(monkeypatch):
+def fresh(monkeypatch, tmp_path):
+    monkeypatch.setattr(icons, "icon_folder", lambda: tmp_path / "icons")  # never the real folder
     monkeypatch.setattr(icons, "_made", {})
     monkeypatch.setattr(icons, "_shared", set())
     monkeypatch.setattr(icons, "_followed", None)
@@ -53,9 +55,22 @@ def test_monkey_icon_keeps_the_sizes_windows_use():
     assert all(pixels(new, s) for s in (16, 32, 48))
 
 
-def test_default_color_is_the_shipped_file(tmp_path):
-    assert icons.mode_icon(str(SHIPPED), monkey.GREEN, tmp_path) == str(SHIPPED)
-    assert not list(tmp_path.iterdir())
+def test_default_color_is_a_copy_named_by_its_drawing(tmp_path):
+    """The DLL keeps icons by path while a program runs: an update that redraws one must give it another name."""
+    green = Path(icons.mode_icon(str(SHIPPED), monkey.GREEN, tmp_path))
+    assert green.parent == tmp_path and green.read_bytes() == SHIPPED.read_bytes()
+    assert green.name == f"chi-{zlib.crc32(SHIPPED.read_bytes()):08x}.ico"
+    eng = SHIPPED.parent / "eng-dark.ico"
+    assert Path(icons.mode_icon(str(eng), folder=tmp_path)).name.startswith("eng-dark-")
+    redrawn = tmp_path / "shipped" / "eng-dark.ico"
+    redrawn.parent.mkdir()
+    redrawn.write_bytes(eng.read_bytes() + b"\0")
+    assert icons.mode_icon(str(redrawn), folder=tmp_path) != icons.mode_icon(str(eng), folder=tmp_path)
+
+
+def test_missing_shipped_icon_is_used_as_it_is(tmp_path):
+    missing = str(tmp_path / "eng-light.ico")
+    assert icons.mode_icon(missing, folder=tmp_path / "made") == missing and not (tmp_path / "made").exists()
 
 
 def test_one_file_per_color_and_few_are_kept(tmp_path):
@@ -91,17 +106,17 @@ def test_the_mode_icon_follows_the_setting(tmp_path, monkeypatch):
     cfg = Settings()
     s = MonkimeService.__new__(MonkimeService)
     s.cfg, s.icon_dir, s.english, s._badge = cfg, str(SHIPPED.parent), False, False
-    assert s._mode_icon() == str(SHIPPED)
+    assert Path(s._mode_icon()).read_bytes() == SHIPPED.read_bytes()  # green: the shipped drawing, under its checksum's name
     cfg.accent_color = "#db1f70"
     assert "db1f70" in s._mode_icon()
 
 
 def test_chi_txt_says_which_icon_is_current(tmp_path):
-    """The DLL follows it every second in the program in front: a new color shows without waiting for a key."""
+    """The DLL follows it every second in every program: a new color shows without waiting for a key."""
     folder = tmp_path / "made"
     icons.publish(str(SHIPPED), monkey.GREEN, folder)
     pointer = folder / "chi.txt"
-    assert icons.followed() == str(pointer) and pointer.read_text(encoding="utf-8") == str(SHIPPED)
+    assert icons.followed() == str(pointer) and Path(pointer.read_text(encoding="utf-8")).read_bytes() == SHIPPED.read_bytes()
     icons.publish(str(SHIPPED), "#db1f70", folder)
     made = pointer.read_text(encoding="utf-8")
     assert "db1f70" in made and Path(made).exists()

@@ -2,7 +2,8 @@
 much to run on the user's computer).
 
 The settings window's icon is used from memory. The taskbar's 「中」 has to be a file: every program loads it itself (PIME's DLL), so
-- the name contains the color: the DLL keeps icons by path and would go on showing the earlier color;
+- the name contains the color and a checksum of the drawing: the DLL keeps icons by path for as long as a program runs, and would go
+  on showing the earlier color, or after an update the earlier drawing. So the English icons are copied there too (mode_icon);
 - programs in a sandbox (Start menu search, Store apps) must be allowed to read the folder, as they are for Program Files;
 - a program learns of a new color with the next reply, so chi.txt in the folder holds the current icon's path: our DLL looks at it
   every second in every program (iconFollows), and the icon changes while the settings window is still open. Not only in the one in
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -132,29 +134,39 @@ def followed() -> str:
     return _followed[1] if _followed is not None else ""
 
 
-def mode_icon(shipped: str, accent: str, folder: Path | None = None) -> str:
-    """The path of the 「中」 icon (`shipped`: chi.ico) in the theme color; made the first time a color is used."""
-    if accent.lower() == monkey.GREEN:
-        return shipped
+def mode_icon(shipped: str, accent: str = "", folder: Path | None = None) -> str:
+    """The path of a taskbar icon (`shipped`: chi.ico, eng-dark.ico, ...) under a name that changes with its drawing; 「中」 (chi*)
+    in the theme color. Made the first time. Our DLL keeps icons by path for as long as a program runs: under the shipped name, an
+    update that redraws an icon would go on showing the old drawing in every program already open (Explorer's taskbar included)."""
     key = (shipped, accent)
     path = _made.get(key)
     if path is not None and (path == shipped or os.path.exists(path)):
         return path
+    if not os.path.exists(shipped):
+        return shipped
     try:
         ico = Path(shipped).read_bytes()
-        color = monkey.badge(accent)
+        crc = f"{zlib.crc32(ico):08x}"
         folder = folder or icon_folder()
-        file = folder / f"chi-{color[1:]}-{zlib.crc32(ico):08x}.ico"  # the checksum: an update may bring another drawing
+        if accent and accent.lower() != monkey.GREEN:
+            color = monkey.badge(accent)
+            file, kind = folder / f"chi-{color[1:]}-{crc}.ico", r"chi-[0-9a-f]{6}-[0-9a-f]{8}\.ico"
+            make = lambda: recolor(ico, {monkey.GREEN: color, WHITE: WHITE, NEW: NEW})  # noqa: E731
+        else:
+            stem = Path(shipped).stem
+            file, kind = folder / f"{stem}-{crc}.ico", re.escape(stem) + r"-[0-9a-f]{8}\.ico"
+            make = lambda: ico  # noqa: E731
         if not file.exists():
             _ready(folder)
             tmp = file.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_bytes(recolor(ico, {monkey.GREEN: color, WHITE: WHITE, NEW: NEW}))
+            tmp.write_bytes(make())
             tmp.replace(file)
-            for f in sorted(folder.glob("chi-*.ico"), key=lambda f: f.stat().st_mtime, reverse=True)[KEEP:]:
+            same = [f for f in folder.iterdir() if re.fullmatch(kind, f.name)]
+            for f in sorted(same, key=lambda f: f.stat().st_mtime, reverse=True)[KEEP:]:
                 f.unlink(missing_ok=True)
         path = str(file)
     except Exception:
-        log.exception("Could not make the taskbar icon in the theme color")
+        log.exception("Could not make the taskbar icon %s", Path(shipped).name)
         path = shipped
     _made[key] = path
     return path

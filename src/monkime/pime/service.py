@@ -1174,7 +1174,7 @@ class MonkimeService:
         if not self.english:
             return icons.mode_icon(os.path.join(self.icon_dir, f"chi{new}.ico"), self.cfg.accent_color)
         # English is an open box: the text color must be the reverse of the taskbar (it is resent on every focus change, so it catches up quickly after a theme change)
-        return os.path.join(self.icon_dir, f"eng-{'light' if taskbar_is_light() else 'dark'}{new}.ico")
+        return icons.mode_icon(os.path.join(self.icon_dir, f"eng-{'light' if taskbar_is_light() else 'dark'}{new}.ico"))
 
     def _check_badge(self) -> bool:
         """Whether the "new version" dot has to appear or go away; looked at once a second at most (it looks for the downloaded file).
