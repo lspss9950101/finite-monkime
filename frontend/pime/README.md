@@ -103,4 +103,8 @@ PIME 原本的候選視窗外觀寫死在 C++。`patches/` 是對 PIME v2.0.0-be
 
 工作列的「中」跟著主題色：後端把 chi.ico 重新上色存到 `%LOCALAPPDATA%\finite-monkime\icons`（icons.py），
 同一個資料夾的 `chi.txt` 寫著目前該用哪個檔案。送圖示時帶 `iconFollows`（chi.txt 的路徑），DLL 每秒檢查連線時，
-前景程式順便看 chi.txt 有沒有變，所以在設定視窗換色，不用按鍵就會換。英數模式的圖示不跟（`iconFollows` 是空字串）。
+每個程式都順便看 chi.txt 有沒有變（不只前景程式：在工作列按右鍵時前景是檔案總管，它的圖示要已經是新的），所以在設定視窗換色，
+不用按鍵就會換。英數模式的圖示不跟（`iconFollows` 是空字串）。
+
+下載好新版本時，圖示右上角多一個橘點（`chi-new.ico`、`eng-light-new.ico`、`eng-dark-new.ico`）。後端最多每秒看一次，
+變了就隨下一個回應換圖示，也改寫 chi.txt 讓其他程式的「中」跟著變；安裝或略過這個版本後橘點消失。

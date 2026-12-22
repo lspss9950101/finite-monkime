@@ -36,6 +36,18 @@ def test_recolor_changes_the_color_and_nothing_else():
     assert [p == b"\xff" * 4 for p in a] == [p == b"\xff" * 4 for p in b]
 
 
+def test_new_version_icons_are_shipped_and_keep_their_dot(tmp_path):
+    for name in ("chi", "eng-light", "eng-dark"):
+        assert (SHIPPED.parent / f"{name}-new.ico").is_file()
+    dot = bytes.fromhex("1d6bf2ff")  # NEW, as BGRA
+    shipped = SHIPPED.parent / "chi-new.ico"
+    assert dot in pixels(shipped.read_bytes(), 32)
+    made = Path(icons.mode_icon(str(shipped), "#0f6cbd", tmp_path))
+    assert made != shipped and made.name != Path(icons.mode_icon(str(SHIPPED), "#0f6cbd", tmp_path)).name
+    after = pixels(made.read_bytes(), 32)
+    assert dot in after and bytes.fromhex("659127ff") not in after
+
+
 def test_monkey_icon_keeps_the_sizes_windows_use():
     new = icons.monkey_icon((UI_DIR / "icon.ico").read_bytes(), "#db1f70")
     assert all(pixels(new, s) for s in (16, 32, 48))
@@ -78,7 +90,7 @@ def test_the_mode_icon_follows_the_setting(tmp_path, monkeypatch):
     monkeypatch.setattr(icons, "icon_folder", lambda: tmp_path / "made")
     cfg = Settings()
     s = MonkimeService.__new__(MonkimeService)
-    s.cfg, s.icon_dir, s.english = cfg, str(SHIPPED.parent), False
+    s.cfg, s.icon_dir, s.english, s._badge = cfg, str(SHIPPED.parent), False, False
     assert s._mode_icon() == str(SHIPPED)
     cfg.accent_color = "#db1f70"
     assert "db1f70" in s._mode_icon()
@@ -116,7 +128,7 @@ def test_chinese_is_followed_and_english_is_not(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "taskbar_is_light", lambda: True)
     icons.publish(str(SHIPPED), "#db1f70", tmp_path / "made")
     s = MonkimeService.__new__(MonkimeService)
-    s.cfg, s.icon_dir, s.english = Settings(), str(SHIPPED.parent), False
+    s.cfg, s.icon_dir, s.english, s._badge = Settings(), str(SHIPPED.parent), False, False
     s.cfg.accent_color = "#db1f70"
     button = s._mode_button()
     assert button["iconFollows"] == str(tmp_path / "made" / "chi.txt")

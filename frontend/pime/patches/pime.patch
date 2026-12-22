@@ -235,7 +235,7 @@ index 6a7aae5..9e298b0 100644
  
  	HWND targetHwnd = NULL;
 diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
-index 8b4e4a7..3c811ec 100644
+index 8b4e4a7..21b6420 100644
 --- a/PIMETextService/PIMEClient.cpp
 +++ b/PIMETextService/PIMEClient.cpp
 @@ -25,13 +25,19 @@
@@ -612,7 +612,7 @@ index 8b4e4a7..3c811ec 100644
  			handleRpcResponse(initResp);
  
  			// With backend warmed up and pipe connected, sync onActivate takes < 1ms:
-@@ -734,9 +943,76 @@ void Client::startAsyncConnect() {
+@@ -734,9 +943,67 @@ void Client::startAsyncConnect() {
  }
  
  
@@ -663,21 +663,12 @@ index 8b4e4a7..3c811ec 100644
 +		connectReason_ = "connection lost";
 +	}
 +	ensureConnected(); // connects when disconnected, starts over when connecting got stuck
-+	if (state_ == State::Ready && typedInHere()) {
++	// every program, not only the one in front: right-clicking the taskbar icon makes Explorer the program in front, and it showed
++	// the icon it had been given last until its next look
++	if (state_ == State::Ready) {
 +		for (auto& button : buttons_)
 +			button.second->followIcon();
 +	}
-+}
-+
-+bool Client::typedInHere() {
-+	HWND front = ::GetForegroundWindow();
-+	if (front == NULL)
-+		return false;
-+	const DWORD self = ::GetCurrentThreadId(), thread = ::GetWindowThreadProcessId(front, NULL);
-+	if (thread == self)
-+		return true;
-+	GUITHREADINFO info = { sizeof(info) }; // the window with the keyboard may belong to another thread (Store apps)
-+	return ::GetGUIThreadInfo(thread, &info) && info.hwndFocus != NULL && ::GetWindowThreadProcessId(info.hwndFocus, NULL) == self;
 +}
 +
  json Client::createRpcRequest(const char* methodName) {
@@ -689,7 +680,7 @@ index 8b4e4a7..3c811ec 100644
  
  	// TODO: add other environment info?
  	return request;
-@@ -772,6 +1048,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
+@@ -772,6 +1039,7 @@ bool Client::callRpcMethod(json& request, json & response, int timeoutMs) {
  		state_ = State::Disconnected;
  		resetTextServiceState();  // since we lost the connection, the state is unknown so we reset.
  		if (methodName != "onDeactivate" && isActivated_) {
@@ -698,7 +689,7 @@ index 8b4e4a7..3c811ec 100644
  		}
  	}
 diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
-index feb9813..8e44276 100644
+index feb9813..a9fa986 100644
 --- a/PIMETextService/PIMEClient.h
 +++ b/PIMETextService/PIMEClient.h
 @@ -65,12 +65,13 @@ public:
@@ -726,7 +717,7 @@ index feb9813..8e44276 100644
  	// called when a compartment value is changed
  	void onCompartmentChanged(const GUID& key);
  
-@@ -94,10 +97,25 @@ public:
+@@ -94,10 +97,24 @@ public:
  
  private:
  	void startAsyncConnect();
@@ -736,7 +727,6 @@ index feb9813..8e44276 100644
 +	void startWatch();
 +	void stopWatch();
 +	void checkConnection();
-+	static bool typedInHere(); // the program in front is typed in on this thread
 +	static void CALLBACK onWatchTimer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time);
 +	static constexpr UINT kWatchMs = 1000;
 +	UINT_PTR watchTimer_ = 0;
@@ -752,7 +742,7 @@ index feb9813..8e44276 100644
  
  	nlohmann::json createRpcRequest(const char* methodName);
  	bool callRpcMethod(nlohmann::json& request, nlohmann::json& response, int timeoutMs = kDefaultRpcTimeoutMs);
-@@ -119,6 +137,7 @@ private:
+@@ -119,6 +136,7 @@ private:
  	void updateKeyboardStatus(nlohmann::json& msg);
  	void updateCandidateList(nlohmann::json& msg, Ime::EditSession* session);
  	void updateUI(nlohmann::json& data);
@@ -930,7 +920,7 @@ index 08b07f7..be91c06 100644
  
  #endif
 diff --git a/PIMETextService/PIMELangBarButton.cpp b/PIMETextService/PIMELangBarButton.cpp
-index f76ff73..33eeb28 100644
+index f76ff73..2eb5d53 100644
 --- a/PIMETextService/PIMELangBarButton.cpp
 +++ b/PIMETextService/PIMELangBarButton.cpp
 @@ -86,11 +86,46 @@ void LangBarButton::setIconFile(std::wstring filePath) {
@@ -980,7 +970,7 @@ index f76ff73..33eeb28 100644
  	auto& iconValue = info["icon"];
  	if (iconValue.is_string()) {
  		setIconFile(utf8ToUtf16(iconValue.get<std::string>().c_str()));
-@@ -139,17 +174,47 @@ void LangBarButton::updateFromJson(json& info) {
+@@ -139,17 +174,48 @@ void LangBarButton::updateFromJson(json& info) {
  	}
  }
  
@@ -1014,6 +1004,7 @@ index f76ff73..33eeb28 100644
  	// special handling for right click on windows 8 mode icon
  	if (id_ == WINDOWS_MODE_ICON_ID && click == TF_LBI_CLK_RIGHT) {
  		TextService* service = textService();
++		followIcon(); // finite-monkime: the icon may have changed since the last look
  		// check if we need to show a popup menu
  		HMENU popupMenu = service ? service->onMenu(this) : NULL;
 +		const bool waiting = popupMenu == NULL;

@@ -130,6 +130,8 @@ class MonkimeService:
         self.practicing: Callable[[], bool] = lambda: False  # typing in the tutorial: nothing is learned
         self.update_ready: Callable[[], str] = lambda: ""  # version of a downloaded newer release (Server.update_ready)
         self.install_update: Callable[[], str] | None = None  # starts its installer (Server.install_update)
+        self._badge = False  # the mode icon has the "new version" dot (_mode_icon)
+        self._badge_checked = float("-inf")  # time.monotonic() of the last look (_check_badge)
         self.window_lookup: Callable[[], object] | None = None  # the window being typed in (how relevant each project is, is kept per window)
         self.project_lookup = project_lookup  # the projects that agents in the foreground window are working on (server.current_projects)
         self.preview: tuple[str, list[int] | None] | None = None  # current composition text and segments (for the trial box)
@@ -262,7 +264,7 @@ class MonkimeService:
             success = False
         reply = self._reply
         self._reply = {}
-        if self.icon_dir and self._icon_version != self.cfg.version:
+        if self.icon_dir and (self._check_badge() or self._icon_version != self.cfg.version):
             # with whatever is answered first: PIME takes the icon from every reply, also of keys left to the program (filterKeyDown)
             if "addButton" not in reply:
                 reply["changeButton"] = [self._mode_button()]
@@ -1168,10 +1170,30 @@ class MonkimeService:
         return {"id": "windows-mode-icon", "icon": self._mode_icon(), "iconFollows": "" if self.english else icons.followed()}
 
     def _mode_icon(self) -> str:
+        new = "-new" if self._badge else ""  # a downloaded new version is waiting: the same icon with a dot in the top right corner
         if not self.english:
-            return icons.mode_icon(os.path.join(self.icon_dir, "chi.ico"), self.cfg.accent_color)
+            return icons.mode_icon(os.path.join(self.icon_dir, f"chi{new}.ico"), self.cfg.accent_color)
         # English is an open box: the text color must be the reverse of the taskbar (it is resent on every focus change, so it catches up quickly after a theme change)
-        return os.path.join(self.icon_dir, "eng-light.ico" if taskbar_is_light() else "eng-dark.ico")
+        return os.path.join(self.icon_dir, f"eng-{'light' if taskbar_is_light() else 'dark'}{new}.ico")
+
+    def _check_badge(self) -> bool:
+        """Whether the "new version" dot has to appear or go away; looked at once a second at most (it looks for the downloaded file).
+        When it changes, chi.txt changes too, so the 「中」 of every program follows (icons.publish)."""
+        now = time.monotonic()
+        if now - self._badge_checked < 1:
+            return False
+        self._badge_checked = now
+        try:
+            badge = bool(self.update_ready())
+        except Exception:  # only a dot: never worth failing a keystroke
+            log.exception("Checking for a ready update failed")
+            return False
+        if badge == self._badge:
+            return False
+        self._badge = badge
+        if sys.platform == "win32":
+            icons.publish(os.path.join(self.icon_dir, "chi-new.ico" if badge else "chi.ico"), self.cfg.accent_color)
+        return True
 
     def _message(self, text: str, duration: int = 2) -> None:
         self._reply["showMessage"] = {"message": text, "duration": duration}

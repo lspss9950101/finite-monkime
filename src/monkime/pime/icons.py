@@ -5,7 +5,8 @@ The settings window's icon is used from memory. The taskbar's 「中」 has to b
 - the name contains the color: the DLL keeps icons by path and would go on showing the earlier color;
 - programs in a sandbox (Start menu search, Store apps) must be allowed to read the folder, as they are for Program Files;
 - a program learns of a new color with the next reply, so chi.txt in the folder holds the current icon's path: our DLL looks at it
-  every second in the program in front (iconFollows), and the icon changes while the settings window is still open.
+  every second in every program (iconFollows), and the icon changes while the settings window is still open. Not only in the one in
+  front: right-clicking the taskbar icon puts Explorer in front, which showed the color it had been given last until its next look.
 Whenever something fails, the shipped green icon is used.
 """
 
@@ -27,6 +28,7 @@ from . import monkey
 log = logging.getLogger(__name__)
 
 GOLD, WHITE = "#d2b35c", "#ffffff"
+NEW = "#f26b1d"  # the "new version" dot on chi-new.ico (scripts/make_icons.py BADGE): kept as it is
 KEEP = 4  # earlier colors' files: a program may just have been told to load one
 SANDBOXES = ("*S-1-15-2-1", "*S-1-15-2-2")  # all application packages, all restricted application packages
 
@@ -146,7 +148,7 @@ def mode_icon(shipped: str, accent: str, folder: Path | None = None) -> str:
         if not file.exists():
             _ready(folder)
             tmp = file.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_bytes(recolor(ico, {monkey.GREEN: color, WHITE: WHITE}))
+            tmp.write_bytes(recolor(ico, {monkey.GREEN: color, WHITE: WHITE, NEW: NEW}))
             tmp.replace(file)
             for f in sorted(folder.glob("chi-*.ico"), key=lambda f: f.stat().st_mtime, reverse=True)[KEEP:]:
                 f.unlink(missing_ok=True)
